@@ -1,5 +1,5 @@
-# next.oepnv.net: die neue Oberfläche aus dem Ordner, die Daten von der laufenden Auskunft.
-# Vorläufig: sobald der zweite Stapel läuft, zeigt der Eingang next.oepnv.net auf dessen Auskunft, die den Ordner der
+# next.oepnv.net: die neue Oberfläche aus dem Ordner, die Daten von der Auskunft des zweiten Stapels.
+# Vorläufig: sobald der zweite Stapel den ganzen Verlauf hat, zeigt der Eingang next.oepnv.net auf dessen Auskunft, die den Ordner der
 # Oberfläche selbst ausliefert, und dieses Projekt entfällt.
 #
 # Die Anmeldung prüft der Eingang (forward_auth zu authentik), bevor eine Anfrage hier ankommt.
@@ -20,7 +20,7 @@
 	# internal/abfrage).
 	@daten path /start /start/* /erkunden /erkunden/* /muster /muster/* /karte/* /reise/* /editor/* /teilen /teilen/* /statistik /statistik/* /vorschau.png
 	handle @daten {
-		# öffentlicher Port der laufenden Auskunft, dasselbe Ziel wie der allgemeine Weg im Eingang
+		# öffentlicher Port der Auskunft des zweiten Stapels (Netz oepnv-zweit); zurück zur laufenden: zurueck.sh
 		reverse_proxy auskunft:8083 {
 			# X-Forwarded-For unverändert weiter: die Auskunft zählt und sperrt nach der ersten Adresse
 			header_up X-Forwarded-For {header.X-Forwarded-For}
