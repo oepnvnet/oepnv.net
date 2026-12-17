@@ -60,15 +60,18 @@ zwei() { printf '%s' "$2" | sql "$LIVE_CLICKHOUSE" > "$1.live" && printf '%s' "$
 # und Abrufzeit; auf der Seite des zweiten Stapels werden version und fahrplan in die Werte des laufenden übersetzt.
 versionen_zuordnen() {
   local q="SELECT concat(quelle, '|', strom, '|', toString(abgerufen)), quelle, version FROM gtfs_version FINAL"
-  LC_ALL=C join -t $'	' <(sql "$ZWEIT_CLICKHOUSE" <<<"$q" | LC_ALL=C sort) <(sql "$LIVE_CLICKHOUSE" <<<"$q" | LC_ALL=C sort)     | awk -F'	' '$3 != $5 { print $2 "	" $3 "	" $5 }' > "$ordner/versionen.tsv"
-  liste() { awk -F'	' -v s="$1" 'BEGIN { printf "[" } { v = (s == 0) ? $2 : (s == 1) ? $3 : (s == 2) ? $1 " " $2 : $1 " " $3
-    printf "%s'%s'", (NR > 1 ? "," : ""), v } END { printf "]" }' "$ordner/versionen.tsv"; }
-  VZ=$(liste 0); VL=$(liste 1); FZ=$(liste 2); FL=$(liste 3)
+  LC_ALL=C join -t $'\t' <(sql "$ZWEIT_CLICKHOUSE" <<<"$q" | LC_ALL=C sort) <(sql "$LIVE_CLICKHOUSE" <<<"$q" | LC_ALL=C sort) \
+    | awk -F'\t' '$3 != $5 { print $2 "\t" $3 "\t" $5 }' > "$ordner/versionen.tsv"
+  liste() { awk -F'\t' -v s="$1" 'BEGIN { printf "[" } { v = (s == 0) ? $2 : (s == 1) ? $3 : (s == 2) ? $1 " " $2 : $1 " " $3
+    printf "%s\x27%s\x27", (NR > 1 ? "," : ""), v } END { printf "]" }' "$ordner/versionen.tsv"; }
+  ZWEIT_VERSION="transform(version, $(liste 0), $(liste 1), version)"
+  ZWEIT_FAHRPLAN="transform(fahrplan, $(liste 2), $(liste 3), fahrplan)"
+  export ZWEIT_VERSION ZWEIT_FAHRPLAN
 }
-# zweit_sicht <SQL>: version und fahrplan des zweiten Stapels in die Werte des laufenden übersetzen
+# zweit_sicht <SQL>: die Spalten version und fahrplan des zweiten Stapels in die Werte des laufenden übersetzen
 zweit_sicht() {
   if [ ! -s "$ordner/versionen.tsv" ]; then printf '%s' "$1"; return; fi
-  printf '%s' "$1" | sed -E "s/(version)([^']|$)/transform(version, $VZ, $VL, version)/g; s/(fahrplan)([^']|$)/transform(fahrplan, $FZ, $FL, fahrplan)/g"
+  printf '%s' "$1" | perl -pe 's/(?<![\w.])version(?![\w\x27])/$ENV{ZWEIT_VERSION}/g; s/(?<![\w.])fahrplan(?![\w\x27])/$ENV{ZWEIT_FAHRPLAN}/g'
 }
 
 # vergleiche_tsv <name> <datei-stamm>: Zeilen "quelle<TAB>zeilen<TAB>summe" beider Seiten gegenüberstellen
@@ -134,16 +137,18 @@ tabellen() {
     vergleiche_tsv "$t" "$ordner/t-$t"
   done <<<"$TABELLEN"
 
-  # GTFS: alle Versionen, die der zweite Stapel bis zum Ende des Tages kennt, auf beiden Seiten
-  local versionen
-  versionen=$(sql "$ZWEIT_CLICKHOUSE" <<<"SELECT DISTINCT concat(quelle, '|', version) FROM gtfs_version WHERE abgerufen < '$morgen'" \
+  # GTFS: alle Abrufe, die der zweite Stapel bis zum Ende des Tages verarbeitet hat, auf beiden Seiten. Die Größe in
+  # gtfs_version ist die des ZIP und deshalb ebenso verschieden wie die Version (#39); sie zählt nicht.
+  local abrufe
+  abrufe=$(sql "$ZWEIT_CLICKHOUSE" <<<"SELECT DISTINCT concat(quelle, '|', strom, '|', toString(abgerufen)) FROM gtfs_version WHERE abgerufen < '$morgen'" \
     | awk 'BEGIN { printf "[" } { printf "%s\x27%s\x27", (NR > 1 ? "," : ""), $0 } END { printf "]" }')
   for t in gtfs_version gtfs_fahrt gtfs_haltestelle gtfs_linie gtfs_betreiber gtfs_kalender gtfs_kalender_ausnahme gtfs_fahrtverlauf gtfs_verlaufpunkt; do
     nur "$t" || continue
-    ohne=_; [ "$t" = gtfs_version ] && ohne=abgerufen
+    ohne=_; [ "$t" = gtfs_version ] && ohne=groesse
     cols=$(spalten "$t" "$ohne")
     q="SELECT quelle, count(), sum(cityHash64(toString(tuple($cols)))) FROM $t FINAL
-       WHERE has(${versionen:-[]}, concat(quelle, '|', version)) GROUP BY quelle"
+       WHERE (quelle, version) IN (SELECT quelle, version FROM gtfs_version FINAL
+         WHERE has(${abrufe:-[]}, concat(quelle, '|', strom, '|', toString(abgerufen)))) GROUP BY quelle"
     beide "$ordner/t-$t" <<<"$q" || { echo "FEHLER bei Tabelle $t" >&2; exit 2; }
     vergleiche_tsv "$t" "$ordner/t-$t"
   done
@@ -158,8 +163,7 @@ tag, live, zweit, ordner, stoerung = sys.argv[1:6]
 ABBILD = {}
 try:
     for z in open(ordner + "/versionen.tsv"):
-        q, vz, vl = z.rstrip("
-").split("	")
+        q, vz, vl = z.rstrip(chr(10)).split(chr(9))
         ABBILD[vz] = vl
 except FileNotFoundError:
     pass
