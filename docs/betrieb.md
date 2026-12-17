@@ -822,6 +822,9 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
   (Quelle `anlagen_quellen`, Ausfall nach `anlagen_ausfall`). Ausfälle, die schon in der ersten Meldung standen, haben
   keinen bekannten Beginn und zählen nicht als „neu“. Der Verlauf beginnt mit dem ersten Ausfall; der Sprung am Anfang
   ist der Bestand zu Beginn der Aufzeichnung.
+- `POST /muster/anlagen` mit Bahnhof nennt für jede Anlage, die am Ende des Zeitraums steht, `seit`: die erste Meldung
+  des laufenden Ausfalls (RFC 3339, auch vor dem Zeitraum), wie `/muster/anlagen/lage`. Stand die Anlage schon in der
+  ersten Meldung der Aufzeichnung, trägt sie `seit_beginn: true`; `seit` ist dann nur die Grenze der Aufzeichnung.
 
 ## Puls und Gelände im Überblick (Expertenmodus)
 
