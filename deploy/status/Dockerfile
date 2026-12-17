@@ -6,7 +6,8 @@
 FROM node:24-bookworm@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624 AS seite
 WORKDIR /seite
 COPY internal/statusseite/seite/package.json internal/statusseite/seite/package-lock.json ./
-RUN npm ci --no-audit --no-fund
+# npm schreibt GitHub-Abhängigkeiten als ssh:// in package-lock.json; ohne Schlüssel geht es nur über HTTPS
+RUN git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"  && npm ci --no-audit --no-fund
 COPY internal/statusseite/seite/ ./
 RUN npx vite build
 
