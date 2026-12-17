@@ -9,7 +9,19 @@ in Konfiguration, Datenformat oder API.
   Beschreibung und Kanon; `/karte` leitete auf die Startseite. Die Sitemap schreibt Orte wie ihren Kanon
   (`Frankfurt%20(Oder)` statt `Frankfurt%20%28Oder%29`).
 
+## 0.8.2 (17.12.2026)
+
 ## 0.8.1 (17.12.2026)
+
+- Umweltdaten, weitere Quellen (aus): Sichtweite je Station und Stunde (`dwd_sicht`), Netzlast und Erzeugung aus Wind
+  und Sonne (`smard`, neue Art `smard`), Ortsprofil je Gemeinde aus dem Gemeindeverzeichnis (`destatis_gemeinden`) und
+  dem Deprivationsindex des RKI (`rki_gisd`). `docs/betrieb.md` nennt je Form eine Abfrage, die sie mit `ankunft`
+  verbindet, mit Ergebnis auf echten Daten, und Platz und Abrufe je Quelle.
+- WarnWetter: die Datei eines Tages erscheint erst zwei Tage später (`verzug` 48 h 15 min statt 24 h 15 min); eine
+  leere Datei des DWD schreibt keine Meldungen statt in die Quarantäne zu gehen. Phänologie holt die Stationsliste vor
+  den Meldungen, damit jedes Ereignis seinen Ort hat.
+- `nachtrag` holt Dateien ohne Zeit im Namen (etwa „recent“ des DWD) wieder, wenn sie vor dem Tag nach `-bis`
+  abgerufen wurden; so schließt ein späterer Nachtrag die Tage bis zum Einschalten.
 
 ## 0.8.0 (17.12.2026)
 
