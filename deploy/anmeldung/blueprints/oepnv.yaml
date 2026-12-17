@@ -5,7 +5,7 @@
 # - Benutzer linus: wird einmal angelegt (state: created), danach nie mehr überschrieben, damit sein eigenes
 #   Kennwort bleibt; muss das Startkennwort bei der ersten Anmeldung ändern
 # - Grafana: OAuth2/OIDC-Provider
-# - Prometheus und next: Proxy-Provider im Modus forward_single für forward_auth im Caddy, über den eingebauten Outpost
+# - Grafana (zusätzlich), Prometheus und next: Proxy-Provider im Modus forward_single für forward_auth im Caddy, über den eingebauten Outpost
 version: 1
 metadata:
   name: oepnv.net
@@ -130,6 +130,8 @@ entries:
       authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
       invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
       client_type: confidential
+      # seit 2026 ohne Vorgabe: ohne diese Liste weist authentik jede Anmeldung ab
+      grant_types: [authorization_code, refresh_token]
       client_id: grafana
       client_secret: !Env GRAFANA_OIDC_GEHEIMNIS
       redirect_uris:
@@ -153,6 +155,33 @@ entries:
   - model: authentik_policies.policybinding
     identifiers:
       target: !KeyOf grafana
+      group: !KeyOf admins
+      order: 0
+
+  # Grafana steht zusätzlich hinter forward_auth, damit ohne Sitzung nichts von Grafana zu sehen ist (auch nicht
+  # /api/health oder die Anmeldeseite). Die Anwendung erscheint nicht in der Liste (blank://blank).
+  - model: authentik_providers_proxy.proxyprovider
+    id: grafana-zugang-provider
+    identifiers:
+      name: Grafana Zugang
+    attrs:
+      mode: forward_single
+      external_host: https://grafana.oepnv.net
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      access_token_validity: hours=12
+  - model: authentik_core.application
+    id: grafana-zugang
+    identifiers:
+      slug: grafana-zugang
+    attrs:
+      name: Grafana Zugang
+      provider: !KeyOf grafana-zugang-provider
+      meta_launch_url: blank://blank
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf grafana-zugang
       group: !KeyOf admins
       order: 0
 
@@ -213,6 +242,7 @@ entries:
       managed: goauthentik.io/outposts/embedded
     attrs:
       providers:
+        - !KeyOf grafana-zugang-provider
         - !KeyOf prometheus-provider
         - !KeyOf next-provider
       config:

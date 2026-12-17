@@ -17,6 +17,8 @@ in Konfiguration, Datenformat oder API.
   Gemessen mit aufgenommenen Daten: unter Last 3,4 statt 7,9 GiB mit `GOMEMLIMIT` auf dem lebenden Heap mal 1,3;
   Empfehlung für oepnv.net `FS_AUSKUNFT_GOMEMLIMIT=4800MiB`, `FS_AUSKUNFT_SPEICHER=6g` (siehe `docs/betrieb.md`).
 
+## 0.3.23 (17.12.2026)
+
 ## 0.3.22 (17.12.2026)
 
 - Vorbereitet, nicht in Betrieb: `deploy/proxy/cache/` mit einem Eingang aus nginx, der die öffentliche Seite nach den
