@@ -474,7 +474,7 @@ und rückblickend bestmöglich.
 
 ## Zwischenspeicher und Köpfe
 
-Seit Version @@VERSION@@ setzt eine gemeinsame Schicht (`internal/frische`) für jede Antwort der Auskunft
+Seit Version 0.3.21 setzt eine gemeinsame Schicht (`internal/frische`) für jede Antwort der Auskunft
 `Cache-Control`, einen starken `ETag`, beantwortet `If-None-Match` mit 304 und packt Text ab 1 KiB mit zstd oder gzip
 (nach `Accept-Encoding`, mit `Vary: Accept-Encoding`; jede gepackte Form hat ihren eigenen ETag mit `-zs` bzw. `-gz`).
 Jede Route nennt bei der Anmeldung ihre Klasse; ohne Klasse lässt sie sich nicht anmelden, und

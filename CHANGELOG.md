@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.21 (17.12.2026)
+
 - Jede Antwort der Auskunft trägt genaue Köpfe für Browser und Zwischenspeicher: `Cache-Control` nach der Klasse der
   Route (abgeschlossene Tage 24 Stunden plus 7 Tage `stale-while-revalidate`, Daten von heute 5 Sekunden, Dateien mit
   Hash ein Jahr `immutable`, Seiten `no-cache`, Fehler und Antworten je Besucher nie), einen starken ETag und 304 bei
