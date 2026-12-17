@@ -163,10 +163,8 @@ func TestErkundenEcht(t *testing.T) {
 		t.Fatalf("Verspätungsklassen: %v", klassen)
 	}
 
-	// verdichtete Tabellen (oben Runde für Runde eingerechnet): gleiche Antworten wie aus ankunft
-	if fehlend, err := ch.AbweichendeTage(ctx); err != nil || len(fehlend) != 0 {
-		t.Logf("unverdichtete Tage (ankunft_lauf der übrigen Tests): %v %v", fehlend, err)
-	}
+	// verdichtete Tabellen (oben Runde für Runde eingerechnet): gleiche Antworten wie aus ankunft. Kein AbweichendeTage
+	// hier: es löscht alle Bautabellen der Datenbank, auch die eines Tests aus internal/datenbank, der gleichzeitig läuft
 	for _, er := range []Erkundung{
 		{Kennzahl: "puenktlichkeit", ToleranzMin: 7, Von: "2026-10-05", Bis: "2026-10-06", Verlauf: true, Kacheln: []string{"mittel", "ausfall", "echtzeitanteil", "halte"},
 			Filter: []Filter{nurTest}, Listen: []Liste{{Dimension: "linie"}, {Dimension: "gattung"}, {Dimension: "bundesland"}, {Dimension: "echtzeitquelle"}, {Dimension: "bahnhof"},
