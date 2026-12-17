@@ -4,3 +4,4 @@
 deploy/systemd/* text eol=lf
 deploy/wachter.beispiel text eol=lf
 bin/* text eol=lf
+internal/e2e/testdata/** -text
