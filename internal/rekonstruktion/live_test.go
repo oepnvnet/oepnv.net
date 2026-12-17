@@ -89,7 +89,7 @@ func TestLive(t *testing.T) {
 	var j map[string]any
 	json.NewDecoder(r.Body).Decode(&j)
 	r.Body.Close()
-	if r.StatusCode != 200 || j["zeilen_gesamt"].(float64) != 7 || r.Header.Get("Cache-Control") != "public, max-age=2" {
+	if r.StatusCode != 200 || j["zeilen_gesamt"].(float64) != 7 || r.Header.Get("Cache-Control") != "public, max-age=5, stale-while-revalidate=30" {
 		t.Fatalf("Route: %d %v", r.StatusCode, j)
 	}
 }

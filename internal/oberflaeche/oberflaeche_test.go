@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/frische"
 )
 
 // seite ist ein gekürztes dist/index.html aus github.com/oepnvnet/frontend.
@@ -38,7 +39,7 @@ func schreibe(t *testing.T, ordner, name, inhalt string) {
 }
 
 // testOberflaeche legt einen gebauten Stand an und liefert den Verteiler mit allen Routen und den Ordner.
-func testOberflaeche(t *testing.T, e einstellungen.Editor) (*http.ServeMux, string) {
+func testOberflaeche(t *testing.T, e einstellungen.Editor) (*frische.Mux, string) {
 	t.Helper()
 	ordner := t.TempDir()
 	schreibe(t, ordner, "index.html", seite)
@@ -47,7 +48,7 @@ func testOberflaeche(t *testing.T, e einstellungen.Editor) (*http.ServeMux, stri
 	schreibe(t, ordner, "assets/poppins-400-cpxAROuN.woff2", "wOF2")
 	schreibe(t, ordner, "assets/unter/x.js", "2")
 	schreibe(t, ordner, ".geheim", "nein")
-	mux := http.NewServeMux()
+	mux := frische.NeuerMux(frische.Lebensdauern{})
 	Neu(ordner, e).Routen(mux, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "nicht gefunden", http.StatusNotFound) }))
 	return mux, ordner
 }
@@ -120,7 +121,7 @@ func TestDateien(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Remove(draussen) })
 	verweis := os.Symlink(draussen, filepath.Join(ordner, "verweis.txt")) == nil
-	h := Neu(ordner, einstellungen.Vorgaben().Editor).dateien(http.NotFoundHandler(), "no-cache")
+	h := Neu(ordner, einstellungen.Vorgaben().Editor).dateien(http.NotFoundHandler())
 	for _, pfad := range []string{"/assets/", "/assets/unter", "/assets/fehlt.js", "/.geheim", "/assets/../.geheim", "/../draussen.txt", "/assets/../../draussen.txt",
 		"/..%2fdraussen.txt", `/..\draussen.txt`, "/verweis.txt", "/index.html"} {
 		// am Verteiler vorbei, damit die Pfade ungeglättet ankommen
@@ -144,7 +145,7 @@ func TestDateien(t *testing.T) {
 func TestOhneOrdner(t *testing.T) {
 	ordner := filepath.Join(t.TempDir(), "aktuell")
 	o := Neu(ordner, einstellungen.Vorgaben().Editor)
-	mux := http.NewServeMux()
+	mux := frische.NeuerMux(frische.Lebensdauern{})
 	o.Routen(mux, http.NotFoundHandler())
 	if err := o.Pruefe(); err == nil || !strings.Contains(err.Error(), ordner) {
 		t.Fatalf("Pruefe: %v", err)
@@ -204,7 +205,7 @@ func TestStandWechselUeberVerweis(t *testing.T) {
 	if err := os.Symlink("stand-1", filepath.Join(wurzel, "aktuell")); err != nil {
 		t.Skip("Verweise lassen sich hier nicht anlegen:", err)
 	}
-	mux := http.NewServeMux()
+	mux := frische.NeuerMux(frische.Lebensdauern{})
 	Neu(filepath.Join(wurzel, "aktuell"), einstellungen.Vorgaben().Editor).Routen(mux, http.NotFoundHandler())
 	if s := hole(mux, "/").Body.String(); !strings.Contains(s, "index-eins.js") || hole(mux, "/assets/index-eins.js").Code != 200 {
 		t.Fatalf("erster Stand: %s", s)

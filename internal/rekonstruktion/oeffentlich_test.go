@@ -13,6 +13,8 @@ import (
 
 	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/oberflaeche"
+
+	"github.com/oepnvnet/server/internal/frische"
 )
 
 // mitTestOberflaeche legt eine kleine gebaute Oberfläche in einen eigenen Ordner und setzt sie in die Auskunft.
@@ -127,8 +129,8 @@ func TestAufzeichnungsbeginn(t *testing.T) {
 
 func TestZusatzRouten(t *testing.T) {
 	a := testAuskunft(t)
-	a.MitRouten(func(m *http.ServeMux) {
-		m.HandleFunc("GET /editor/verzeichnis", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
+	a.MitRouten(func(m *frische.Mux) {
+		m.HandleFunc("GET /editor/verzeichnis", frische.Minute, func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	})
 	for _, h := range []http.Handler{a.Handler(), a.OeffentlicherHandler()} {
 		srv := httptest.NewServer(h)

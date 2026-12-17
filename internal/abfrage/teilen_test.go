@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/frische"
 )
 
 func teilZ(t *testing.T, v any) string {
@@ -105,7 +106,7 @@ func TestShareLinkDropsInjectedState(t *testing.T) {
 		t.Errorf("Ansicht: %+v", a)
 	}
 	// die ganze Seite: kein Teil des Angriffs, weder im HTML noch im Ziel der Weiterleitung
-	mux := http.NewServeMux()
+	mux := frische.NeuerMux(frische.Lebensdauern{})
 	d.teilenRouten(mux)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/teilen/"+z, nil))
@@ -168,9 +169,9 @@ func TestZeitraumText(t *testing.T) {
 // das Bild ist ein PNG in 1200 × 630, beim zweiten Abruf aus dem Speicher.
 func TestTeilenSeiteUndBild(t *testing.T) {
 	e := einstellungen.Vorgaben().Editor
-	e.SeoAdresse, e.AnsichtName, e.TeilenCacheAlt = "https://fahrtenschreiber.test", "Verkehrsschreiber", einstellungen.Dauer(time.Hour)
+	e.SeoAdresse, e.AnsichtName = "https://fahrtenschreiber.test", "Verkehrsschreiber"
 	d, l := teilDienst(t, e)
-	mux := http.NewServeMux()
+	mux := frische.NeuerMux(frische.Lebensdauern{Abgeschlossen: time.Hour, AbgeschlossenAlt: time.Hour})
 	d.teilenRouten(mux)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -198,7 +199,7 @@ func TestTeilenSeiteUndBild(t *testing.T) {
 	}
 	r, b = hole("/teilen/" + z + "/vorschau.png")
 	bild, err := png.Decode(bytes.NewReader(b))
-	if err != nil || r.Header.Get("Content-Type") != "image/png" || bild.Bounds().Dx() != 1200 || bild.Bounds().Dy() != 630 || r.Header.Get("Cache-Control") != "public, max-age=3600" {
+	if err != nil || r.Header.Get("Content-Type") != "image/png" || bild.Bounds().Dx() != 1200 || bild.Bounds().Dy() != 630 || r.Header.Get("Cache-Control") != "public, max-age=3600, stale-while-revalidate=3600" {
 		t.Fatalf("Bild: %v %v %v", err, r.Header, bild)
 	}
 	if datei := os.Getenv("FS_TEILBILD"); datei != "" { // zum Ansehen: FS_TEILBILD=pfad go test -run TestTeilenSeiteUndBild

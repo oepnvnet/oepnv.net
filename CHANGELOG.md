@@ -5,6 +5,15 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Jede Antwort der Auskunft trägt genaue Köpfe für Browser und Zwischenspeicher: `Cache-Control` nach der Klasse der
+  Route (abgeschlossene Tage 24 Stunden plus 7 Tage `stale-while-revalidate`, Daten von heute 5 Sekunden, Dateien mit
+  Hash ein Jahr `immutable`, Seiten `no-cache`, Fehler und Antworten je Besucher nie), einen starken ETag und 304 bei
+  bekanntem Stand. Tafel, Reise und Karte über abgeschlossene Tage beantworten 304, ohne zu rechnen. Alle Textantworten
+  ab 1 KiB kommen gepackt (zstd oder gzip), auch die von Muster, Erkunden und Editor. Neue Einstellungen
+  `auskunft.cache_laufend`, `cache_laufend_veraltet`, `cache_abgeschlossen`, `cache_abgeschlossen_veraltet` und
+  `antworten_gepackt_mb`; `auskunft.karte_cache_frisch`, `karte_cache_alt`, `editor.teilen_cache_frisch` und
+  `teilen_cache_alt` entfallen (aus der Konfiguration entfernen, sonst startet der Dienst nicht).
+
 ## 0.3.20 (17.12.2026)
 
 - `/reise/einzeln` rechnet eine Reise in 0,16 statt 1,37 s (Kassel Hbf → Göttingen auf aufgenommenen Daten): Die

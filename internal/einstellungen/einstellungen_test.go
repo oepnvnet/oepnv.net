@@ -470,8 +470,8 @@ func TestOrteEinstellungen(t *testing.T) {
 }
 
 func TestTeilenEinstellungen(t *testing.T) {
-	e, err := Lade(schreibeDatei(t, "[editor]\nseo_adresse = \"https://fahrtenschreiber.test\"\nteilen_text_max = 0\nteilen_cache_alt = \"1h\"\n"), nil)
-	if err != nil || e.Editor.SeoAdresse != "https://fahrtenschreiber.test" || e.Editor.TeilenTextMax != 0 || e.Editor.TeilenCacheAlt.D() != time.Hour {
+	e, err := Lade(schreibeDatei(t, "[editor]\nseo_adresse = \"https://fahrtenschreiber.test\"\nteilen_text_max = 0\n"), nil)
+	if err != nil || e.Editor.SeoAdresse != "https://fahrtenschreiber.test" || e.Editor.TeilenTextMax != 0 {
 		t.Fatalf("eigene Werte: %v %+v", err, e.Editor.SeoAdresse)
 	}
 	_, err = Lade(schreibeDatei(t, "[editor]\nseo_adresse = \"https://oepnv.net/\"\nteilen_max_laenge = 10\nseo_titel = \"\"\n"), nil)

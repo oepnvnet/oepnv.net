@@ -1,12 +1,10 @@
 package rekonstruktion
 
 import (
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/pprof"
@@ -20,8 +18,10 @@ import (
 
 	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/frische"
 	"github.com/oepnvnet/server/internal/nutzung"
 	"github.com/oepnvnet/server/internal/oberflaeche"
+	"github.com/oepnvnet/server/internal/version"
 )
 
 func schreibeJSON(w http.ResponseWriter, status int, v any) {
@@ -32,10 +32,9 @@ func schreibeJSON(w http.ResponseWriter, status int, v any) {
 	enc.Encode(v)
 }
 
-// schreibeKompakt schreibt JSON ohne Einrückung, gepackt, wenn der Aufrufer gzip annimmt (Karte).
+// schreibeKompakt schreibt JSON ohne Einrückung; Packen, ETag und Cache-Control setzt frische.
 func schreibeKompakt(w http.ResponseWriter, r *http.Request, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Add("Vary", "Accept-Encoding")
 	// erst kodieren, dann senden: ein Wert, den JSON nicht kennt (etwa NaN), soll als Fehler ankommen und nicht als leere Antwort
 	roh, err := json.Marshal(v)
 	if err != nil {
@@ -45,15 +44,8 @@ func schreibeKompakt(w http.ResponseWriter, r *http.Request, status int, v any) 
 		return
 	}
 	roh = append(roh, '\n')
-	var aus io.Writer = w
-	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
-		w.Header().Set("Content-Encoding", "gzip")
-		gz := gzip.NewWriter(w)
-		defer gz.Close()
-		aus = gz
-	}
 	w.WriteHeader(status)
-	aus.Write(roh)
+	w.Write(roh)
 }
 
 type fehlerAntwort struct {
@@ -70,12 +62,12 @@ func (a *Auskunft) Handler() http.Handler {
 	if a.sperre != nil {
 		a.sperre.Registriere(reg)
 	}
-	mux := http.NewServeMux()
+	mux := frische.NeuerMux(a.lebensdauern())
 	// Profiler nur am internen Port (auskunft.adresse, nach außen nicht veröffentlicht)
-	mux.HandleFunc("GET /debug/pprof/", pprof.Index)
-	mux.HandleFunc("GET /debug/pprof/profile", pprof.Profile)
-	mux.HandleFunc("GET /debug/pprof/heap", pprof.Handler("heap").ServeHTTP)
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /debug/pprof/", frische.Nie, pprof.Index)
+	mux.HandleFunc("GET /debug/pprof/profile", frische.Nie, pprof.Profile)
+	mux.HandleFunc("GET /debug/pprof/heap", frische.Nie, pprof.Handler("heap").ServeHTTP)
+	mux.HandleFunc("GET /health", frische.Nie, func(w http.ResponseWriter, r *http.Request) {
 		z := a.Zustand()
 		status := http.StatusOK
 		if !z.Bereit {
@@ -83,10 +75,10 @@ func (a *Auskunft) Handler() http.Handler {
 		}
 		schreibeJSON(w, status, z)
 	})
-	mux.HandleFunc("GET /reise", a.reiseHTTP)
-	mux.HandleFunc("GET /bereit", a.bereitHTTP)
+	mux.HandleFunc("GET /reise", frische.Nie, a.reiseHTTP)
+	mux.HandleFunc("GET /bereit", frische.Nie, a.bereitHTTP)
 	// Prüfung (nur intern): je Fahrt einer Linie an einem Tag Soll, Ist und „bedient“ je Halt, so wie die Suche sie sieht
-	mux.HandleFunc("GET /debug/fahrt", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /debug/fahrt", frische.Nie, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		tag, err := time.Parse(time.DateOnly, q.Get("tag"))
 		if err != nil || q.Get("linie") == "" {
@@ -144,7 +136,7 @@ func (a *Auskunft) Handler() http.Handler {
 		schreibeJSON(w, http.StatusOK, aus)
 	})
 	// Prüfung (nur intern): die Halte um einen Ort, mit denen Start und Ziel einer Suche beginnen, samt Fußwegen
-	mux.HandleFunc("GET /debug/zugang", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /debug/zugang", frische.Nie, func(w http.ResponseWriter, r *http.Request) {
 		a.mu.RLock()
 		p, n := a.p, a.n
 		a.mu.RUnlock()
@@ -176,7 +168,7 @@ func (a *Auskunft) Handler() http.Handler {
 		}
 		schreibeJSON(w, http.StatusOK, map[string]any{"ort": o, "zugang": aus})
 	})
-	mux.Handle("GET /metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
+	mux.Handle("GET /metrics", frische.Nie, promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
 	a.seitenRouten(mux)
 	for _, r := range a.intern {
 		r(mux)
@@ -186,42 +178,40 @@ func (a *Auskunft) Handler() http.Handler {
 
 // seitenRouten: die Oberfläche und ihre Schnittstellen, intern wie öffentlich gleich. Die Oberfläche meidet /reise,
 // das am internen Port die Reise als JSON liefert.
-func (a *Auskunft) seitenRouten(mux *http.ServeMux) {
+func (a *Auskunft) seitenRouten(mux *frische.Mux) {
 	// frühere Seiten führen auf die Startseite; /karte steht genau da und verdeckt /karte/… nicht
 	for _, alt := range []string{"GET /editor", "GET /erkunden", "GET /karte"} {
-		mux.Handle(alt, http.RedirectHandler("/", http.StatusFound))
+		mux.Handle(alt, frische.Seite, http.RedirectHandler("/", http.StatusFound))
 	}
-	mux.Handle("GET /entwurf/", http.RedirectHandler("/", http.StatusMovedPermanently))
+	mux.Handle("GET /entwurf/", frische.Seite, http.RedirectHandler("/", http.StatusMovedPermanently))
 	a.oberflaecheFuer().Routen(mux, http.HandlerFunc(nichtGefunden)) // Seiten, /assets/ und Dateien wie /favicon.svg
-	mux.HandleFunc("GET /start/zahlen", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /start/zahlen", frische.Laufend, func(w http.ResponseWriter, r *http.Request) {
 		z, err := a.Startzahlen(r.Context())
 		if err != nil {
 			schreibeJSON(w, http.StatusServiceUnavailable, fehlerAntwort{err.Error(), "nicht_bereit"})
 			return
 		}
-		w.Header().Set("Cache-Control", "no-cache")
 		// alter_s: wie alt der Stand ist; die Seite zählt ab dort mit den Raten weiter
 		schreibeKompakt(w, r, http.StatusOK, struct {
 			*Startzahlen
 			AlterS float64 `json:"alter_s"`
 		}{z, a.jetzt().Sub(z.Stand).Seconds()})
 	})
-	mux.HandleFunc("POST /statistik/ereignis", a.statistikEreignis)
-	mux.HandleFunc("GET /start/live", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /statistik/ereignis", frische.Privat, a.statistikEreignis)
+	mux.HandleFunc("GET /start/live", frische.Laufend, func(w http.ResponseWriter, r *http.Request) {
 		st, err := a.Live(r.Context())
 		if err != nil {
 			schreibeJSON(w, http.StatusServiceUnavailable, fehlerAntwort{err.Error(), "nicht_bereit"})
 			return
 		}
-		// alle Besucher sehen dieselbe Messung: ein Zwischenspeicher davor darf sie bis zur nächsten weitergeben
-		w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d", max(1, int(a.e.LiveTakt.D().Seconds()))))
 		schreibeKompakt(w, r, http.StatusOK, st)
 	})
-	mux.HandleFunc("GET /reise/zeiten", a.reisezeitenHTTP)
-	mux.HandleFunc("GET /reise/einzeln", a.reiseHTTP)
-	mux.HandleFunc("GET /karte/tafel", a.tafelHTTP)
-	mux.HandleFunc("GET /karte/anschluesse", a.anschluesseHTTP)
-	mux.HandleFunc("GET /karte/prognosen", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /reise/zeiten", frische.Stunde, a.reisezeitenHTTP)
+	mux.HandleFunc("GET /reise/einzeln", frische.NachTag, a.reiseHTTP)
+	mux.HandleFunc("GET /karte/tafel", frische.NachTag, a.tafelHTTP)
+	mux.HandleFunc("GET /karte/anschluesse", frische.NachTag, a.anschluesseHTTP)
+	mux.HandleFunc("GET /karte/prognosen", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
+		frische.Tag(w, a.TagAbgeschlossen(r.URL.Query().Get("tag")))
 		ant, err := a.Prognosen(r.Context(), r.URL.Query().Get("tag"))
 		var ein EingabeFehler
 		switch {
@@ -261,18 +251,18 @@ func nichtGefunden(w http.ResponseWriter, r *http.Request) {
 }
 
 // MitRouten hängt weitere Routen an Handler und OeffentlicherHandler (Abfrage-Editor). Vor dem Start aufrufen.
-func (a *Auskunft) MitRouten(r func(*http.ServeMux)) { a.zusatz = append(a.zusatz, r) }
+func (a *Auskunft) MitRouten(r func(*frische.Mux)) { a.zusatz = append(a.zusatz, r) }
 
 // MitInternenRouten hängt Routen nur an Handler (interner Port, auskunft.adresse). Vor dem Start aufrufen.
-func (a *Auskunft) MitInternenRouten(r func(*http.ServeMux)) { a.intern = append(a.intern, r) }
+func (a *Auskunft) MitInternenRouten(r func(*frische.Mux)) { a.intern = append(a.intern, r) }
 
 // OeffentlicherHandler liefert die Oberfläche und ihre Schnittstellen, mit Sicherheitsköpfen. /reise, /health und
 // /metrics bleiben dem internen Handler vorbehalten.
 func (a *Auskunft) OeffentlicherHandler() http.Handler {
-	mux := http.NewServeMux()
+	mux := frische.NeuerMux(a.lebensdauern())
 	a.seitenRouten(mux)
-	mux.HandleFunc("GET /bereit", a.bereitHTTP) // für die Gesundheitsprüfung des vorgeschalteten Proxys
-	mux.HandleFunc("/", nichtGefunden)
+	mux.HandleFunc("GET /bereit", frische.Nie, a.bereitHTTP) // für die Gesundheitsprüfung des vorgeschalteten Proxys
+	mux.HandleFunc("/", frische.Nie, nichtGefunden)
 	var gezaehlt http.Handler = a.zaehlen(misst(mux))
 	if a.sperre != nil {
 		gezaehlt = a.sperre.Handler(gezaehlt) // vor der Zählung: abgewiesene Anfragen zählen nicht als Besuch
@@ -339,7 +329,7 @@ func (a *Auskunft) reisezeitenHTTP(w http.ResponseWriter, r *http.Request) {
 		ab, _ = strconv.Atoi(q.Get("ab"))
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
+	frische.Setze(w, frische.Nie) // Abschnitte einer laufenden Rechnung
 	w.Header().Set("X-Accel-Buffering", "no")
 	fl, _ := w.(http.Flusher)
 	frist := time.NewTimer(a.e.ReiseZeitenAbschnitt.D())
@@ -391,11 +381,16 @@ func (a *Auskunft) tafelHTTP(w http.ResponseWriter, r *http.Request) {
 	if q.Get("verkehr") != "" {
 		verkehr = verkehrAus(q.Get("verkehr"))
 	}
+	if a.TafelAbgeschlossen(t) {
+		frische.Tag(w, true)
+		if v, ok := a.datenVersion(); ok && frische.Vorab(w, r, v) {
+			return
+		}
+	}
 	tafel, err := a.Bahntafel(r.Context(), q.Get("bahnhof"), t, art, q.Get("wissen"), verkehr)
 	var ein EingabeFehler
 	switch {
 	case err == nil:
-		w.Header().Set("Cache-Control", "no-cache")
 		schreibeKompakt(w, r, http.StatusOK, tafel)
 	case errors.As(err, &ein):
 		schreibeJSON(w, http.StatusBadRequest, fehlerAntwort{err.Error(), "eingabe"})
@@ -421,6 +416,12 @@ func (a *Auskunft) reiseHTTP(w http.ResponseWriter, r *http.Request) {
 		schreibeJSON(w, http.StatusBadRequest, fehlerAntwort{err.Error(), "eingabe"})
 		return
 	}
+	if a.ReiseAbgeschlossen(ab) {
+		frische.Tag(w, true)
+		if v, ok := a.datenVersion(); ok && frische.Vorab(w, r, v) {
+			return
+		}
+	}
 	ant, err := a.Reise(r.Context(), q.Get("von"), q.Get("nach"), ab)
 	var ein EingabeFehler
 	switch {
@@ -439,12 +440,47 @@ func (a *Auskunft) reiseHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// lebensdauern sind die Zeiten der Klassen in frische aus den Einstellungen.
+func (a *Auskunft) lebensdauern() frische.Lebensdauern {
+	return frische.Lebensdauern{Laufend: a.e.CacheLaufend.D(), LaufendVeraltet: a.e.CacheLaufendVeraltet.D(),
+		Abgeschlossen: a.e.CacheAbgeschlossen.D(), AbgeschlossenAlt: a.e.CacheAbgeschlossenAlt.D(), GepacktSpeicherMB: a.e.AntwortenGepacktMB}
+}
+
+// datenVersion nennt alles, wovon Antworten über abgeschlossene Tage außer der Adresse abhängen: Fassung des Programms,
+// Fahrplan und Stand der Tagesdateien. Daraus entsteht ihr ETag, ohne die Antwort zu bauen (frische.Vorab).
+func (a *Auskunft) datenVersion() (string, bool) {
+	a.mu.RLock()
+	p := a.p
+	a.mu.RUnlock()
+	if p == nil {
+		return "", false
+	}
+	ab, _ := json.Marshal(a.tagAbdruck(p))
+	return version.Version + "|" + string(ab), true
+}
+
+// TagAbgeschlossen meldet, ob tag (JJJJ-MM-TT) vor gestern liegt: seine Echtzeit wird nicht mehr nachgeladen.
+func (a *Auskunft) TagAbgeschlossen(tag string) bool {
+	t, err := time.ParseInLocation(time.DateOnly, tag, a.zone)
+	return err == nil && DatumAus(t) < DatumAus(a.jetzt().In(a.zone))-1
+}
+
+// TafelAbgeschlossen meldet, ob die Tafel ab t nur abgeschlossene Tage zeigt.
+func (a *Auskunft) TafelAbgeschlossen(t time.Time) bool {
+	return DatumAus(t.Add(a.e.TafelFenster.D()).In(a.zone)) < DatumAus(a.jetzt().In(a.zone))-1
+}
+
+// LageAbgeschlossen meldet, ob die Karte zu t nur Fahrten abgeschlossener Tage zählt (Fenster und verspaetung_puffer).
+func (a *Auskunft) LageAbgeschlossen(t time.Time) bool {
+	ende := t.Add(a.e.KarteFenster.D()/2 + a.e.VerspaetungPuffer.D())
+	return DatumAus(ende.In(a.zone)) < DatumAus(a.jetzt().In(a.zone))-1
+}
+
 // bereitHTTP beantwortet GET /bereit: 200, sobald Fahrplan und die Tage für „jetzt“ im Speicher liegen, sonst 503 mit
 // dem, was noch fehlt. Ein neuer Dienst bekommt Besucher erst danach (siehe docs/betrieb.md, „Aktualisieren ohne
 // Unterbrechung“).
 func (a *Auskunft) bereitHTTP(w http.ResponseWriter, r *http.Request) {
 	fehlt := a.Fehlt()
-	w.Header().Set("Cache-Control", "no-store")
 	status := http.StatusOK
 	if len(fehlt) > 0 {
 		status = http.StatusServiceUnavailable
@@ -463,6 +499,7 @@ func (a *Auskunft) anschluesseHTTP(w http.ResponseWriter, r *http.Request) {
 	if bis == "" {
 		bis = q.Get("von")
 	}
+	frische.Tag(w, a.TagAbgeschlossen(bis))
 	ant, err := a.Anschluesse(r.Context(), q.Get("bahnhof"), q.Get("von"), bis)
 	var ein EingabeFehler
 	switch {

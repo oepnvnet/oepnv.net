@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/frische"
 )
 
 // Seiten sind die Adressen der Oberfläche; jede bekommt index.html, die Oberfläche liest die Adresse selbst.
@@ -58,26 +59,24 @@ func (o *Oberflaeche) Pruefe() error {
 
 // Routen setzt die Seiten, /assets/ und die Dateien der obersten Ebene. nichtGefunden antwortet, wenn es eine Datei
 // nicht gibt.
-func (o *Oberflaeche) Routen(mux *http.ServeMux, nichtGefunden http.Handler) {
+func (o *Oberflaeche) Routen(mux *frische.Mux, nichtGefunden http.Handler) {
 	for _, s := range Seiten {
-		mux.HandleFunc(s, o.seiteHTTP)
+		mux.HandleFunc(s, frische.Seite, o.seiteHTTP)
 	}
 	// Namen unter /assets/ tragen einen Hash ihres Inhalts und ändern sich mit ihm
-	mux.Handle("GET /assets/", o.dateien(nichtGefunden, "public, max-age=31536000, immutable"))
-	mux.Handle("GET /{datei}", o.dateien(nichtGefunden, "no-cache"))
+	mux.Handle("GET /assets/", frische.Datei, o.dateien(nichtGefunden))
+	mux.Handle("GET /{datei}", frische.Seite, o.dateien(nichtGefunden))
 }
 
 func (o *Oberflaeche) seiteHTTP(w http.ResponseWriter, r *http.Request) {
 	seite, err := o.lies()
 	if err != nil {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusServiceUnavailable)
 		fmt.Fprintln(w, err.Error())
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
 	w.Write(seite)
 }
 
@@ -130,7 +129,7 @@ var typen = map[string]string{".woff2": "font/woff2", ".woff": "font/woff", ".ic
 
 // dateien liefert eine Datei aus dem Ordner. os.Root hält jeden Zugriff im Ordner, auch über Verweise; Ordner,
 // versteckte Dateien und index.html (ohne Platzhalter) gibt es nicht.
-func (o *Oberflaeche) dateien(nichtGefunden http.Handler, cache string) http.Handler {
+func (o *Oberflaeche) dateien(nichtGefunden http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		if !fs.ValidPath(name) || name == "index.html" || strings.Contains(name, `\`) || strings.HasPrefix(name, ".") || strings.Contains(name, "/.") {
@@ -157,7 +156,6 @@ func (o *Oberflaeche) dateien(nichtGefunden http.Handler, cache string) http.Han
 		if t, ok := typen[path.Ext(name)]; ok {
 			w.Header().Set("Content-Type", t)
 		}
-		w.Header().Set("Cache-Control", cache)
 		http.ServeContent(w, r, name, info.ModTime(), f)
 	})
 }

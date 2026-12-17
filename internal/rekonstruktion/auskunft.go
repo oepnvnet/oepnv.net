@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"runtime/debug"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/frische"
 	"github.com/oepnvnet/server/internal/gattung"
 	"github.com/oepnvnet/server/internal/gleise"
 	"github.com/oepnvnet/server/internal/nutzung"
@@ -53,8 +53,8 @@ type Auskunft struct {
 	karte     kartenSpeicher
 	nina      *Nina
 	zeitraum  zeitraumSpeicher
-	zusatz    []func(*http.ServeMux) // weitere Routen, etwa der Abfrage-Editor
-	intern    []func(*http.ServeMux) // weitere Routen nur am internen Port
+	zusatz    []func(*frische.Mux) // weitere Routen, etwa der Abfrage-Editor
+	intern    []func(*frische.Mux) // weitere Routen nur am internen Port
 	start     startSpeicher
 	reise     reiseSpeicher  // Reisezeiten abgeschlossener Tage
 	auftraege reiseAuftraege // laufende und kürzlich fertige Rechnungen der Reisezeiten

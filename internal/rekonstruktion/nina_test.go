@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -163,19 +164,33 @@ func TestBaustellenHTTP(t *testing.T) {
 	}
 }
 
-func TestKarteGzip(t *testing.T) {
+// Jede öffentliche Antwort trägt Cache-Control; Text ab 1 KiB kommt gepackt, wenn der Browser gzip annimmt.
+func TestOeffentlicheAntwortenMitKopfUndGepackt(t *testing.T) {
 	a := testAuskunft(t)
-	srv := httptest.NewServer(a.Handler())
+	srv := httptest.NewServer(a.OeffentlicherHandler())
 	defer srv.Close()
-	req, _ := http.NewRequest("GET", srv.URL+"/karte/lage?zeit=2026-10-06%2008:15", nil)
-	req.Header.Set("Accept-Encoding", "gzip")
-	r, err := http.DefaultTransport.RoundTrip(req)
-	if err != nil {
-		t.Fatal(err)
+	gepackt := 0
+	for _, pfad := range []string{"/karte/lage?zeit=2026-10-06%2008:15", "/karte/konfig", "/karte/tafel?bahnhof=Bahnhof&zeit=2026-10-06%2008:00",
+		"/start/live", "/bereit", "/karte/namen?ids=A,B", "/gibt/es/nicht"} {
+		req, _ := http.NewRequest("GET", srv.URL+pfad, nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		r, err := http.DefaultTransport.RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		if r.Header.Get("Cache-Control") == "" {
+			t.Fatalf("%s ohne Cache-Control", pfad)
+		}
+		if r.Header.Get("Content-Encoding") == "gzip" {
+			gepackt++
+		} else if len(b) >= 1024 && strings.Contains(r.Header.Get("Content-Type"), "json") {
+			t.Fatalf("%s: %d Byte JSON ungepackt", pfad, len(b))
+		}
 	}
-	r.Body.Close()
-	if r.Header.Get("Content-Encoding") != "gzip" {
-		t.Fatalf("gepackte Antwort erwartet: %v", r.Header)
+	if gepackt == 0 {
+		t.Fatal("keine Antwort gepackt")
 	}
 }
 
