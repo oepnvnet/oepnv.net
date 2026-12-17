@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Vorschaubilder (`/vorschau.png`, `/vorschau/ort/…`, `/teilen/{z}/vorschau.png`) und Teilen-Seiten scheiterten
+  zeitweise mit 503 „zu viele Abfragen“, obwohl Plätze frei waren: Die Pünktlichkeit belegte einen zweiten Platz,
+  während der äußere schon einen hielt. Jetzt belegen beide Abfragen nur ihre eigenen Plätze (#45).
+
 ## 0.3.27 (17.12.2026)
 
 - Der nächtliche Lauf des Sammlers packt ein Segment nur noch auf `rohspeicher.nachverdichten_stufe` neu, wenn eine
