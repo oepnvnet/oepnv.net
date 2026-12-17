@@ -135,6 +135,7 @@ reise_zeiten_max_tage = 28                  # höchstens so viele abgeschlossene
 reise_zeiten_min_tage = 10                  # unter so vielen Tagen weist die Antwort auf die schmale Grundlage hin
 reise_zeiten_gleichzeitig = 2               # so viele Tage rechnen gleichzeitig, über alle Anfragen (1 bis 64)
 reise_zeiten_speicher = 2000                # so viele Ergebnisse (Paar × Tag) hält der Zwischenspeicher
+reise_einzeln_speicher_mb = 32                # Antworten von /reise/einzeln über abgeschlossene Tage im Speicher (MB, 0 bis 4096; 0: aus)
 reise_zeiten_auftraege = 6                  # so viele verschiedene Rechnungen höchstens zugleich; gleiche Anfragen teilen sich eine (1 bis 1000)
 reise_zeiten_frist = "30m"                  # eine Rechnung endet spätestens danach, auch ohne Verbindung zur Seite (1m bis 24h)
 reise_zeiten_nachlauf = "15m"               # so lange bleibt eine fertige Rechnung abrufbar, etwa nach einem Verbindungsabbruch (0 bis 24h)

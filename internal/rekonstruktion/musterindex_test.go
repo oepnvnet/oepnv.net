@@ -3,6 +3,9 @@ package rekonstruktion
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand/v2"
 	"testing"
 	"time"
 
@@ -106,5 +109,62 @@ func TestMusterIndexFindetNurBedienteFahrten(t *testing.T) {
 	// F1 hält 8:10 an B1, F3 fährt 8:11 an B1 ab; F2 (B2 8:15) und F7 (B2 8:45) liegen außerhalb
 	if len(ids) != 2 || ids[0] != "F1" || ids[1] != "F3" {
 		t.Fatalf("Fahrten an Bahnhof 8:09–8:12: %v", ids)
+	}
+}
+
+// Der Korridor mit Vorprüfung nach Breite und die Muster über die Bahnhöfe ergeben dasselbe wie die volle Rechnung über
+// alle Halte und alle Muster.
+func TestKorridorUndMusterWieVolleRechnung(t *testing.T) {
+	p := testPlan(t)
+	zufall := rand.New(rand.NewPCG(1, 2))
+	for i := range 3000 {
+		lat, lon := 47+8*zufall.Float64(), 6+9*zufall.Float64()
+		station := int32(-1)
+		if i%2 == 1 { // Steig des vorigen Halts, weit weg: ein Bahnhof liegt dann halb im Korridor
+			station, lat = int32(len(p.Halte)-1), p.Halte[len(p.Halte)-1].Lat+0.5
+		}
+		p.Halte = append(p.Halte, Halt{ID: fmt.Sprintf("Z%d", i), Lat: lat, Lon: lon, Station: station})
+	}
+	for i := range 400 {
+		a, b, c := int32(7+zufall.IntN(3000)), int32(7+zufall.IntN(3000)), int32(7+zufall.IntN(3000))
+		p.FuegeFahrt(Fahrt{ID: fmt.Sprintf("R%d", i), Kalender: 0}, []int32{a, b, c}, []uint32{1, 2, 3}, []int32{0, 60, 120}, []int32{0, 60, 120})
+	}
+	p.Indexe(make([]uint64, len(p.Fahrten)))
+	e := testEinstellungen()
+	r := NeuerRouter(p, nil, e)
+	km := func(lat1, lon1, lat2, lon2 float64) float64 {
+		x := (lon2 - lon1) * 111.32 * math.Cos((lat1+lat2)/2*math.Pi/180)
+		y := (lat2 - lat1) * 110.57
+		return math.Hypot(x, y)
+	}
+	x := p.index()
+	for range 50 {
+		von, nach := int32(7+zufall.IntN(3000)), int32(7+zufall.IntN(3000))
+		k := r.baueKorridor(von, nach)
+		a, b := p.Halte[von], p.Halte[nach]
+		grenze := e.KorridorFaktor*km(a.Lat, a.Lon, b.Lat, b.Lon) + float64(e.KorridorRand)/1000
+		drin := 0
+		for h, ja := range k {
+			soll := km(a.Lat, a.Lon, p.Halte[h].Lat, p.Halte[h].Lon)+km(p.Halte[h].Lat, p.Halte[h].Lon, b.Lat, b.Lon) <= grenze
+			if ja != soll {
+				t.Fatalf("Halt %d: Korridor %v, volle Rechnung %v", h, ja, soll)
+			}
+			if ja {
+				drin++
+			}
+		}
+		muster := x.musterImKorridor(p, k)
+		for m := range x.kopf {
+			soll := false
+			for _, h := range p.HaltIdx[x.kopf[m]:x.kopfEnde[m]] {
+				soll = soll || k[h]
+			}
+			if muster[m] != soll {
+				t.Fatalf("Muster %d: %v, volle Rechnung %v", m, muster[m], soll)
+			}
+		}
+		if drin == 0 || drin == len(k) {
+			t.Logf("Korridor mit %d von %d Halten", drin, len(k))
+		}
 	}
 }

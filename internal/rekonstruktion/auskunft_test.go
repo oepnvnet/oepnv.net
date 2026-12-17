@@ -237,3 +237,31 @@ func TestBeendeteKartenanfrage(t *testing.T) {
 		t.Fatalf("%d %s\n%s", w.Code, w.Body, log.String())
 	}
 }
+
+// Reisen über abgeschlossene Tage kommen beim zweiten Mal aus dem Zwischenspeicher, Reisen über offene Tage nicht.
+func TestReiseAbgeschlossenAusDemSpeicher(t *testing.T) {
+	a := testAuskunft(t)
+	p := a.p
+	ab := time.Unix(zeit(p, 8, 0), 0)
+	erste, err := a.Reise(context.Background(), "halt:A", "halt:D", ab)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if zweite, _ := a.Reise(context.Background(), "halt:A", "halt:D", ab); zweite == erste {
+		t.Fatal("der Testtag ist offen (jetzt 8:15): die Reise muss neu gerechnet werden")
+	}
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 8, 0), 0).Add(5 * 24 * time.Hour) }
+	erste, _ = a.Reise(context.Background(), "halt:A", "halt:D", ab)
+	zweite, _ := a.Reise(context.Background(), "halt:A", "halt:D", ab.Add(20*time.Second))
+	if zweite != erste || a.reisen.Laenge() != 1 {
+		t.Fatalf("abgeschlossene Tage: gleiche Minute aus dem Speicher erwartet (%d Einträge)", a.reisen.Laenge())
+	}
+	if dritte, _ := a.Reise(context.Background(), "halt:A", "halt:D", ab.Add(time.Minute)); dritte == erste {
+		t.Fatal("andere Minute, andere Reise")
+	}
+	a.e.ReiseEinzelnSpeicherMB = 0
+	b, _ := NeueAuskunft(a.e, a.q, a.geo, a.log)
+	if b.reisen.Lege(reiseSchluessel{}, erste, 1); b.reisen.Laenge() != 0 {
+		t.Fatal("reise_einzeln_speicher_mb = 0 schaltet den Speicher ab")
+	}
+}

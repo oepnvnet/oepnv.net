@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"github.com/oepnvnet/server/internal/nutzung"
 	"github.com/oepnvnet/server/internal/oberflaeche"
 	"github.com/oepnvnet/server/internal/sperre"
+	"github.com/oepnvnet/server/internal/zwischenspeicher"
 )
 
 // ErrNichtBereit: Der Fahrplan ist noch nicht geladen.
@@ -58,13 +60,15 @@ type Auskunft struct {
 	auftraege reiseAuftraege // laufende und kürzlich fertige Rechnungen der Reisezeiten
 	prognose  prognoseSpeicher
 
-	oberflaeche      *oberflaeche.Oberflaeche // Seiten und Dateien der Oberfläche (MitOberflaeche)
-	nutzung          *nutzung.Zaehler         // zählt die Nutzung der öffentlichen Seiten (MitNutzung), nil: aus
-	sperre           *sperre.Sperre           // weist Besucher aus gesperrten Ländern ab (MitSperre), nil: aus
-	live             liveSpeicher             // Livezahlen der Sicht „Zahlen“ (/start/live)
-	planAbdruck      uint64                   // Abdruck des Echtzeitplans für die Tagesdateien
-	tagDateienMu     sync.Mutex               // je ein Schreiben einer Tagesdatei zugleich
-	tagDateienLaufen sync.WaitGroup           // laufende Schreiben (Tests warten darauf)
+	oberflaeche *oberflaeche.Oberflaeche // Seiten und Dateien der Oberfläche (MitOberflaeche)
+	nutzung     *nutzung.Zaehler         // zählt die Nutzung der öffentlichen Seiten (MitNutzung), nil: aus
+	sperre      *sperre.Sperre           // weist Besucher aus gesperrten Ländern ab (MitSperre), nil: aus
+	live        liveSpeicher             // Livezahlen der Sicht „Zahlen“ (/start/live)
+	// Antworten von Reise über abgeschlossene Tage (auskunft.reise_einzeln_speicher_mb)
+	reisen           *zwischenspeicher.Speicher[reiseSchluessel, *Antwort]
+	planAbdruck      uint64         // Abdruck des Echtzeitplans für die Tagesdateien
+	tagDateienMu     sync.Mutex     // je ein Schreiben einer Tagesdatei zugleich
+	tagDateienLaufen sync.WaitGroup // laufende Schreiben (Tests warten darauf)
 }
 
 func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger) (*Auskunft, error) {
@@ -86,7 +90,8 @@ func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger
 	}
 	return &Auskunft{e: e, q: q, geo: geo, log: log, zone: zone, jetzt: time.Now, gattungen: g, echtzeit: plan, tage: map[Datum]*Zeitleiste{}, genutzt: map[Datum]time.Time{},
 		ladungen: map[Datum]*tagLadung{}, planAbdruck: planAbdruck(plan),
-		nina: NeueNina(e.NinaURL, e.NinaQuellen, e.NinaAbstand.D(), e.NinaMax, nutzeragent, e.GeoZeitlimit.D())}, nil
+		reisen: zwischenspeicher.NeuerSpeicher[reiseSchluessel, *Antwort](speicherReiseEinzeln, int64(e.ReiseEinzelnSpeicherMB)<<20),
+		nina:   NeueNina(e.NinaURL, e.NinaQuellen, e.NinaAbstand.D(), e.NinaMax, nutzeragent, e.GeoZeitlimit.D())}, nil
 }
 
 // Lauf lädt den Fahrplan und hält ihn und die Echtzeit der geladenen Tage aktuell, bis ctx endet.
@@ -148,6 +153,7 @@ func (a *Auskunft) Aktualisiere(ctx context.Context) error {
 		a.p, a.n, a.r = p, n, NeuerRouter(p, n, a.e)
 		a.tage, a.genutzt, a.fehler = map[Datum]*Zeitleiste{}, map[Datum]time.Time{}, ""
 		a.mu.Unlock()
+		a.reisen.Leere() // Antworten zum alten Fahrplan
 		a.log.Info("Fahrplan geladen", "version", v, "fahrten", len(p.Fahrten), "halte", len(p.Halte), "aus_datei", ausDatei, "sekunden", int(time.Since(start).Seconds()))
 		if !ausDatei {
 			a.speichereFahrplan(p)
@@ -414,8 +420,44 @@ func (a *Auskunft) ParseZeit(s string) (time.Time, error) {
 	return time.Time{}, EingabeFehler{fmt.Errorf("Zeit %q ist nicht lesbar. Form: 2026-10-06 08:00 (Ortszeit) oder 2026-10-06T08:00:00+02:00.", s)}
 }
 
-// Reise beantwortet eine Anfrage: Soll, realistisch, rückblickend bestmöglich.
+// reiseSchluessel bezeichnet eine Reise im Zwischenspeicher: Fahrplan, Orte wie gefragt und Minute der Abfahrt.
+type reiseSchluessel struct {
+	p         *Fahrplan
+	von, nach string
+	minute    int64
+}
+
+// ReiseAbgeschlossen meldet, ob eine Reise ab ab nur abgeschlossene Tage berührt (vom Vortag bis zum Ende von
+// auskunft.max_reisedauer); ihre Antwort ändert sich dann nicht mehr.
+func (a *Auskunft) ReiseAbgeschlossen(ab time.Time) bool {
+	return DatumAus(ab.Add(a.e.MaxReisedauer.D()).In(a.zone)) < DatumAus(a.jetzt().In(a.zone))-1
+}
+
+// Reise beantwortet eine Anfrage: Soll, realistisch, rückblickend bestmöglich. Reisen über abgeschlossene Tage kommen
+// beim zweiten Mal aus dem Zwischenspeicher (auskunft.reise_einzeln_speicher_mb).
 func (a *Auskunft) Reise(ctx context.Context, von, nach string, ab time.Time) (*Antwort, error) {
+	a.mu.RLock()
+	p := a.p
+	a.mu.RUnlock()
+	if p == nil {
+		return nil, ErrNichtBereit
+	}
+	if !a.ReiseAbgeschlossen(ab) {
+		return a.berechneReise(ctx, von, nach, ab)
+	}
+	k := reiseSchluessel{p, von, nach, ab.Unix() / 60}
+	if ant, ok := a.reisen.Hole(k); ok {
+		return ant, nil
+	}
+	ant, err := a.berechneReise(ctx, von, nach, ab.Truncate(time.Minute))
+	if err == nil {
+		b, _ := json.Marshal(ant)
+		a.reisen.Lege(k, ant, int64(len(b)))
+	}
+	return ant, err
+}
+
+func (a *Auskunft) berechneReise(ctx context.Context, von, nach string, ab time.Time) (*Antwort, error) {
 	a.mu.RLock()
 	p, n, r := a.p, a.n, a.r
 	a.mu.RUnlock()

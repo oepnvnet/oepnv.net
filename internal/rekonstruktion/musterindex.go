@@ -20,6 +20,9 @@ type musterIndex struct {
 	// je Muster m: die Fahrten fahrten[fahrtStart[m]:fahrtStart[m+1]], aufsteigend nach erster Abfahrt (Soll)
 	fahrtStart []int32
 	fahrten    []int32
+	erste      []int32 // erste Abfahrt (Soll ab Basis) je Eintrag in fahrten: die Suche liest sie am Stück
+	// je Muster: seine Halte als Positionen einer Fahrt mit diesem Muster (HaltIdx[kopf:kopfEnde])
+	kopf, kopfEnde []int32
 	// je Muster: kleinster und größter Abstand einer Sollzeit (An oder Ab) zur ersten Abfahrt über alle seine Fahrten
 	vor, nach []int32
 	// je Bahnhof b (ort eines Halts): die Muster, die ihn bedienen, und die Stelle in der Fahrt
@@ -81,7 +84,7 @@ func baueMusterIndex(p *Fahrplan) *musterIndex {
 		}
 	}
 	nachHash = nil
-	x := &musterIndex{fahrtStart: make([]int32, len(koepfe)+1), fahrten: make([]int32, len(p.Fahrten)), vor: vor, nach: nach}
+	x := &musterIndex{fahrtStart: make([]int32, len(koepfe)+1), fahrten: make([]int32, len(p.Fahrten)), erste: make([]int32, len(p.Fahrten)), vor: vor, nach: nach}
 	for _, m := range musterVon {
 		x.fahrtStart[m+1]++
 	}
@@ -103,9 +106,14 @@ func baueMusterIndex(p *Fahrplan) *musterIndex {
 			puffer = append(puffer, paar{p.Ab[p.Start[f]], f})
 		}
 		slices.SortFunc(puffer, func(a, b paar) int { return cmp.Or(cmp.Compare(a.erste, b.erste), cmp.Compare(a.f, b.f)) })
-		for i, x := range puffer {
-			teil[i] = x.f
+		for i, y := range puffer {
+			teil[i] = y.f
+			x.erste[int(x.fahrtStart[m])+i] = y.erste
 		}
+	}
+	x.kopf, x.kopfEnde = make([]int32, len(koepfe)), make([]int32, len(koepfe))
+	for m, k := range koepfe {
+		x.kopf[m], x.kopfEnde[m] = k.start, k.ende
 	}
 	// Bahnhöfe: je Muster jede Stelle an ihrem Bahnhof
 	x.ortStart = make([]int32, len(p.Halte)+1)
@@ -154,15 +162,38 @@ func (x *musterIndex) orteMitNamen(p *Fahrplan, name string) []int32 {
 }
 
 // fahrtenAb liefert die Fahrten des Musters m, deren erste Abfahrt (Soll, Sekunden ab Basis) in [von, bis] liegt.
-func (x *musterIndex) fahrtenAb(p *Fahrplan, m int32, von, bis int64) []int32 {
-	teil := x.fahrten[x.fahrtStart[m]:x.fahrtStart[m+1]]
-	erste := func(f int32) int64 { return int64(p.Ab[p.Start[f]]) }
-	i, _ := slices.BinarySearchFunc(teil, von, func(f int32, t int64) int { return cmp.Compare(erste(f), t) })
+func (x *musterIndex) fahrtenAb(m int32, von, bis int64) []int32 {
+	a, e := x.fahrtStart[m], x.fahrtStart[m+1]
+	erste := x.erste[a:e]
+	i, _ := slices.BinarySearchFunc(erste, von, func(t int32, v int64) int { return cmp.Compare(int64(t), v) })
 	j := i
-	for j < len(teil) && erste(teil[j]) <= bis {
+	for j < len(erste) && int64(erste[j]) <= bis {
 		j++
 	}
-	return teil[i:j]
+	return x.fahrten[int(a)+i : int(a)+j]
+}
+
+// musterImKorridor markiert die Muster, die einen Halt im Korridor berühren (nil: kein Korridor).
+func (x *musterIndex) musterImKorridor(p *Fahrplan, korridor []bool) []bool {
+	if korridor == nil {
+		return nil
+	}
+	// über die Bahnhöfe der Halte im Korridor: jede Stelle jedes Musters steht genau einmal unter ihrem Bahnhof
+	drin := make([]bool, len(x.kopf))
+	gesehen := make([]bool, len(p.Halte))
+	for h, ja := range korridor {
+		b := ort(p, int32(h))
+		if !ja || gesehen[b] {
+			continue
+		}
+		gesehen[b] = true
+		for e := x.ortStart[b]; e < x.ortStart[b+1]; e++ {
+			if m := x.ortMuster[e]; !drin[m] && korridor[p.HaltIdx[x.kopf[m]+int32(x.ortStelle[e])]] {
+				drin[m] = true
+			}
+		}
+	}
+	return drin
 }
 
 // tagFahrt ist eine Fahrt an einem Betriebstag.
@@ -185,7 +216,7 @@ func (x *musterIndex) fahrtenAmOrt(p *Fahrplan, orte []int32, tag Datum, basis, 
 	for _, b := range orte {
 		for e := x.ortStart[b]; e < x.ortStart[b+1]; e++ {
 			m := x.ortMuster[e]
-			for _, f := range x.fahrtenAb(p, m, von-basis-int64(x.nach[m]), bis-basis-int64(x.vor[m])) {
+			for _, f := range x.fahrtenAb(m, von-basis-int64(x.nach[m]), bis-basis-int64(x.vor[m])) {
 				if aktiv.hat(f) {
 					aus = append(aus, tagFahrt{tag, f})
 				}
@@ -198,10 +229,14 @@ func (x *musterIndex) fahrtenAmOrt(p *Fahrplan, orte []int32, tag Datum, basis, 
 // fahrtenImFenster liefert die Fahrten am Tag tag (Basis basis), die zwischen von und bis (Unix-Sekunden) unterwegs
 // sein könnten: mit Echtzeit (echtzeit) um puffer Sekunden Verspätung erweitert, ohne Echtzeit nur mit ihren Sollzeiten
 // (ohne Angaben liegt jede Zeit der Fahrt zwischen ihrer frühesten und spätesten Sollzeit). Der Aufrufer prüft genau.
-func (x *musterIndex) fahrtenImFenster(p *Fahrplan, tag Datum, basis, von, bis, puffer int64, aktiv bitListe, echtzeit func(int32) bool, aus []tagFahrt) []tagFahrt {
+// muster (nil: alle) beschränkt die Suche auf markierte Muster.
+func (x *musterIndex) fahrtenImFenster(p *Fahrplan, tag Datum, basis, von, bis, puffer int64, aktiv bitListe, echtzeit func(int32) bool, muster []bool, aus []tagFahrt) []tagFahrt {
 	for m := range x.vor {
+		if muster != nil && !muster[m] {
+			continue
+		}
 		vor, nach := int64(x.vor[m]), int64(x.nach[m])
-		for _, f := range x.fahrtenAb(p, int32(m), von-basis-puffer-nach, bis-basis+puffer-min(vor, 0)) {
+		for _, f := range x.fahrtenAb(int32(m), von-basis-puffer-nach, bis-basis+puffer-min(vor, 0)) {
 			if !aktiv.hat(f) {
 				continue
 			}

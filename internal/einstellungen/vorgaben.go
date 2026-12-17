@@ -292,6 +292,7 @@ func Vorgaben() Einstellungen {
 			ReiseZeitenAufbewahrung: Dauer(90 * 24 * time.Hour),
 			ReiseZeitenNachtStunde:  5, // nach dem Abschluss des Vortags und dem nächtlichen Antwort-Abgleich
 			ReiseZeitenSpeicher:     2000,
+			ReiseEinzelnSpeicherMB:  32,
 			ReiseZeitenAuftraege:    6,
 			ReiseZeitenFrist:        Dauer(30 * time.Minute),
 			ReiseZeitenNachlauf:     Dauer(15 * time.Minute),
