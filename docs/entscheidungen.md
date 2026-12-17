@@ -38,6 +38,18 @@ Härtung der VM vor dem Wechsel auf den zweiten Stapel.
 | E57 | Wechsel mit Rückweg | jede Regel kommt mit einem Zeitgeber, der sie nach 60 s herausnimmt, wenn die Prüfung von außen nicht gelingt | Regeln am Weg der Besucher dürfen ihn nie länger als eine Minute stören, auch wenn die SSH-Verbindung abreißt |
 | E58 | Container des Eingangs | nicht neu erstellt; Digest, no-new-privileges und Protokollgrenze stehen in Compose und gelten beim Wechsel auf nginx | ein neuer Container trennt laufende Verbindungen des NetBird-Proxys |
 | E59 | root per SSH, Neustart, Docker-Updates | offen (#58, #59, #60) | brauchen Linus oder ein Fenster |
+## 17.12.2026 · Echtzeit eines anderen Laufs
+
+Anlass: Ulm zeigte rund 40 % Pünktlichkeit. Ursache im Feed: DELFI meldet für SWU Ulm nach dem Ende einer Fahrt die
+Zeiten des nächsten Laufs unter derselben trip_id; die Verspätung entsprach dem Takt (Linie 4: werktags 20, sonntags
+29 Minuten, seit mindestens 25.11.2026).
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E69 | Erkennen statt Quelle sperren | ein Abruf, der einen Halt vor dem zuletzt passierten mehr als 5 Minuten später meldet, und alle späteren Abrufe der Fahrt zählen nicht | die Angaben bis dahin stimmen; eine gesperrte Quelle hätte Ulm ganz ohne Echtzeit gelassen. Dasselbe Muster zeigen die Ringbahn in Berlin und spät nachgeschickte Abrufe anderer Feeds |
+| E70 | Grenzen | passiert erst 5 Minuten nach der gemeldeten Zeit, Widerspruch ab 5 Minuten | mit 2 Minuten Nachlauf strich die Regel bei der S-Bahn Berlin verfeinerte Prognosen (Zug lief später als eine Prognose, die vier Minuten zurücklag); ein anderer Lauf liegt einen Takt (10 bis 30 Minuten) daneben |
+| E71 | Ort | in `Zeitleiste.Lage`, nicht im Verarbeiter | wirkt gleich für Fakten, Tafel, Karte und Reise und für alte Tage aus den Tagesdateien, ohne die Rohdaten oder ClickHouse umzuschreiben |
+
 ## 17.12.2026 · Reise: Abschnitte und unbekannter Ausgang
 
 Anlass: Fahrten ohne Echtzeit zählten in `/reise/zeiten` als pünktlich, weil der Reisende dort das Soll erlebt. Auf
