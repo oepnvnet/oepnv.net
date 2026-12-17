@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.18 (17.12.2026)
+
 - Neu: zweiter Stapel in `deploy/zweit/` (Compose-Projekt `oepnv-zweit`), der neben dem laufenden auf derselben VM
   läuft: eigenes Image, eigene ClickHouse mit Prometheus-Endpunkt, eigene Ordner, Ports nur auf 127.0.0.1, Grenzen
   für CPU und Speicher, nachrangig bei CPU und Speicher. Sein Verarbeiter liest die Rohdaten des laufenden Stapels nur
