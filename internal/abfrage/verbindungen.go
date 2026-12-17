@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // VerbindungLinie ist eine Linie, die am gewählten Bahnhof hält: laut Fahrplan (gleich an welchem Tag) mit ihren
@@ -48,6 +49,11 @@ type Verbindungen struct {
 	Kanten  []VerbindungKante `json:"kanten"`
 	Gekappt bool              `json:"gekappt"` // mehr Linien, Halte oder Strecken als die Grenzen, gezeigt die häufigsten
 }
+
+var (
+	abfrageVerbindungenPlan       = datenbank.Benenne("verbindungen_plan")
+	abfrageVerbindungenWerte = datenbank.Benenne("verbindungen_werte")
+)
 
 // Verbindungen liefert alle Linien, die laut Fahrplan editor.netz_fahrplan am gewählten Bahnhof halten (gleich an
 // welchem Tag; höchstens editor.ansicht_verbindungen_anzahl, Fernverkehr zuerst, geordnet nach den Gattungen aus
@@ -108,7 +114,7 @@ func (d *Dienst) Verbindungen(ctx context.Context, kf Kartenfrage) (*Verbindunge
 	// 1. Linien laut Fahrplan, benannt wie in den Ankünften; Gattung und Bereich mit den Ausdrücken der Dimensionen auf
 	// Name und route_type
 	je := map[string]*VerbindungLinie{}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT l, toString(arrayElement(topK(1)("+gattung.Ausdruck+"), 1)), toString(arrayElement(topK(1)("+bereich.Ausdruck+"), 1)) AS bb,"+
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageVerbindungenPlan, "SELECT l, toString(arrayElement(topK(1)("+gattung.Ausdruck+"), 1)), toString(arrayElement(topK(1)("+bereich.Ausdruck+"), 1)) AS bb,"+
 		" count() AS f, "+haeufigste(3, "headsign")+" FROM ("+planFahrten(amHalt, amHalt, l)+") GROUP BY l ORDER BY bb = @fern DESC, f DESC, l LIMIT @anzahl_mehr", par...)
 	if err != nil {
 		return nil, uebersetze(err)
@@ -127,7 +133,7 @@ func (d *Dienst) Verbindungen(ctx context.Context, kf Kartenfrage) (*Verbindunge
 	}
 
 	// 2. Werte im Zeitraum aus den Ankünften; Linien ohne Eintrag im Fahrplan (andere Fassung) kommen dazu
-	rows, err = d.l.Zeilen(d.grenzen(ctx), "SELECT "+l+" AS l, toString(arrayElement(topK(1)("+vm+"), 1)), toString(arrayElement(topK(1)("+gattung.Ausdruck+"), 1)),"+
+	rows, err = d.l.Zeilen(d.grenzen(ctx), abfrageVerbindungenWerte, "SELECT "+l+" AS l, toString(arrayElement(topK(1)("+vm+"), 1)), toString(arrayElement(topK(1)("+gattung.Ausdruck+"), 1)),"+
 		" toString(arrayElement(topK(1)("+bereich.Ausdruck+"), 1)), uniqExact(tag, fahrt) AS f, "+
 		alsZahl(rohTabelle.ausdruck(a.k))+", "+alsZahl(rohTabelle.ausdruck(mittel))+", "+alsZahl(rohTabelle.ausdruck(ausfall))+
 		", "+haeufigste(3, "richtung")+", ifNull(min(formatDateTime(soll_an, '%H:%i', @zone)), ''), ifNull(max(formatDateTime(soll_an, '%H:%i', @zone)), '')"+

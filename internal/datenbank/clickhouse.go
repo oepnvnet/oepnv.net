@@ -17,8 +17,17 @@ import (
 
 // ClickHouse ist das Ziel in einer ClickHouse-Datenbank.
 type ClickHouse struct {
-	conn driver.Conn
+	conn verbindung
 }
+
+var (
+	abfrageDatenbankAnlegen = Benenne("datenbank_anlegen")
+	abfrageSchema           = Benenne("schema")
+	abfrageStand            = Benenne("verarbeitung_stand")
+	abfrageLoeschen         = Benenne("loeschen")
+	abfrageGTFSVersionen    = Benenne("gtfs_versionen")
+	abfrageGTFSInhalte      = Benenne("gtfs_inhalte")
+)
 
 func optionen(e einstellungen.ClickHouse, passwort, datenbank string) *clickhouse.Options {
 	return &clickhouse.Options{
@@ -35,26 +44,28 @@ func Verbinde(ctx context.Context, e einstellungen.ClickHouse, passwort string) 
 	verbindungsfehler := func(err error) error {
 		return fmt.Errorf("ClickHouse unter %s ist nicht erreichbar oder lehnt den Zugang ab: %w. Läuft der Container clickhouse? Stimmen clickhouse.benutzer und CLICKHOUSE_PASSWORT?", e.Adresse, err)
 	}
-	vor, err := clickhouse.Open(optionen(e, passwort, "default"))
+	roh, err := clickhouse.Open(optionen(e, passwort, "default"))
 	if err != nil {
 		return nil, verbindungsfehler(err)
 	}
-	if err := vor.Ping(ctx); err != nil {
+	vor := verbindung{roh}
+	if err := roh.Ping(ctx); err != nil {
 		vor.Close()
 		return nil, verbindungsfehler(err)
 	}
-	if err := vor.Exec(ctx, "CREATE DATABASE IF NOT EXISTS "+e.Datenbank); err != nil {
+	if err := vor.Exec(ctx, abfrageDatenbankAnlegen, "CREATE DATABASE IF NOT EXISTS "+e.Datenbank); err != nil {
 		vor.Close()
 		return nil, fmt.Errorf("Datenbank %s lässt sich nicht anlegen: %w. Rechte des Benutzers %s prüfen.", e.Datenbank, err, e.Benutzer)
 	}
 	vor.Close()
 
-	conn, err := clickhouse.Open(optionen(e, passwort, e.Datenbank))
+	roh, err = clickhouse.Open(optionen(e, passwort, e.Datenbank))
 	if err != nil {
 		return nil, verbindungsfehler(err)
 	}
+	conn := verbindung{roh}
 	for _, a := range Anweisungen() {
-		if err := conn.Exec(ctx, a); err != nil {
+		if err := conn.Exec(ctx, abfrageSchema, a); err != nil {
 			conn.Close()
 			kopf := strings.SplitN(a, "\n", 2)[0]
 			return nil, fmt.Errorf("Schema lässt sich nicht anlegen (%s): %w", kopf, err)
@@ -73,7 +84,9 @@ func (c *ClickHouse) Schreibe(ctx context.Context, tabelle string, zeilen [][]an
 	if len(zeilen) == 0 {
 		return nil
 	}
-	b, err := c.conn.PrepareBatch(ctx, "INSERT INTO "+tabelle+" ("+strings.Join(spalten, ", ")+")")
+	m := einfuegenFuer(tabelle)
+	beginn := time.Now()
+	b, err := c.conn.roh.PrepareBatch(ctx, "INSERT INTO "+tabelle+" ("+strings.Join(spalten, ", ")+")")
 	if err != nil {
 		return fmt.Errorf("Einfügen in %s lässt sich nicht vorbereiten: %w", tabelle, err)
 	}
@@ -86,6 +99,8 @@ func (c *ClickHouse) Schreibe(ctx context.Context, tabelle string, zeilen [][]an
 	if err := b.Send(); err != nil {
 		return fmt.Errorf("Einfügen in %s fehlgeschlagen: %w", tabelle, err)
 	}
+	m.dauer.Observe(time.Since(beginn).Seconds())
+	m.zeilen.Add(float64(len(zeilen)))
 	return nil
 }
 
@@ -94,7 +109,7 @@ func (c *ClickHouse) Stand(ctx context.Context, quelle string) (time.Time, uint6
 		tag time.Time
 		nr  uint64
 	)
-	err := c.conn.QueryRow(ctx, "SELECT tag, datensatz FROM verarbeitung_stand FINAL WHERE quelle = ?", quelle).Scan(&tag, &nr)
+	err := c.conn.QueryRow(ctx, abfrageStand, "SELECT tag, datensatz FROM verarbeitung_stand FINAL WHERE quelle = ?", quelle).Scan(&tag, &nr)
 	if errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, 0, false, nil
 	}
@@ -114,16 +129,16 @@ func (c *ClickHouse) Loesche(ctx context.Context, tabelle, bedingung string, wer
 	if _, ok := Spalten[tabelle]; !ok {
 		return fmt.Errorf("Tabelle %s ist unbekannt", tabelle)
 	}
-	if err := c.conn.Exec(ctx, "DELETE FROM "+tabelle+" WHERE "+bedingung, werte...); err != nil {
+	if err := c.conn.Exec(ctx, abfrageLoeschen, "DELETE FROM "+tabelle+" WHERE "+bedingung, werte...); err != nil {
 		return fmt.Errorf("Löschen in %s fehlgeschlagen: %w", tabelle, err)
 	}
 	return nil
 }
 
-// Abfrage liefert das Ergebnis einer Abfrage als Tabelle aus Text (erste Zeile: Spaltennamen),
+// AlsText liefert das Ergebnis einer Abfrage als Tabelle aus Text (erste Zeile: Spaltennamen),
 // für den Messbericht.
-func (c *ClickHouse) Abfrage(ctx context.Context, sql string) ([][]string, error) {
-	rows, err := c.conn.Query(ctx, sql)
+func (c *ClickHouse) AlsText(ctx context.Context, a *Abfrage, sql string) ([][]string, error) {
+	rows, err := c.conn.Query(ctx, a, sql)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +168,7 @@ func (c *ClickHouse) Abfrage(ctx context.Context, sql string) ([][]string, error
 
 // GTFSVersionen liefert quelle|strom|version aller gespeicherten GTFS-Versionen.
 func (c *ClickHouse) GTFSVersionen(ctx context.Context) ([]string, error) {
-	rows, err := c.conn.Query(ctx, "SELECT DISTINCT concat(quelle, '|', strom, '|', version) FROM gtfs_version")
+	rows, err := c.conn.Query(ctx, abfrageGTFSVersionen, "SELECT DISTINCT concat(quelle, '|', strom, '|', version) FROM gtfs_version")
 	if err != nil {
 		return nil, fmt.Errorf("Bekannte GTFS-Versionen lassen sich nicht lesen: %w", err)
 	}
@@ -171,7 +186,7 @@ func (c *ClickHouse) GTFSVersionen(ctx context.Context) ([]string, error) {
 
 // GTFSInhalte liefert die gespeicherten Fahrtinhalte (Hashes) einer GTFS-Quelle.
 func (c *ClickHouse) GTFSInhalte(ctx context.Context, quelle string) (map[uint64]struct{}, error) {
-	rows, err := c.conn.Query(ctx, "SELECT DISTINCT inhalt FROM gtfs_fahrtinhalt WHERE quelle = ?", quelle)
+	rows, err := c.conn.Query(ctx, abfrageGTFSInhalte, "SELECT DISTINCT inhalt FROM gtfs_fahrtinhalt WHERE quelle = ?", quelle)
 	if err != nil {
 		return nil, fmt.Errorf("Gespeicherte Fahrtinhalte von %s lassen sich nicht lesen: %w", quelle, err)
 	}
@@ -205,7 +220,8 @@ func alsText(v any) string {
 	return fmt.Sprint(v)
 }
 
-// Zeilen führt eine Abfrage aus und liefert die Zeilen zum typisierten Lesen (Auskunft).
-func (c *ClickHouse) Zeilen(ctx context.Context, sql string, werte ...any) (driver.Rows, error) {
-	return c.conn.Query(ctx, sql, werte...)
+// Zeilen führt eine Abfrage aus und liefert die Zeilen zum typisierten Lesen (Auskunft). a benennt die Stelle für
+// die Metriken.
+func (c *ClickHouse) Zeilen(ctx context.Context, a *Abfrage, sql string, werte ...any) (driver.Rows, error) {
+	return c.conn.Query(ctx, a, sql, werte...)
 }

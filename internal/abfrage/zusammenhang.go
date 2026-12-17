@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Ursachen im Zusammenhang (A3): Pünktlichkeit, Verspätung und Ausfälle nach Wetterwarnung (Ereignis und Schwere
@@ -49,6 +50,11 @@ type Zusammenhang struct {
 	TageJe      map[int]int         `json:"tage_je"` // Zahl der Tage je Wochentag
 }
 
+var (
+	abfrageZusammenhangWarnung = datenbank.Benenne("zusammenhang_warnung")
+	abfrageZusammenhangLand = datenbank.Benenne("zusammenhang_land")
+)
+
 // Zusammenhang wertet die Tage bis tag aus (leer: heute).
 func (d *Dienst) Zusammenhang(ctx context.Context, tag string) (*Zusammenhang, error) {
 	if tag == "" {
@@ -82,7 +88,7 @@ func (d *Dienst) Zusammenhang(ctx context.Context, tag string) (*Zusammenhang, e
 		{"toString(tagesart)", &z.Tagesart},
 	}
 	for _, g := range gruppen {
-		rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT "+g.ausdruck+" AS w, "+werte+quelle+" GROUP BY w HAVING "+q.halte+" >= @min ORDER BY w = 'keine Warnung' DESC, "+q.halte+" DESC", par...)
+		rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageZusammenhangWarnung, "SELECT "+g.ausdruck+" AS w, "+werte+quelle+" GROUP BY w HAVING "+q.halte+" >= @min ORDER BY w = 'keine Warnung' DESC, "+q.halte+" DESC", par...)
 		if err != nil {
 			return nil, uebersetze(err)
 		}
@@ -100,7 +106,7 @@ func (d *Dienst) Zusammenhang(ctx context.Context, tag string) (*Zusammenhang, e
 			return nil, uebersetze(err)
 		}
 	}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), q.land, par...)
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageZusammenhangLand, q.land, par...)
 	if err != nil {
 		return nil, uebersetze(err)
 	}
@@ -123,12 +129,14 @@ func (d *Dienst) Zusammenhang(ctx context.Context, tag string) (*Zusammenhang, e
 	return z, nil
 }
 
+var abfrageZusammenhangWoche = datenbank.Benenne("zusammenhang_woche")
+
 // woche füllt die Wärmekarte Wochentag × Stunde und die Zahl der Tage je Wochentag (A4). Ein Tag zählt nur für
 // seinen eigenen Wochentag: Fahrten nach Mitternacht fallen in den nächsten Wochentag, ihr Betriebstag nicht.
 func (d *Dienst) woche(ctx context.Context, z *Zusammenhang, par []any, sql string) error {
 	z.Woche, z.TageJe = []WocheZelle{}, map[int]int{}
 	par = append(par, clickhouse.Named("min_woche", d.e.WocheMinHalte))
-	rows, err := d.l.Zeilen(d.grenzen(ctx), sql, par...)
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageZusammenhangWoche, sql, par...)
 	if err != nil {
 		return uebersetze(err)
 	}

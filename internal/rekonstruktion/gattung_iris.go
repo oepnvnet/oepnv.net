@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // irisQuelle liefert je Zugnummer die häufigste IRIS-Gattung aus einer Liste (ClickHouse oder eine Fälschung in Tests).
@@ -54,9 +55,11 @@ func (p *Fahrplan) BenenneNachGattung(gattung map[string]string) int {
 	return n
 }
 
+var abfrageIrisGattungen = datenbank.Benenne("iris_gattungen")
+
 // IRISGattungen liest je Zugnummer die häufigste Gattung aus kategorien in iris_plan der letzten tage Tage.
 func (q CHQuelle) IRISGattungen(ctx context.Context, kategorien []string, tage int) (map[string]string, error) {
-	rows, err := q.CH.Zeilen(ctx, `SELECT zugnummer, argMax(kategorie, n) FROM (
+	rows, err := q.CH.Zeilen(ctx, abfrageIrisGattungen, `SELECT zugnummer, argMax(kategorie, n) FROM (
 		SELECT zugnummer, kategorie, count() AS n FROM iris_plan
 		WHERE betriebstag >= today() - @tage AND kategorie IN (@kategorien) AND zugnummer != ''
 		GROUP BY zugnummer, kategorie) GROUP BY zugnummer`,

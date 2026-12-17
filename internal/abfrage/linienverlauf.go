@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Verspätung entlang der Linie (A1): je Richtung (letzter Halt der Fahrt) die Halte in der Reihenfolge der Fahrt,
@@ -39,6 +40,8 @@ type Linienverlauf struct {
 	Richtungen  []LinienRichtung `json:"richtungen"`
 }
 
+var abfrageLinienverlauf = datenbank.Benenne("linienverlauf")
+
 // Linienverlauf liefert die Richtungen der Linie f.Linie mit den meisten Fahrten (editor.linienverlauf_richtungen,
 // mindestens editor.linienverlauf_min_fahrten Fahrten) und je Halt die Werte im Zeitraum.
 func (d *Dienst) Linienverlauf(ctx context.Context, f Musterfrage) (*Linienverlauf, error) {
@@ -62,7 +65,7 @@ func (d *Dienst) Linienverlauf(ctx context.Context, f Musterfrage) (*Linienverla
 	}
 	defer d.frei()
 	tol := int64(d.e.ToleranzVorgabe.D().Seconds())
-	rows, err := d.l.Zeilen(d.grenzen(ctx), `SELECT ziel, station_name, -avg(bis_ziel) / 60, count(), countIf(g), if(countIf(g) = 0, NULL, avgIf(verspaetung_s, g) / 60),
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageLinienverlauf, `SELECT ziel, station_name, -avg(bis_ziel) / 60, count(), countIf(g), if(countIf(g) = 0, NULL, avgIf(verspaetung_s, g) / 60),
   if(countIf(g) = 0, NULL, 100 * countIf(g AND verspaetung_s <= @tol) / countIf(g)), countIf(status IN ('ausgefallen', 'ausgelassen')), uniqExact(tag, fahrt)
 FROM (SELECT tag, fahrt, station_name, status, verspaetung_s, echtzeit = 1 AND status = 'gefahren' AS g,
         argMax(station_name, pos) OVER (PARTITION BY tag, fahrt) AS ziel,

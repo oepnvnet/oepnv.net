@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Bahnsteige eines Bahnhofs aus NeTEx (OpenStation, DB InfraGO): Höhe, Länge, Breite, Dach, Licht und
@@ -42,6 +43,8 @@ type Bahnsteige struct {
 	Steige   []Bahnsteig `json:"steige"`
 }
 
+var abfrageBahnsteigeAm = datenbank.Benenne("bahnsteige_am")
+
 // BahnsteigeAm liefert die Bahnsteige des Bahnhofs der Frage.
 func (d *Dienst) BahnsteigeAm(ctx context.Context, f Musterfrage) (*Bahnsteige, error) {
 	von, bis, err := d.musterZeitraum(f)
@@ -74,7 +77,7 @@ func (d *Dienst) BahnsteigeAm(ctx context.Context, f Musterfrage) (*Bahnsteige, 
 		d.inSpeicher(schluessel, ant, bis)
 		return ant, nil
 	}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), `WITH b AS (SELECT stopplace_id FROM netex_bahnhof WHERE stopplace_id IN (SELECT stopplace_id FROM netex_bahnhof WHERE eva IN (@evas))
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageBahnsteigeAm, `WITH b AS (SELECT stopplace_id FROM netex_bahnhof WHERE stopplace_id IN (SELECT stopplace_id FROM netex_bahnhof WHERE eva IN (@evas))
     GROUP BY stopplace_id HAVING argMax(vorhanden, abgerufen) = 1),
   j AS (SELECT stopplace_id, max(abgerufen) AS ab FROM netex_steig WHERE stopplace_id IN (SELECT stopplace_id FROM b) GROUP BY stopplace_id)
 SELECT s.name, s.art, s.gleise, s.abschnitte, s.hoehe_cm, s.laenge_m, s.breite_m, s.lage, s.licht, s.stufenfrei, s.rollstuhl,

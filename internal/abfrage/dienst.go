@@ -16,12 +16,13 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 
+	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Leser führt Abfragen aus (nur lesender ClickHouse-Benutzer oder eine Fälschung in Tests).
 type Leser interface {
-	Zeilen(ctx context.Context, sql string, werte ...any) (driver.Rows, error)
+	Zeilen(ctx context.Context, a *datenbank.Abfrage, sql string, werte ...any) (driver.Rows, error)
 }
 
 // Zelle ist eine Zeile der Antwort: Stufen der Dimensionen und Kennzahl.
@@ -122,6 +123,8 @@ func uebersetze(err error) error {
 	return &Fehler{Text: "Die Datenbank hat die Abfrage nicht beantwortet. Später erneut versuchen; besteht das Problem weiter, das Log des Dienstes auskunft prüfen.", Art: "datenbank"}
 }
 
+var abfrageEditorFrage = datenbank.Benenne("editor_frage")
+
 // Frage beantwortet eine Frage; gleiche Fragen kommen aus dem Zwischenspeicher (siehe inSpeicher).
 func (d *Dienst) Frage(ctx context.Context, f Frage) (*Antwort, error) {
 	schluessel, _ := json.Marshal(f)
@@ -136,7 +139,7 @@ func (d *Dienst) Frage(ctx context.Context, f Frage) (*Antwort, error) {
 		return nil, err
 	}
 	defer d.frei()
-	rows, err := d.l.Zeilen(d.grenzen(ctx), g.SQL, g.Parameter...)
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageEditorFrage, g.SQL, g.Parameter...)
 	if err != nil {
 		return nil, uebersetze(err)
 	}
@@ -247,6 +250,8 @@ func kernsatz(a *Antwort, g *Gebaut, e einstellungen.Editor) (string, []string) 
 	return satz, hinweise
 }
 
+var abfrageEditorWerte = datenbank.Benenne("editor_werte")
+
 // Werte liefert Vorschläge für eine Dimension, die meistbefahrenen zuerst. Zeitraum und Bedingungen der Frage
 // gelten mit: Ist eine Linie gewählt, erscheinen nur ihre Bahnhöfe.
 func (d *Dienst) Werte(ctx context.Context, wf WerteFrage) ([]Wert, error) {
@@ -304,7 +309,7 @@ func (d *Dienst) Werte(ctx context.Context, wf WerteFrage) ([]Wert, error) {
 	frage := par
 	par = append(append(slices.Clone(par), spar...), clickhouse.Named("grenze", d.e.MaxVorschlaege))
 	ctx = d.grenzen(ctx)
-	rows, err := d.l.Zeilen(ctx, sql, par...)
+	rows, err := d.l.Zeilen(ctx, abfrageEditorWerte, sql, par...)
 	if err != nil {
 		return nil, uebersetze(err)
 	}
@@ -341,12 +346,14 @@ func (d *Dienst) Werte(ctx context.Context, wf WerteFrage) ([]Wert, error) {
 	return w, nil
 }
 
+var abfrageEditorZusatz = datenbank.Benenne("editor_zusatz")
+
 // zusatzFuer berechnet den Zusatz der Dimension (etwa Bundesland und Richtungen) für die gezeigten Werte.
 func (d *Dienst) zusatzFuer(ctx context.Context, dim *Dimension, wo []string, par []any, werte []string, tab tabelle) (map[string]string, error) {
 	if dim.Zusatz == "" || len(werte) == 0 {
 		return nil, nil
 	}
-	rows, err := d.l.Zeilen(ctx, "SELECT toString("+dim.Ausdruck+") AS w, "+dim.Zusatz+" AS z FROM "+tab.name+" WHERE "+strings.Join(wo, " AND ")+
+	rows, err := d.l.Zeilen(ctx, abfrageEditorZusatz, "SELECT toString("+dim.Ausdruck+") AS w, "+dim.Zusatz+" AS z FROM "+tab.name+" WHERE "+strings.Join(wo, " AND ")+
 		" AND toString("+dim.Ausdruck+") IN (@gezeigt) GROUP BY w", append(slices.Clone(par), clickhouse.Named("gezeigt", werte))...)
 	if err != nil {
 		return nil, uebersetze(err)
@@ -363,9 +370,11 @@ func (d *Dienst) zusatzFuer(ctx context.Context, dim *Dimension, wo []string, pa
 	return aus, rows.Err()
 }
 
+var abfrageEditorDatenstand = datenbank.Benenne("editor_datenstand")
+
 // Datenstand liefert den ersten und letzten Betriebstag in der Faktentabelle.
 func (d *Dienst) Datenstand(ctx context.Context) (string, string, error) {
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT if(count() = 0, '', toString(min(tag))), if(count() = 0, '', toString(max(tag))) FROM ankunft_lauf WHERE zeilen > 0")
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageEditorDatenstand, "SELECT if(count() = 0, '', toString(min(tag))), if(count() = 0, '', toString(max(tag))) FROM ankunft_lauf WHERE zeilen > 0")
 	if err != nil {
 		return "", "", uebersetze(err)
 	}

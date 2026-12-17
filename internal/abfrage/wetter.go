@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Wetterfrage fragt die Wetterwarnungen des DWD an den Bahnhöfen zu einem Zeitpunkt (Ebene „Wetter“ der Lage).
@@ -22,6 +23,8 @@ type WetterOrt struct {
 	Ereignis string  `json:"ereignis"`
 	Halte    uint64  `json:"halte"`
 }
+
+var abfrageWetterZu = datenbank.Benenne("wetter_zu")
 
 // WetterZu liefert je Gemeinde die Warnung, die an ihren Bahnhöfen um zeit galt. Grundlage ist die Spalte wetter
 // der Ankünfte (Warnzellen des DWD je Gemeinde zum Sollzeitpunkt) im Fenster editor.wetter_fenster um zeit.
@@ -42,7 +45,7 @@ func (d *Dienst) WetterZu(ctx context.Context, f Wetterfrage) ([]WetterOrt, erro
 	halb := d.e.WetterFenster.D() / 2
 	von, bis := zeit.Add(-halb), zeit.Add(halb)
 	// tag ist der Betriebstag in Ortszeit: einen Tag Rand auf jeder Seite, damit der Schlüssel der Tabelle greift
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT any(gemeinde), avg(lat), avg(lon), argMax(wetter, s), argMax(wetter_ereignis, s), count()"+
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageWetterZu, "SELECT any(gemeinde), avg(lat), avg(lon), argMax(wetter, s), argMax(wetter_ereignis, s), count()"+
 		" FROM (SELECT ags, gemeinde, lat, lon, wetter, wetter_ereignis, indexOf(@schwere, wetter) AS s FROM ankunft"+
 		" WHERE tag BETWEEN toDate(@tag_von) AND toDate(@tag_bis) AND soll_an BETWEEN toDateTime(@von, 'UTC') AND toDateTime(@bis, 'UTC') AND s > 0 AND ags != '')"+
 		" GROUP BY ags",

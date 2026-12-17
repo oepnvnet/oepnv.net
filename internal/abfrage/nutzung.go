@@ -8,6 +8,7 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 
+	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
@@ -40,6 +41,13 @@ type Nutzung struct {
 	Aktiv        bool                      `json:"aktiv"`
 }
 
+var (
+	abfrageNutzungJeTag  = datenbank.Benenne("nutzung_je_tag")
+	abfrageNutzungRangliste = datenbank.Benenne("nutzung_rangliste")
+	abfrageNutzungVerteilt = datenbank.Benenne("nutzung_verteilt")
+	abfrageNutzungSuchen = datenbank.Benenne("nutzung_suchen")
+)
+
 // Nutzung liefert die Zahlen der letzten statistik.tage Tage.
 func (d *Dienst) Nutzung(ctx context.Context) (*Nutzung, error) {
 	st := d.statistik
@@ -64,7 +72,7 @@ func (d *Dienst) Nutzung(ctx context.Context) (*Nutzung, error) {
 	}
 	defer d.frei()
 	par := []any{clickhouse.Named("ab", n.Von), clickhouse.Named("min", st.MinBesucher), clickhouse.Named("top", st.Top), clickhouse.Named("verteilt", st.Verteilungen)}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT toString(tag), toString(art), sum(anzahl), sum(besucher) FROM nutzung WHERE tag >= toDate(@ab) GROUP BY tag, art", par...)
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageNutzungJeTag, "SELECT toString(tag), toString(art), sum(anzahl), sum(besucher) FROM nutzung WHERE tag >= toDate(@ab) GROUP BY tag, art", par...)
 	if err != nil {
 		return nil, uebersetze(err)
 	}
@@ -89,7 +97,7 @@ func (d *Dienst) Nutzung(ctx context.Context) (*Nutzung, error) {
 		return nil, uebersetze(err)
 	}
 	// Ranglisten: je Art die Namen mit den meisten verschiedenen Besuchern; Suchtreffer je Dimension in Go geschnitten
-	rows, err = d.l.Zeilen(d.grenzen(ctx), "SELECT toString(art), schluessel, sum(anzahl) AS a, sum(besucher) AS b FROM nutzung WHERE tag >= toDate(@ab) AND schluessel != '' AND art != 'suche' AND art NOT IN (@verteilt)"+
+	rows, err = d.l.Zeilen(d.grenzen(ctx), abfrageNutzungRangliste, "SELECT toString(art), schluessel, sum(anzahl) AS a, sum(besucher) AS b FROM nutzung WHERE tag >= toDate(@ab) AND schluessel != '' AND art != 'suche' AND art NOT IN (@verteilt)"+
 		" GROUP BY art, schluessel HAVING b >= @min ORDER BY art, b DESC, a DESC, schluessel LIMIT @top BY art", par...)
 	if err != nil {
 		return nil, uebersetze(err)
@@ -104,7 +112,7 @@ func (d *Dienst) Nutzung(ctx context.Context) (*Nutzung, error) {
 		n.Listen[art] = append(n.Listen[art], z)
 	}
 	rows.Close()
-	rows, err = d.l.Zeilen(d.grenzen(ctx), "SELECT toString(art), schluessel, sum(anzahl) AS a, sum(besucher) AS b FROM nutzung WHERE tag >= toDate(@ab) AND art IN (@verteilt) AND schluessel != ''"+
+	rows, err = d.l.Zeilen(d.grenzen(ctx), abfrageNutzungVerteilt, "SELECT toString(art), schluessel, sum(anzahl) AS a, sum(besucher) AS b FROM nutzung WHERE tag >= toDate(@ab) AND art IN (@verteilt) AND schluessel != ''"+
 		" GROUP BY art, schluessel ORDER BY art, schluessel", par...)
 	if err != nil {
 		return nil, uebersetze(err)
@@ -119,7 +127,7 @@ func (d *Dienst) Nutzung(ctx context.Context) (*Nutzung, error) {
 		n.Verteilungen[art] = append(n.Verteilungen[art], z)
 	}
 	rows.Close()
-	rows, err = d.l.Zeilen(d.grenzen(ctx), "SELECT schluessel, sum(anzahl) AS a, sum(besucher) AS b FROM nutzung WHERE tag >= toDate(@ab) AND art = 'suche' AND schluessel != ''"+
+	rows, err = d.l.Zeilen(d.grenzen(ctx), abfrageNutzungSuchen, "SELECT schluessel, sum(anzahl) AS a, sum(besucher) AS b FROM nutzung WHERE tag >= toDate(@ab) AND art = 'suche' AND schluessel != ''"+
 		" GROUP BY schluessel HAVING b >= @min ORDER BY b DESC, a DESC, schluessel LIMIT 5000", par...)
 	if err != nil {
 		return nil, uebersetze(err)

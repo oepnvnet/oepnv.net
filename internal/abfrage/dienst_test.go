@@ -14,6 +14,7 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 
+	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
@@ -46,7 +47,7 @@ type testLeser struct {
 	warte  chan struct{}
 }
 
-func (l *testLeser) Zeilen(_ context.Context, sql string, _ ...any) (driver.Rows, error) {
+func (l *testLeser) Zeilen(_ context.Context, _ *datenbank.Abfrage, sql string, _ ...any) (driver.Rows, error) {
 	if strings.Contains(sql, "HAVING argMax(abgeschlossen") { // Stand der abgeschlossenen Tage (Zwischenspeicher): keine, zählt nicht mit
 		return &testZeilen{}, nil
 	}
@@ -230,7 +231,7 @@ type sqlLeser struct {
 	par  [][]any // Parameter je Abfrage
 }
 
-func (l *sqlLeser) Zeilen(_ context.Context, sql string, par ...any) (driver.Rows, error) {
+func (l *sqlLeser) Zeilen(_ context.Context, _ *datenbank.Abfrage, sql string, par ...any) (driver.Rows, error) {
 	l.mu.Lock()
 	l.sqls = append(l.sqls, sql)
 	l.par = append(l.par, par)

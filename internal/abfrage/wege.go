@@ -12,6 +12,7 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 
+	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/gleise"
 )
 
@@ -348,6 +349,8 @@ func (d *Dienst) strassenWege(plan *planErgebnis, wege map[[2]string][][2]float6
 	return wege
 }
 
+var abfrageLadeVerlaufpunkte = datenbank.Benenne("lade_verlaufpunkte")
+
 // ladeVerlaufpunkte holt die Punkte der Verläufe, die meistgefahrenen zuerst, höchstens editor.netz_max_verlaeufe.
 func (d *Dienst) ladeVerlaufpunkte(ctx context.Context, brauche map[verlaufSchluessel]uint64) (map[verlaufSchluessel][][2]float64, error) {
 	liste := make([]verlaufSchluessel, 0, len(brauche))
@@ -365,7 +368,7 @@ func (d *Dienst) ladeVerlaufpunkte(ctx context.Context, brauche map[verlaufSchlu
 			versionen = append(versionen, k.version)
 		}
 	}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT version, shape_id, groupArray(lon), groupArray(lat) FROM (SELECT version, shape_id, seq, lon, lat FROM gtfs_verlaufpunkt"+
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageLadeVerlaufpunkte, "SELECT version, shape_id, groupArray(lon), groupArray(lat) FROM (SELECT version, shape_id, seq, lon, lat FROM gtfs_verlaufpunkt"+
 		" WHERE quelle = @plan AND version IN (@versionen) AND shape_id IN (@shapes) ORDER BY version, shape_id, seq) GROUP BY version, shape_id",
 		clickhouse.Named("plan", d.e.NetzFahrplan), clickhouse.Named("versionen", versionen), clickhouse.Named("shapes", shapes))
 	if err != nil {

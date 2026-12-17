@@ -7,12 +7,19 @@ import (
 	"time"
 )
 
+var (
+	abfrageAnkunftPartition   = Benenne("ankunft_partition")
+	abfrageAnkunftUmbau       = Benenne("ankunft_umbau")
+	abfrageAnkunftTagLoeschen = Benenne("ankunft_tag_loeschen")
+	abfrageAnkunftLaufStand   = Benenne("ankunft_lauf_stand")
+)
+
 // TeileAnkunftNachTagen stellt eine ankunft mit anderer Partitionierung (bis 07.10.2026 je Monat) auf eine
 // Partition je Tag um: neue Tabelle, Zeilen aus ankunft FINAL, Tausch, alte Tabelle löschen. Nur aufrufen,
 // solange niemand in ankunft schreibt (Start der Auskunft, vor dem Faktenschreiber).
 func (c *ClickHouse) TeileAnkunftNachTagen(ctx context.Context, log *slog.Logger) error {
 	var schluessel string
-	if err := c.conn.QueryRow(ctx, "SELECT partition_key FROM system.tables WHERE database = currentDatabase() AND name = 'ankunft'").Scan(&schluessel); err != nil {
+	if err := c.conn.QueryRow(ctx, abfrageAnkunftPartition, "SELECT partition_key FROM system.tables WHERE database = currentDatabase() AND name = 'ankunft'").Scan(&schluessel); err != nil {
 		return fmt.Errorf("Partitionierung von ankunft lässt sich nicht lesen: %w", err)
 	}
 	if schluessel == "tag" {
@@ -28,7 +35,7 @@ func (c *ClickHouse) TeileAnkunftNachTagen(ctx context.Context, log *slog.Logger
 		"DROP TABLE ankunft_umbau SYNC",
 	}
 	for _, s := range schritte {
-		if err := c.conn.Exec(ctx, s); err != nil {
+		if err := c.conn.Exec(ctx, abfrageAnkunftUmbau, s); err != nil {
 			return fmt.Errorf("Umstellen von ankunft auf Tagespartitionen fehlgeschlagen (%s): %w. Die bisherige Tabelle bleibt bis zum Tausch unverändert; die Auskunft versucht es beim nächsten Start erneut.", s, err)
 		}
 	}
@@ -40,19 +47,19 @@ func (c *ClickHouse) TeileAnkunftNachTagen(ctx context.Context, log *slog.Logger
 // setzt seinen Stand in ankunft_lauf zurück, damit der Faktenschreiber den Tag neu schreibt.
 func (c *ClickHouse) LoescheAnkunftTag(ctx context.Context, tag time.Time) error {
 	var schluessel string
-	if err := c.conn.QueryRow(ctx, "SELECT partition_key FROM system.tables WHERE database = currentDatabase() AND name = 'ankunft'").Scan(&schluessel); err != nil {
+	if err := c.conn.QueryRow(ctx, abfrageAnkunftPartition, "SELECT partition_key FROM system.tables WHERE database = currentDatabase() AND name = 'ankunft'").Scan(&schluessel); err != nil {
 		return fmt.Errorf("Partitionierung von ankunft lässt sich nicht lesen: %w", err)
 	}
 	if schluessel != "tag" {
 		return fmt.Errorf("ankunft ist noch nach %q partitioniert. Die Auskunft neu starten, sie stellt die Tabelle auf Tage um.", schluessel)
 	}
 	d := tag.UTC().Format(time.DateOnly)
-	if err := c.conn.Exec(ctx, "ALTER TABLE ankunft DROP PARTITION '"+d+"'"); err != nil {
+	if err := c.conn.Exec(ctx, abfrageAnkunftTagLoeschen, "ALTER TABLE ankunft DROP PARTITION '"+d+"'"); err != nil {
 		return fmt.Errorf("Der %s lässt sich nicht aus ankunft löschen: %w", d, err)
 	}
 	// Stand zurück auf 0; geschrieben mindestens eine Sekunde nach dem letzten Stand, sonst entschiede argMax zufällig
 	var letzter time.Time
-	if err := c.conn.QueryRow(ctx, "SELECT max(geschrieben) FROM ankunft_lauf WHERE tag = ?", tag).Scan(&letzter); err != nil {
+	if err := c.conn.QueryRow(ctx, abfrageAnkunftLaufStand, "SELECT max(geschrieben) FROM ankunft_lauf WHERE tag = ?", tag).Scan(&letzter); err != nil {
 		return fmt.Errorf("Stand des %s lässt sich nicht lesen: %w", d, err)
 	}
 	jetzt := time.Now().UTC().Truncate(time.Second)
