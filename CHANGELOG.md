@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- „Heute“ als die letzten 24 Stunden: `/erkunden/pivot`, `/erkunden/orte` und `/erkunden/abfrage` nehmen `stunden` (1 bis
+  48) statt `von`/`bis`, der Verlauf kommt dann je Stunde; `/erkunden/verzeichnis` nennt `stunden_max`.
+
 ## 0.3.25 (17.12.2026)
 
 - Die Seiten `/lage`, `/erkunden` und `/abfrage` der Oberfläche bekommen `index.html` (`/erkunden` leitete auf `/`
