@@ -131,7 +131,8 @@ Sammler (`status.adresse`, Vorgabe Port 8080), Verarbeiter (`verarbeiter.adresse
 
 Labels haben feste Wertemengen. `quelle` ist der Name einer Quelle aus der Konfiguration, nie eine Adresse, ein Strom
 oder ein Bahnhof. `route` ist das Muster im ServeMux (`GET /karte/tafel`, `GET /ort/{name}`), jede Adresse ohne
-eigenes Muster zählt als `unbekannt`. `abfrage` ist der feste Name einer Stelle im Code, die ClickHouse fragt (Liste
+eigenes Muster zählt als `unbekannt` (Pfade mit einem Teil wie `/wp-login.php` fallen unter
+`GET /{datei}` der Oberfläche, Klasse 4xx). `abfrage` ist der feste Name einer Stelle im Code, die ClickHouse fragt (Liste
 unten). Die Reihen einer Quelle, Route oder Abfrage werden beim ersten Gebrauch einmal aufgelöst; danach kostet eine
 Messung eine atomare Operation, auch je Abruf und je Datensatz.
 
