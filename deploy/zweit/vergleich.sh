@@ -52,7 +52,24 @@ sql() {
     exec clickhouse-client --user "$u" --password "$p" -d fahrtenschreiber --readonly 1 --max_threads 2 \
       --max_memory_usage 2000000000 --max_execution_time 600 --format TSV'
 }
-beide() { local q; q=$(cat); printf '%s' "$q" | sql "$LIVE_CLICKHOUSE" > "$1.live"; printf '%s' "$q" | sql "$ZWEIT_CLICKHOUSE" > "$1.zweit"; }
+beide() { local q; q=$(cat); zwei "$1" "$q" "$(zweit_sicht "$q")"; }
+zwei() { printf '%s' "$2" | sql "$LIVE_CLICKHOUSE" > "$1.live" && printf '%s' "$3" | sql "$ZWEIT_CLICKHOUSE" > "$1.zweit"; }
+
+# GTFS-Versionen: Die Version ist der Hash des ZIP. Der zweite Stapel liest ältere ZIP-Antworten neu gepackt aus dem
+# Rohspeicher und vergibt so andere Versionen für denselben Abruf (oepnvnet/server#39). Zuordnung über Quelle, Strom
+# und Abrufzeit; auf der Seite des zweiten Stapels werden version und fahrplan in die Werte des laufenden übersetzt.
+versionen_zuordnen() {
+  local q="SELECT concat(quelle, '|', strom, '|', toString(abgerufen)), quelle, version FROM gtfs_version FINAL"
+  LC_ALL=C join -t $'	' <(sql "$ZWEIT_CLICKHOUSE" <<<"$q" | LC_ALL=C sort) <(sql "$LIVE_CLICKHOUSE" <<<"$q" | LC_ALL=C sort)     | awk -F'	' '$3 != $5 { print $2 "	" $3 "	" $5 }' > "$ordner/versionen.tsv"
+  liste() { awk -F'	' -v s="$1" 'BEGIN { printf "[" } { v = (s == 0) ? $2 : (s == 1) ? $3 : (s == 2) ? $1 " " $2 : $1 " " $3
+    printf "%s'%s'", (NR > 1 ? "," : ""), v } END { printf "]" }' "$ordner/versionen.tsv"; }
+  VZ=$(liste 0); VL=$(liste 1); FZ=$(liste 2); FL=$(liste 3)
+}
+# zweit_sicht <SQL>: version und fahrplan des zweiten Stapels in die Werte des laufenden übersetzen
+zweit_sicht() {
+  if [ ! -s "$ordner/versionen.tsv" ]; then printf '%s' "$1"; return; fi
+  printf '%s' "$1" | sed -E "s/(version)([^']|$)/transform(version, $VZ, $VL, version)/g; s/(fahrplan)([^']|$)/transform(fahrplan, $FZ, $FL, fahrplan)/g"
+}
 
 # vergleiche_tsv <name> <datei-stamm>: Zeilen "quelle<TAB>zeilen<TAB>summe" beider Seiten gegenüberstellen
 vergleiche_tsv() {
@@ -137,6 +154,15 @@ anfragen() {
   programm=$(cat <<'PY'
 import gzip, hashlib, json, sys, urllib.request, urllib.error, datetime
 tag, live, zweit, ordner, stoerung = sys.argv[1:6]
+# GTFS-Versionen des zweiten Stapels -> laufender Stapel (versionen.tsv, oepnvnet/server#39)
+ABBILD = {}
+try:
+    for z in open(ordner + "/versionen.tsv"):
+        q, vz, vl = z.rstrip("
+").split("	")
+        ABBILD[vz] = vl
+except FileNotFoundError:
+    pass
 vortag = (datetime.date.fromisoformat(tag) - datetime.timedelta(days=1)).isoformat()
 # Felder, die je Aufruf anders sind (Laufzeit, Zeitpunkt der Antwort), nicht der Inhalt
 FLUECHTIG = {"millisekunden", "ms", "dauer_ms", "dauer", "sekunden", "erzeugt", "jetzt", "gerechnet", "zeitpunkt",
@@ -176,9 +202,20 @@ def blaetter(x, pfad="", aus=None):
         aus[pfad] = x
     return aus
 
-def form(status, roh):
+def abbilden(x):
+    if isinstance(x, dict):
+        return {k: abbilden(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [abbilden(v) for v in x]
+    if isinstance(x, str):
+        for vz, vl in ABBILD.items():
+            x = x.replace(vz, vl)
+    return x
+
+def form(status, roh, zweite=False):
     try:
-        return status, normal(json.loads(roh))
+        d = json.loads(roh)
+        return status, normal(abbilden(d) if zweite else d)
     except ValueError:
         return status, "sha256:" + hashlib.sha256(roh).hexdigest()
 
@@ -196,7 +233,7 @@ for zeile in sys.stdin:
         pfad2, koerper2 = pfad.replace(tag, vortag), koerper.replace(tag, vortag)
     try:
         a = form(*hole(live, methode, pfad, koerper))
-        b = form(*hole(zweit, methode, pfad2, koerper2))
+        b = form(*hole(zweit, methode, pfad2, koerper2), zweite=True)
     except Exception as e:
         print("anfragen\t%s %s\t-\t-\t-\tfehler: %s" % (methode, pfad, e))
         continue
@@ -233,6 +270,7 @@ roh() {
       print "roh", "Antworten (Fehler live " $3 ", zweit " $5 ")", $1, $2, $4, ((d <= 0.02 && $2 > 0) ? "gleich" : "verschieden") }' >> "$zusammenfassung"
 }
 
+versionen_zuordnen
 for teil in $teile; do
   case $teil in tabellen|anfragen|roh) "$teil" ;; *) echo "Unbekannter Teil $teil (tabellen, anfragen, roh)." >&2; exit 2 ;; esac
 done
