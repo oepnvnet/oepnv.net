@@ -23,6 +23,7 @@ type GleisBahnhof struct {
 
 // GleisStunde zählt Gleiswechsel je Stunde des Tages (Ortszeit, nach der geplanten Zeit).
 type GleisStunde struct {
+	Tag     string  `json:"tag,omitempty"` // mit stunden gefragt: der Tag der Stunde, die Stunden in zeitlicher Folge
 	Stunde  int     `json:"stunde"`
 	Halte   uint64  `json:"halte"`
 	Wechsel uint64  `json:"wechsel"`
@@ -59,11 +60,12 @@ var (
 // GleiswechselIm liefert Gleiswechsel im Zeitraum: bundesweit mit den Bahnhöfen mit dem höchsten Anteil,
 // mit Bahnhof für die IRIS-Stationen im Umkreis editor.gleiswechsel_umkreis.
 func (d *Dienst) GleiswechselIm(ctx context.Context, f Musterfrage) (*Gleiswechsel, error) {
-	von, bis, err := d.musterZeitraum(f)
+	fenster, err := d.musterFensterVon(f)
 	if err != nil {
 		return nil, err
 	}
-	schluessel := "gleiswechsel|" + von + "|" + bis + "|" + f.Bahnhof
+	von, bis := fenster.von, fenster.bis
+	schluessel := "gleiswechsel|" + fenster.schluessel() + "|" + f.Bahnhof
 	if g := d.ausSpeicher(schluessel); g != nil {
 		return g.(*Gleiswechsel), nil
 	}
@@ -72,7 +74,12 @@ func (d *Dienst) GleiswechselIm(ctx context.Context, f Musterfrage) (*Gleiswechs
 	}
 	defer d.frei()
 	g := &Gleiswechsel{MinHalte: d.e.GleiswechselMinHalte, Stunden: []GleisStunde{}}
-	par := []any{clickhouse.Named("von", von), clickhouse.Named("bis", bis), clickhouse.Named("zone", d.e.Zeitzone)}
+	par := []any{clickhouse.Named("von", von), clickhouse.Named("bis", bis), clickhouse.Named("zone", d.e.Zeitzone), clickhouse.Named("mit_tag", fenster.stunden > 0)}
+	zeit := "" // die letzten Stunden: Halte mit geplanter Zeit im Fenster
+	if fenster.stunden > 0 {
+		zeit = " AND p.soll >= @ab AND p.soll < @ende"
+		par = append(par, clickhouse.Named("ab", fenster.ab), clickhouse.Named("ende", fenster.ende))
+	}
 	eingrenzung := ""
 	if b := strings.TrimSpace(f.Bahnhof); b != "" {
 		g.Bahnhof = b
@@ -93,15 +100,15 @@ func (d *Dienst) GleiswechselIm(ctx context.Context, f Musterfrage) (*Gleiswechs
 		par = append(par, clickhouse.Named("evas", evas))
 	}
 	kern := fmt.Sprintf(gleisSQL, eingrenzung, eingrenzung)
-	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageGleiswechselJeStunde, kern+" SELECT toUInt8(toHour(p.soll, @zone)) AS h, count(), countIf("+gleisWechsel+") FROM p LEFT JOIN c USING (eva, iris_id)"+
-		" WHERE if(p.gab != '', p.gab, p.gan) != '' AND p.soll IS NOT NULL GROUP BY h ORDER BY h", par...)
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageGleiswechselJeStunde, kern+" SELECT if(@mit_tag, toString(toDate(p.soll, @zone)), '') AS t, toUInt8(toHour(p.soll, @zone)) AS h, count(), countIf("+gleisWechsel+") FROM p LEFT JOIN c USING (eva, iris_id)"+
+		" WHERE if(p.gab != '', p.gab, p.gan) != '' AND p.soll IS NOT NULL"+zeit+" GROUP BY t, h ORDER BY t, h", par...)
 	if err != nil {
 		return nil, uebersetze(err)
 	}
 	for rows.Next() {
 		var s GleisStunde
 		var h uint8
-		if err := rows.Scan(&h, &s.Halte, &s.Wechsel); err != nil {
+		if err := rows.Scan(&s.Tag, &h, &s.Halte, &s.Wechsel); err != nil {
 			rows.Close()
 			return nil, uebersetze(err)
 		}
@@ -119,7 +126,7 @@ func (d *Dienst) GleiswechselIm(ctx context.Context, f Musterfrage) (*Gleiswechs
 	if g.Bahnhof == "" && g.Halte > 0 {
 		rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageGleiswechselJeBahnhof, kern+", n AS (SELECT toUInt32(assumeNotNull(eva)) AS eva, argMax(name, abgerufen) AS name FROM netex_bahnhof WHERE eva IS NOT NULL GROUP BY eva)"+
 			" SELECT any(n.name) AS name, count() AS halte, countIf("+gleisWechsel+") AS wechsel FROM p LEFT JOIN c USING (eva, iris_id) LEFT JOIN n ON n.eva = p.eva"+
-			" WHERE if(p.gab != '', p.gab, p.gan) != '' GROUP BY p.eva HAVING halte >= @min AND name != '' ORDER BY wechsel / halte DESC LIMIT @anzahl",
+			" WHERE if(p.gab != '', p.gab, p.gan) != ''"+zeit+" GROUP BY p.eva HAVING halte >= @min AND name != '' ORDER BY wechsel / halte DESC LIMIT @anzahl",
 			append(par, clickhouse.Named("min", uint64(d.e.GleiswechselMinHalte)), clickhouse.Named("anzahl", uint64(d.e.GleiswechselAnzahl)))...)
 		if err != nil {
 			return nil, uebersetze(err)

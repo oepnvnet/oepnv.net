@@ -14,7 +14,7 @@ func TestGleiswechselBundesweit(t *testing.T) {
 	e.GleiswechselMinHalte, e.GleiswechselAnzahl = 50, 3 // andere Werte als die Vorgabe
 	d, l := anlagenDienst(t, e,
 		regel{"netex_bahnhof", [][]any{{"Essen Hbf", uint64(773), uint64(318)}, {"Köln Hbf", uint64(900), uint64(90)}}},
-		regel{"toHour(p.soll", [][]any{{uint8(7), uint64(1000), uint64(30)}, {uint8(8), uint64(1000), uint64(10)}}},
+		regel{"toHour(p.soll", [][]any{{"", uint8(7), uint64(1000), uint64(30)}, {"", uint8(8), uint64(1000), uint64(10)}}},
 	)
 	g, err := d.GleiswechselIm(context.Background(), Musterfrage{Von: "2026-10-07"})
 	if err != nil {
@@ -35,7 +35,7 @@ func TestGleiswechselAmBahnhof(t *testing.T) {
 	d, l := anlagenDienst(t, einstellungen.Vorgaben().Editor,
 		regel{"FROM ankunft_bahnhof", [][]any{{50.943, 6.958, uint64(145)}}},
 		regel{"lower(name) IN (@namen)", [][]any{{uint32(8000207)}}},
-		regel{"toHour(p.soll", [][]any{{uint8(7), uint64(100), uint64(8)}}},
+		regel{"toHour(p.soll", [][]any{{"", uint8(7), uint64(100), uint64(8)}}},
 	)
 	g, err := d.GleiswechselIm(context.Background(), Musterfrage{Von: "2026-10-07", Bahnhof: "Köln Hbf"})
 	if err != nil || g.Bahnhof != "Köln Hbf" || !g.Gefunden || g.Prozent != 8 || len(g.Bahnhoefe) != 0 {

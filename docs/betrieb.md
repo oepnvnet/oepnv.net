@@ -1399,6 +1399,12 @@ schließt er aus; der Zustand steht in der Adresse. Reiter „Karte“ (Bahnhöf
 den Fakten; im Fenster fehlen darum die Fahrten des Vortags zwischen 0 und 4 Uhr, die zum Betriebstag davor gehören.
 Antworten mit `stunden` gelten eine Minute (`Cache-Control: public, max-age=60`).
 
+Dasselbe Fenster nehmen `POST /muster/gleiswechsel`, `/muster/ursachen` und `/muster/entstehung` (`stunden` in der
+Musterfrage, Issue #48), jeweils über die Zeitspalte ihrer Tabelle: Gleiswechsel nach der geplanten Zeit des Halts
+(`iris_plan`), Ursachen nach der Zeit der Meldung (`iris_meldung.abgerufen`), Entstehung nach der geplanten Ankunft des
+Abschnitts (`ankunft.soll_an`; der Halt davor darf vor dem Fenster liegen). Gleiswechsel nennt dann je Stunde auch
+den Tag (`stunden[].tag`), in zeitlicher Folge. Die übrigen Muster lehnen `stunden` mit 400 ab.
+
 | Teil | Wo |
 |---|---|
 | Schnittstelle | `GET /erkunden/verzeichnis`, `POST /erkunden/abfrage` (Kacheln, Verlauf, Listen), `POST /erkunden/karte`, `POST /erkunden/pivot` (CSV) |
