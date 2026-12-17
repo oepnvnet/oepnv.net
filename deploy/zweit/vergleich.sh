@@ -269,8 +269,7 @@ roh() {
     | awk -F'|' 'NR>2 {gsub(/ /, "", $2); gsub(/ /, "", $5); gsub(/ /, "", $7); print $2 "\t" $5 "\t" $7}'; }
   # die NeTEx-Datei braucht beim Lesen rund 1,1 GiB; misslingt ein Bericht, steht das als Zeile da
   if ! { bericht "${args_l[@]}" | LC_ALL=C sort > "$ordner/r.live"; } || ! { bericht "${args_z[@]}" | LC_ALL=C sort > "$ordner/r.zweit"; }; then
-    printf 'roh	rohbericht	-	-	-	fehler
-' >> "$zusammenfassung"
+    printf 'roh\trohbericht\t-\t-\t-\tfehler\n' >> "$zusammenfassung"
     return
   fi
   LC_ALL=C join -t $'\t' -a1 -a2 -e 0 -o '0,1.2,1.3,2.2,2.3' "$ordner/r.live" "$ordner/r.zweit" | awk -F'\t' 'BEGIN{OFS="\t"}
