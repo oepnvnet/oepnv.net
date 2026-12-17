@@ -36,7 +36,7 @@ ordner_anlegen() {
 
 # gesund_warten: jeder Dienst antwortet gesund, ClickHouse meldet healthy. Ausgabe je Dienst; Rückgabe 1 bei einem Fehler.
 gesund_warten() {
-  local ende=$(( $(date +%s) + ZWEIT_WARTEN )) f=0 name port erlaubt
+  local ende=$(( $(date +%s) + ZWEIT_WARTEN )) f=0 name port erlaubt pfad
   until [ "$(docker inspect -f '{{.State.Health.Status}}' "$(dc ps -q clickhouse)" 2>/dev/null)" = healthy ]; do
     if [ "$(date +%s)" -ge "$ende" ]; then echo "FEHLER: clickhouse ist nicht gesund. Log: docker logs --tail 50 oepnv-zweit-clickhouse-1" >&2; return 1; fi
     sleep 3
@@ -47,9 +47,15 @@ gesund_warten() {
     case " $ZWEIT_DIENSTE " in *" $name "*) ;; *) continue ;; esac
     # /health des Verarbeiters meldet 503, solange eine Quelle gestört ist (etwa während er aufholt); dort genügt eine Antwort
     erlaubt=200; [ "$name" = verarbeiter ] && erlaubt='200|503'
-    until curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health" 2>/dev/null | grep -qxE "$erlaubt"; do
+    # die Auskunft ist erst bereit, wenn Fahrplan und Echtzeit für jetzt geladen sind (/bereit ab 0.3.15, sonst /health)
+    pfad=/health
+    if [ "$name" = auskunft ]; then
+      pfad=/bereit
+      [ "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/bereit")" = 404 ] && pfad=/health
+    fi
+    until curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port$pfad" 2>/dev/null | grep -qxE "$erlaubt"; do
       if [ "$(date +%s)" -ge "$ende" ]; then
-        echo "FEHLER: $name antwortet unter 127.0.0.1:$port/health nicht gesund. Log: docker logs --tail 50 oepnv-zweit-$name-1" >&2
+        echo "FEHLER: $name antwortet unter 127.0.0.1:$port$pfad nicht gesund. Log: docker logs --tail 50 oepnv-zweit-$name-1" >&2
         f=1; break
       fi
       sleep 5
