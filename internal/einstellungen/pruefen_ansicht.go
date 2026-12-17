@@ -27,8 +27,6 @@ func pruefeAnsicht(p *pruefer, ed Editor) {
 	p.zahl("editor.teilen_text_max", int64(ed.TeilenTextMax), 0, 500)
 	p.zahl("editor.teilen_max_laenge", int64(ed.TeilenMaxLaenge), 256, 16_000)
 	p.zahl("editor.teilen_bilder", int64(ed.TeilenBilder), 0, 10_000)
-	p.dauer("editor.teilen_cache_frisch", ed.TeilenCacheFrisch, 0, 24*time.Hour)
-	p.dauer("editor.teilen_cache_alt", ed.TeilenCacheAlt, 0, 365*24*time.Hour)
 	if n := len([]rune(strings.TrimSpace(ed.AnsichtName))); n == 0 || n > 60 {
 		p.melde("editor.ansicht_name = %q: Der Name braucht 1 bis 60 Zeichen, etwa \"oepnv.net\".", ed.AnsichtName)
 	}

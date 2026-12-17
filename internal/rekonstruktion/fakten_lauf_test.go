@@ -13,6 +13,7 @@ import (
 
 	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/frische"
 )
 
 type faktenSpeicher struct {
@@ -113,7 +114,7 @@ func TestFaktenNeuRoute(t *testing.T) {
 	e := einstellungen.Vorgaben().Editor
 	e.AbTag = testTag.String()
 	var z atomic.Pointer[Faktenschreiber]
-	mux := http.NewServeMux()
+	mux := frische.NeuerMux(frische.Lebensdauern{})
 	FaktenNeuRoute(&z, 2)(mux)
 	frage := func(q string) (int, string) {
 		w := httptest.NewRecorder()

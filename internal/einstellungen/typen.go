@@ -203,8 +203,6 @@ type Editor struct {
 	TeilenTextMax                  int      `toml:"teilen_text_max"`                    // eigener Text beim Teilen: höchstens so viele Zeichen
 	TeilenMaxLaenge                int      `toml:"teilen_max_laenge"`                  // Teilen-Link: höchstens so viele Zeichen für Ansicht und Text
 	TeilenBilder                   int      `toml:"teilen_bilder"`                      // so viele Vorschaubilder bleiben im Speicher
-	TeilenCacheFrisch              Dauer    `toml:"teilen_cache_frisch"`                // Vorschaubilder mit dem laufenden Tag: so lange dürfen Browser und Netzwerke sie zwischenspeichern
-	TeilenCacheAlt                 Dauer    `toml:"teilen_cache_alt"`                   // … Vorschaubilder abgeschlossener Tage
 	TeilenOrtDimensionen           []string `toml:"teilen_ort_dimensionen"`             // Filter auf diese Dimensionen nennt das Vorschaubild als Ort; die Punktkarte zeigt die Orte ohne sie
 	AnsichtGutAb                   int      `toml:"ansicht_gut_ab"`                     // Pünktlichkeit in Prozent, ab der eine Stunde oder ein Bahnhof als „läuft rund“ gilt
 	AnsichtMittelAb                int      `toml:"ansicht_mittel_ab"`                  // darunter „schwierig“, zwischen beiden „etwas zäh“
@@ -500,6 +498,11 @@ type Auskunft struct {
 	ReiseZeitenAufbewahrung Dauer    `toml:"reise_zeiten_aufbewahrung"`    // gespeicherte Reisezeiten und gefragte Strecken bleiben so lange; nachts ergänzt werden nur Strecken, die in dieser Zeit gefragt wurden
 	ReiseZeitenNachtStunde  int      `toml:"reise_zeiten_nacht_stunde"`    // zu dieser Stunde (Ortszeit) ergänzt die Auskunft gefragte Strecken um neue Tage und räumt ab; -1 schaltet das ab
 	ReiseZeitenSpeicher     int      `toml:"reise_zeiten_speicher"`        // so viele Ergebnisse (Paar × Tag) hält der Zwischenspeicher
+	CacheLaufend            Dauer    `toml:"cache_laufend"`                // Antworten mit Daten von heute: so lange dürfen Browser und Proxy sie wiederverwenden (max-age)
+	CacheLaufendVeraltet    Dauer    `toml:"cache_laufend_veraltet"`       // … und danach so lange veraltet ausliefern, während sie neu fragen (stale-while-revalidate)
+	CacheAbgeschlossen      Dauer    `toml:"cache_abgeschlossen"`          // Antworten nur über abgeschlossene Tage (max-age)
+	CacheAbgeschlossenAlt   Dauer    `toml:"cache_abgeschlossen_veraltet"` // … veraltet ausliefern, während sie neu fragen
+	AntwortenGepacktMB      int      `toml:"antworten_gepackt_mb"`         // gepackte Antworten mit festem ETag im Speicher (MB); 0: jedes Mal packen
 	ReiseEinzelnSpeicherMB  int      `toml:"reise_einzeln_speicher_mb"`    // Antworten von /reise/einzeln über abgeschlossene Tage, höchstens so viele MB; 0: aus
 	ReiseZeitenAuftraege    int      `toml:"reise_zeiten_auftraege"`       // so viele verschiedene Rechnungen laufen höchstens zugleich; gleiche Anfragen teilen sich eine
 	ReiseZeitenFrist        Dauer    `toml:"reise_zeiten_frist"`           // eine Rechnung endet spätestens nach dieser Zeit, auch ohne Verbindung zur Seite
@@ -535,8 +538,6 @@ type Auskunft struct {
 	KarteZwischenspeicher   int      `toml:"karte_zwischenspeicher"`     // so viele berechnete Kartenlagen (Minute, Wissen, Verkehr) bleiben im Speicher
 	KarteRechenkerne        int      `toml:"karte_rechenkerne"`          // so viele Kerne rechnen eine Kartenlage parallel
 	KarteRandProzent        int      `toml:"karte_rand_prozent"`         // die Seite lädt so viel Prozent des Ausschnitts je Seite als Rand mit und fragt beim Verschieben erst danach neu
-	KarteCacheFrisch        Dauer    `toml:"karte_cache_frisch"`         // Browser darf Lagen jünger als verspaetung_puffer so lange wiederverwenden
-	KarteCacheAlt           Dauer    `toml:"karte_cache_alt"`            // ältere Lagen ändern sich kaum, so lange wiederverwenden
 	VorladenTage            int      `toml:"vorladen_tage"`              // danach so viele jüngste abgeschlossene Tage laden, solange Platz im Speicher ist (Reise, Bahntafel); 0: keine
 	TagDateien              string   `toml:"tag_dateien"`                // Verzeichnis für die Echtzeit abgeschlossener Tage; nach einem Neustart liest die Auskunft sie von dort statt aus ClickHouse. Leer: aus
 	TagDateienTage          int      `toml:"tag_dateien_tage"`           // Dateien von Tagen, die so viele Tage zurückliegen, werden gelöscht

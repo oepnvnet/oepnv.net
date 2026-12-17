@@ -124,7 +124,7 @@ func routeVon(muster string) string {
 
 // misst umschließt den ServeMux direkt: Er trägt das gewählte Muster in r.Pattern ein, das danach das Label route ist.
 // Nie den rohen Pfad als Label nehmen, er kommt von außen.
-func misst(mux *http.ServeMux) http.Handler {
+func misst(mux http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		metrikLaufend.Inc()
 		beginn := time.Now()
