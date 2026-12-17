@@ -221,6 +221,11 @@ def form(status, roh, zweite=False):
         d = json.loads(roh)
         return status, normal(abbilden(d) if zweite else d)
     except ValueError:
+        pass
+    try:  # Text wie CSV (/erkunden/pivot): Zeile für Zeile vergleichen
+        zeilen = roh.decode("utf-8").splitlines()
+        return status, {"zeilen": abbilden(zeilen) if zweite else zeilen}
+    except UnicodeDecodeError:
         return status, "sha256:" + hashlib.sha256(roh).hexdigest()
 
 nr = 0
