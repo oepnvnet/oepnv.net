@@ -190,6 +190,7 @@ type Editor struct {
 	ZahlenFruehMin           int      `toml:"zahlen_frueh_min"`          // Abdeckung je Quelle: mehr als so viele Minuten zu früh gilt als Ausreißer der Quelle
 	ZahlenTage               int      `toml:"zahlen_tage"`               // Sicht „Zahlen“: Verlauf über so viele Tage bis zum gewählten
 	ZahlenKlassenMin         []int    `toml:"zahlen_klassen_min"`        // Stufen der Verspätung in Minuten über der Toleranz, aufsteigend
+	ZahlenStreckeStufenKm    []int    `toml:"zahlen_strecke_stufen_km"`  // Grenzen der Länge einer Fahrt in km für die Pünktlichkeit nach Länge, aufsteigend
 	ZahlenSpitzeMaxMin       int      `toml:"zahlen_spitze_max_min"`     // größte Verspätung des Tages nur bis hierhin; darüber gelten Werte als Fehler der Quelle
 	ZahlenDauerStunden       []int    `toml:"zahlen_dauer_stunden"`      // Stufen der Ausfalldauer von Aufzügen und Rolltreppen in Stunden, aufsteigend
 	ZahlenBahnhoefe          int      `toml:"zahlen_bahnhoefe"`          // so viele Bahnhöfe mit den meisten Ausfällen nennt die Sicht

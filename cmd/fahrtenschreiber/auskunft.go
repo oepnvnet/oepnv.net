@@ -100,6 +100,10 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 		dienst.MitStatistik(e.Statistik)
 		dienst.MitGleisen(a.KarteStreckenDatei, a.KarteGleisePruefen.D())
 		dienst.MitStrassen(a.KarteStrassenDatei, a.KarteGleisePruefen.D())
+		dienst.MitStrecken(ak.StreckenBereit, func(h uint64) (float64, float64, int32, bool) {
+			s, ok := ak.FahrtStrecke(h)
+			return s.Meter, s.WegMeter, s.DauerS, ok
+		})
 		ob.MitKenntnis(dienst.Kenntnis(), dienst.OrtSatz) // Titel, Beschreibung und Kanon je Seite
 		go dienst.LadeWege()
 		ak.MitRouten(dienst.Routen)

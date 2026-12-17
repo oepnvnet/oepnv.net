@@ -355,6 +355,14 @@ func (e Einstellungen) Pruefe() error {
 	p.zahl("editor.zahlen_frueh_min", int64(ed.ZahlenFruehMin), 1, 1440)
 	p.zahl("editor.zahlen_tage", int64(ed.ZahlenTage), 1, 3660)
 	p.klassen("editor.zahlen_klassen_min", ed.ZahlenKlassenMin)
+	if n := len(ed.ZahlenStreckeStufenKm); n == 0 || n > 20 {
+		p.melde("editor.zahlen_strecke_stufen_km braucht 1 bis 20 Grenzen in km, etwa [5, 20, 50, 150]; eingetragen sind %d.", n)
+	}
+	for i, w := range ed.ZahlenStreckeStufenKm {
+		if w <= 0 || w > 2000 || (i > 0 && w <= ed.ZahlenStreckeStufenKm[i-1]) {
+			p.melde("editor.zahlen_strecke_stufen_km: %d muss über 0 und höchstens 2000 km liegen und über dem Wert davor. Die Grenzen aufsteigend ordnen.", w)
+		}
+	}
 	p.zahl("editor.zahlen_spitze_max_min", int64(ed.ZahlenSpitzeMaxMin), 1, 100_000)
 	for i, h := range ed.ZahlenDauerStunden {
 		p.zahl("editor.zahlen_dauer_stunden", int64(h), 1, 100_000)

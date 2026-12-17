@@ -73,6 +73,10 @@ type Auskunft struct {
 
 	// gemeinden nennt die Gemeinde einer Stelle für die Namenssuche (MitGemeinden), nil bis die Grenzen geladen sind
 	gemeinden atomic.Pointer[func(lat, lon float64) string]
+	// strecken: Länge jeder Fahrt des Fahrplans (FahrtStrecke), bei der ersten Frage im Hintergrund gerechnet;
+	// streckenFuer: Fahrplan, für den das Rechnen läuft oder lief
+	strecken     atomic.Pointer[fahrtStrecken]
+	streckenFuer atomic.Pointer[Fahrplan]
 }
 
 func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger) (*Auskunft, error) {
