@@ -1,8 +1,10 @@
 {
 	# TLS endet am vorgeschalteten NetBird-Proxy; sein Zertifikat gilt für *.oepnv.net, also nur für Namen mit
-	# einer Ebene. Interne Seiten heißen deshalb <dienst>-internal.oepnv.net.
+	# einer Ebene: grafana.oepnv.net geht, grafana.internal.oepnv.net nicht.
 	auto_https off
-	admin off
+	# Verwaltung nur im Container, damit "caddy reload" Änderungen ohne Unterbrechung übernimmt:
+	#   docker compose exec proxy caddy reload --config /etc/caddy/Caddyfile
+	admin localhost:2019
 	servers {
 		# Der vorgeschaltete Proxy nennt die Adresse des Besuchers in X-Forwarded-For. Nur wenn die Gegenstelle als
 		# vertraut gilt, reicht Caddy die Kopfzeile unverändert weiter; die Auskunft liest daraus die erste Adresse.
@@ -10,14 +12,15 @@
 	}
 }
 
+# Namen der internen Dienste. Jeder Name unter oepnv.net, der hier nicht steht, zeigt die öffentliche Seite.
 :80 {
-	# Jeder interne Name bekommt hier seinen Dienst, sobald es ihn gibt:
-	#   @grafana host grafana-internal.oepnv.net
+	# Jeder Name bekommt hier seinen Dienst, sobald es ihn gibt:
+	#   @grafana host grafana.oepnv.net
 	#   handle @grafana { reverse_proxy grafana:3000 }
 
-	# Interne Namen ohne Dienst: zeigt, dass die Anfrage ankommt, über welches Protokoll und von wem
-	@intern header_regexp Host ^[a-z0-9-]+-internal\.oepnv\.net(:\d+)?$
-	handle @intern {
+	# Vergebene Namen ohne Dienst: zeigt, dass die Anfrage ankommt, über welches Protokoll und von wem
+	@frei host auth.oepnv.net grafana.oepnv.net prometheus.oepnv.net next.oepnv.net status.oepnv.net
+	handle @frei {
 		header Cache-Control no-store
 		header X-Robots-Tag noindex
 		respond "{host} erreicht die VM, hier läuft noch kein Dienst.
