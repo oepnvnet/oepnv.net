@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"html/template"
 	"net/http"
+	"net/http/pprof"
 	"sort"
 	"strconv"
 	"time"
@@ -38,8 +39,9 @@ type zeile struct {
 	Q    QuellenZustand
 }
 
-// Handler liefert /health (JSON, 200 oder 503), /metrics (Prometheus) und / (Statusseite).
-func Handler(z *Zustand, faktor int, jetzt func() time.Time, g prometheus.Gatherer) http.Handler {
+// Handler liefert /health (JSON, 200 oder 503), /metrics (Prometheus) und / (Statusseite), mit profil auch
+// /debug/pprof/ (CPU, Speicher, Goroutinen).
+func Handler(z *Zustand, faktor int, jetzt func() time.Time, g prometheus.Gatherer, profil bool) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		ok, probleme := z.Gesund(jetzt(), faktor)
@@ -50,6 +52,10 @@ func Handler(z *Zustand, faktor int, jetzt func() time.Time, g prometheus.Gather
 		json.NewEncoder(w).Encode(map[string]any{"gesund": ok, "probleme": probleme})
 	})
 	mux.Handle("GET /metrics", promhttp.HandlerFor(g, promhttp.HandlerOpts{}))
+	if profil {
+		mux.HandleFunc("GET /debug/pprof/", pprof.Index)
+		mux.HandleFunc("GET /debug/pprof/profile", pprof.Profile)
+	}
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		ok, probleme := z.Gesund(jetzt(), faktor)
 		k := z.Kopie()

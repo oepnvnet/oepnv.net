@@ -38,6 +38,7 @@ adresse = "0.0.0.0:8080"                    # Statusseite, /health, /metrics; im
 gesund_nach_intervallen = 3                 # /health meldet eine Quelle als gestört, wenn so viele Intervalle ohne Erfolg vergehen (1 bis 100)
 kopf_frist = "10s"                          # Zeit, die ein Aufrufer der Statusseite für die Anfrage-Kopfzeilen hat
 abschaltfrist = "10s"                       # Zeit zum Beenden der Statusseite beim Stopp
+profil = false                              # true: /debug/pprof/ auf der Statusadresse (CPU- und Speicherprofile des Sammlers zur Fehlersuche)
 
 [clickhouse]                                # Ziel des Verarbeiters; Passwort aus CLICKHOUSE_PASSWORT
 adresse = "clickhouse:9000"                 # host:port des nativen Protokolls
