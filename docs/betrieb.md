@@ -542,7 +542,7 @@ und rückblickend bestmöglich.
   Beginn des Ladens. Beendete Anfragen stehen als Info „Kartenanfrage beendet“ im Log.
 - Profiler nur am internen Port: `curl -o cpu.prof "127.0.0.1:8082/debug/pprof/profile?seconds=60"`,
   auswerten mit `go tool pprof -top cpu.prof`; Speicher unter `/debug/pprof/heap`.
-- Speicher (seit Version @@VERSION@@): Jeder Zwischenspeicher hat eine Grenze und meldet seine Größe unter
+- Speicher (seit Version 0.3.24): Jeder Zwischenspeicher hat eine Grenze und meldet seine Größe unter
   `fahrtenschreiber_zwischenspeicher_bytes{speicher}`:
 
   | Speicher | Grenze |
@@ -1111,7 +1111,7 @@ Danach `http://127.0.0.1:18082/` öffnen.
 | Pfad | Liefert |
 |---|---|
 | `/karte/konfig` | Grundkarte, Bibliothek, Zoomstufen, Zeitfenster, Verkehrsmittel |
-| `/karte/lage?zeit&wissen=ist\|stand&verkehr&rahmen` | `summe` (Ankünfte, Ausfälle, Ankünfte mit Echtzeit, mittlere Verspätung in min, Halte, Abschnitte) über den ganzen Rahmen; nur mit `rahmen` dazu Halte und Abschnitte darin als GeoJSON, je höchstens `karte_max_objekte` (5000), die mit den meisten Fahrten zuerst. Ohne `rahmen` gilt ganz Deutschland und die Antwort enthält nur die Summe (seit Version @@VERSION@@; vorher 11,8 MB GeoJSON) |
+| `/karte/lage?zeit&wissen=ist\|stand&verkehr&rahmen` | `summe` (Ankünfte, Ausfälle, Ankünfte mit Echtzeit, mittlere Verspätung in min, Halte, Abschnitte) über den ganzen Rahmen; nur mit `rahmen` dazu Halte und Abschnitte darin als GeoJSON, je höchstens `karte_max_objekte` (5000), die mit den meisten Fahrten zuerst. Ohne `rahmen` gilt ganz Deutschland und die Antwort enthält nur die Summe (seit Version 0.3.24; vorher 11,8 MB GeoJSON) |
 | `/karte/halt?id&zeit&wissen&verkehr` | Fahrten eines Halts im Zeitfenster, mit Durchfahrten (`durchfahrt: true`), höchstens `karte_halt_max_fahrten` |
 | `/karte/baustellen?zeit&rahmen&linien=0\|1` | Autobahn-Ereignisse im Stand des Zeitpunkts, aus `autobahn_ereignis` |
 | `/karte/baustelle?id&zeit` | ein Autobahn-Ereignis mit Beschreibung und Linie |

@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.24 (17.12.2026)
+
 - `/karte/lage` liefert immer `summe` (Ankünfte, Ausfälle, Ankünfte mit Echtzeit, mittlere Verspätung, Halte,
   Abschnitte) über den ganzen Rahmen und Objekte nur mit `rahmen`; ohne Rahmen nur die Summe für ganz Deutschland
   (240 Byte statt 11,9 MB). Mit Rahmen rechnet die Auskunft nur die Fahrten, die den Rahmen berühren (Hamburg 25 ms
