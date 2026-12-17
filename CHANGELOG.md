@@ -9,12 +9,6 @@ in Konfiguration, Datenformat oder API.
   zeitweise mit 503 „zu viele Abfragen“, obwohl Plätze frei waren: Die Pünktlichkeit belegte einen zweiten Platz,
   während der äußere schon einen hielt. Jetzt belegen beide Abfragen nur ihre eigenen Plätze (#45).
 
-- `/reise/zeiten`: Jede Fahrt nennt die Fahrten ihres Plans als `abschnitte` (Linie, Von, Nach, Soll und Ist, Ausfall)
-  und mit `gerissen` den Halt `riss`, an dem der Plan riss; die Seite kann eine Verbindung mit Umstieg so Schritt für
-  Schritt zeigen. Fuhr der Reisende mit einem Verkehrsmittel ohne Echtzeit, ist der Ausgang unbekannt
-  (`ohne_echtzeit: true`, `ist_min: null`) statt pünktlich. `auskunft.reise_zeiten_stand` steht auf 3; gespeicherte
-  Ergebnisse werden neu gerechnet.
-
 ## 0.4.0 (17.12.2026)
 
 - `/reise/zeiten`: Jede Fahrt nennt die Fahrten ihres Plans als `abschnitte` (Linie, Von, Nach, Soll und Ist, Ausfall)
