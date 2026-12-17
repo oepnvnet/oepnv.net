@@ -481,7 +481,7 @@ und rückblickend bestmöglich.
     Besucher fragen, und rechnet die Rate aus den Messungen der letzten `auskunft.live_fenster` (3 Minuten). Die Quellen
     liefern in Paketen (DELFI alle 2 Minuten), ein langes Fenster glättet. Der Zähler läuft zwischen den Messungen mit
     der Rate weiter und springt nie zurück.
-  - Seit Version @@VERSION@@ misst der Takt nur, solange in den letzten `auskunft.live_ruhe` (Vorgabe 1 Minute) jemand
+  - Seit Version 0.3.19 misst der Takt nur, solange in den letzten `auskunft.live_ruhe` (Vorgabe 1 Minute) jemand
     `/start/live` gefragt hat; sonst einmal je `live_fenster`, damit die Rate für den nächsten Besucher einen Bezug hat.
     Vorher maß er rund um die Uhr: 1.080 Abfragepaare je Stunde, 2.057 s ClickHouse in 7 Tagen. Die Antwort trägt
     `Cache-Control: public, max-age=<live_takt>`, ein Zwischenspeicher davor beantwortet die übrigen Abrufe.

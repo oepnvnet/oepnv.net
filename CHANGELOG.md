@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.19 (17.12.2026)
+
 - Die Livezahlen (`/start/live`) misst die Auskunft nur noch, solange jemand sie abfragt (neue Einstellung
   `auskunft.live_ruhe`, Vorgabe 1 Minute), sonst einmal je `auskunft.live_fenster`. Bisher fragte sie ClickHouse rund
   um die Uhr alle 2 bis 3 Sekunden (1.080 Abfragepaare je Stunde). Die Antwort darf `auskunft.live_takt` lang aus einem
