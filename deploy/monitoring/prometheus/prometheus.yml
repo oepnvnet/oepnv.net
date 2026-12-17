@@ -43,6 +43,29 @@ scrape_configs:
     static_configs:
       - targets: ["172.31.90.2:2020"]
 
+  # Öffentliche Seite von außen (Blackbox-Exporter): ob https://oepnv.net/ mit 200 antwortet. Für die Statusseite
+  # (deploy/status); alle 30 s, dort gilt die Seite als ausgefallen, wenn in 5 Minuten mehr als jede fünfte Prüfung
+  # misslingt.
+  - job_name: seite
+    scrape_interval: 30s
+    scrape_timeout: 15s
+    metrics_path: /probe
+    params:
+      module: [seite]
+    static_configs:
+      - targets: ["https://oepnv.net/"]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: "probe_success|probe_duration_seconds|probe_http_status_code"
+        action: keep
+
   # VM: node_exporter im Netz des Hosts, hört auf dem Gateway des eigenen Netzes
   - job_name: vm
     static_configs:

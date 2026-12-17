@@ -11,7 +11,10 @@ if [ ! -f vorher/compose.yml ]; then
   exit 1
 fi
 # eingebundene Ordner nur leeren und füllen, nie ersetzen
-for o in prometheus grafana; do find "$o" -mindepth 1 -delete && cp -a "vorher/$o/." "$o/"; done
+for o in prometheus grafana blackbox; do
+  [ -d "vorher/$o" ] || continue
+  find "$o" -mindepth 1 -delete && cp -a "vorher/$o/." "$o/"
+done
 cp vorher/compose.yml .
 
 docker compose up -d --remove-orphans --wait --wait-timeout 180
