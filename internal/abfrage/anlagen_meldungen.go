@@ -146,7 +146,7 @@ type atomEntry struct {
 // AnlagenAtom schreibt die Meldungen als Atom-Feed; basis ist die Adresse der Anwendung (https://host), autor ihr Name
 // (editor.ansicht_name).
 func AnlagenAtom(m *AnlagenMeldungen, basis, autor string, zone *time.Location) ([]byte, error) {
-	seite := basis + "/#" + url.PathEscape(fmt.Sprintf(`{"s":"ueberblick","f":[{"dimension":"bahnhof","operator":"ist","werte":[%q]}]}`, m.Bahnhof))
+	seite := basis + "/ort/" + url.PathEscape(m.Bahnhof)
 	f := atomFeed{Titel: "Aufzüge und Rolltreppen: " + m.Bahnhof, ID: "tag:fahrtenschreiber,2026:anlagen:" + url.PathEscape(m.Bahnhof),
 		Stand: time.Now().UTC().Format(time.RFC3339), Autor: autor, Link: []atomLink{{Href: seite}}}
 	if len(m.Meldungen) > 0 {

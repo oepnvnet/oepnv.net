@@ -8,7 +8,6 @@ import (
 	"html/template"
 	"math"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -16,14 +15,13 @@ import (
 	"unicode"
 )
 
-// Teilen: Ein Link /teilen/{z} trägt die Ansicht der Anwendung (den Zustand aus dem Anker, als base64url-JSON) und
-// einen eigenen Text (Feld "n"). Die Seite dahinter nennt Suchmaschinen und Netzwerken Titel, Beschreibung und das
-// Vorschaubild /teilen/{z}/vorschau.png und führt Menschen gleich in die Ansicht. Den Anker selbst bekommen Server
-// nie zu sehen, deshalb steht die Ansicht im Pfad.
+// Teilen: Ein Link /teilen/{z} trägt eine Ansicht (Tage, Toleranz, Filter, als base64url-JSON) und einen eigenen Text
+// (Feld "n"). Die Seite dahinter nennt Suchmaschinen und Netzwerken Titel, Beschreibung und das Vorschaubild
+// /teilen/{z}/vorschau.png und führt Menschen gleich in die passende Seite der Oberfläche (shareTarget).
 
 // teilAnsicht ist die gelesene Ansicht eines Teilen-Links.
 type teilAnsicht struct {
-	Anker  string   // Zustand für die Anwendung (JSON ohne den eigenen Text)
+	Ziel   string   // Seite der Oberfläche, in die der Link führt
 	Von    string   // Zeitraum (JJJJ-MM-TT)
 	Bis    string   //
 	Filter []Filter //
@@ -48,14 +46,10 @@ func (d *Dienst) liesTeilen(z string) (teilAnsicht, error) {
 	}
 	var text string
 	json.Unmarshal(felder["n"], &text)
-	// nur geprüfte Felder gehen weiter an die Anwendung und in die Abfrage (share_check.go)
-	state, filters := cleanShareState(felder)
-	t.Filter = filters
-	t.Von, _ = state["v"].(string)
-	t.Bis, _ = state["b"].(string)
-	t.Tol, _ = state["t"].(int)
-	anker, _ := json.Marshal(state)
-	t.Anker = string(anker)
+	// nur geprüfte Felder gehen weiter in die Abfrage und ins Ziel (share_check.go)
+	state := cleanShareState(felder)
+	t.Filter, t.Von, t.Bis, t.Tol = state.Filter, state.Von, state.Bis, state.Tol
+	t.Ziel = shareTarget(state)
 	t.Text = bereinigeText(text, d.e.TeilenTextMax)
 	zone := mustZone(d.e.Zeitzone)
 	if _, err := time.Parse(time.DateOnly, t.Von); err != nil {
@@ -275,7 +269,7 @@ var teilSeite = template.Must(template.New("teilen").Parse(`<!doctype html>
 <body style="font-family: system-ui, sans-serif; margin: 40px">
 <h1>{{.Titel}}</h1>
 <p>{{.Beschreibung}}</p>
-<p><a href="{{.Ziel}}">Zur Ansicht in {{.Name}}</a></p>
+<p><a href="{{.Ziel}}">Weiter zu {{.Name}}</a></p>
 </body>
 </html>
 `))
@@ -302,7 +296,7 @@ func (d *Dienst) teilenRouten(mux *http.ServeMux) {
 		teilSeite.Execute(w, map[string]string{
 			"Titel": titel, "Beschreibung": k.beschreibung(d.e.AnsichtName, d.e.SeoMotto), "Name": d.e.AnsichtName,
 			"Adresse": d.e.SeoAdresse + "/teilen/" + z, "Bild": d.e.SeoAdresse + "/teilen/" + z + "/vorschau.png",
-			"Ziel": "/#" + url.PathEscape(t.Anker),
+			"Ziel": t.Ziel,
 		})
 	})
 	mux.HandleFunc("GET /teilen/{z}/vorschau.png", func(w http.ResponseWriter, r *http.Request) {

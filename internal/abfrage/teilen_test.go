@@ -57,7 +57,7 @@ func TestLiesTeilen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Text != "Morgens ist…" || a.Tol != 3 || a.Von != "2026-10-05" || a.Bis != "2026-10-06" || strings.Contains(a.Anker, `"n"`) || !strings.Contains(a.Anker, `"s":"ueberblick"`) {
+	if a.Text != "Morgens ist…" || a.Tol != 3 || a.Von != "2026-10-05" || a.Bis != "2026-10-06" || a.Ziel != "/ort/K%C3%B6ln%20Hbf" {
 		t.Fatalf("gelesen: %+v", a)
 	}
 	// ohne Tage: vor 20 Uhr der Vortag
@@ -78,7 +78,7 @@ func TestLiesTeilen(t *testing.T) {
 }
 
 // Regressionstest DOM-XSS über Teilen-Links (02.11.2026): Ein präparierter Filter im Link gelangte über die
-// Teilen-Seite als „/#…“ in die Anwendung. Weiter geht nur der geprüfte Zustand; gültige Filter bleiben erhalten.
+// Teilen-Seite in die Anwendung. Weiter geht nur der geprüfte Zustand; gültige Filter bleiben erhalten.
 func TestShareLinkDropsInjectedState(t *testing.T) {
 	d, _ := teilDienst(t, einstellungen.Vorgaben().Editor)
 	payload := `"><img src=x onerror="document.title='XSS_PROOF'">`
@@ -98,14 +98,8 @@ func TestShareLinkDropsInjectedState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, fremd := range []string{"<img", "onerror", "<script", "<svg", "boese", `"m"`, "XSS_PROOF"} {
-		if strings.Contains(a.Anker, fremd) {
-			t.Errorf("Anker enthält %q: %s", fremd, a.Anker)
-		}
-	}
-	want := `{"b":"2026-10-06","f":[{"dimension":"bahnhof","operator":"ist","werte":["Köln Hbf"]},{"dimension":"stunde","operator":"ist_nicht","werte":[7,8]}],"s":"ueberblick","t":4,"v":"2026-10-05","x":1}`
-	if a.Anker != strings.Replace(want, `"b":"2026-10-06",`, "", 1) {
-		t.Errorf("Anker:\n%s\nerwartet:\n%s", a.Anker, strings.Replace(want, `"b":"2026-10-06",`, "", 1))
+	if a.Ziel != "/?tag=2026-10-05" { // zwei Filter führen auf die Startseite; der ungültige Bis-Tag fällt weg
+		t.Errorf("Ziel: %q", a.Ziel)
 	}
 	if len(a.Filter) != 2 || a.Filter[0].Werte[0] != "Köln Hbf" || a.Filter[1].Werte[1] != "8" || a.Bis != a.Von || a.Tol != 4 {
 		t.Errorf("Ansicht: %+v", a)
@@ -120,8 +114,44 @@ func TestShareLinkDropsInjectedState(t *testing.T) {
 			t.Errorf("Teilen-Seite enthält %q", fremd)
 		}
 	}
-	if !strings.Contains(rec.Body.String(), "K%C3%B6ln%20Hbf") {
-		t.Errorf("gültiger Filter fehlt im Ziel:\n%s", rec.Body.String())
+	if !strings.Contains(rec.Body.String(), `href="/?tag=2026-10-05"`) {
+		t.Errorf("Ziel fehlt:\n%s", rec.Body.String())
+	}
+	// ein einzelner Bahnhof mit präpariertem Namen: im Ziel steht der Name nur maskiert im Pfad
+	z = teilZ(t, map[string]any{"f": []any{map[string]any{"dimension": "bahnhof", "operator": "ist", "werte": []string{payload}}}})
+	if a, _ = d.liesTeilen(z); a.Ziel != "/ort/%22%3E%3Cimg%20src=x%20onerror=%22document.title=%27XSS_PROOF%27%22%3E" {
+		t.Errorf("Ziel mit Ort: %q", a.Ziel)
+	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/teilen/"+z, nil))
+	if strings.Contains(rec.Body.String(), "<img") {
+		t.Errorf("Teilen-Seite mit Ort enthält <img:\n%s", rec.Body.String())
+	}
+}
+
+// Ein Teilen-Link führt in die Seite der Oberfläche, die zur Ansicht passt; was keine eigene Seite hat, auf die Startseite.
+func TestTeilenZiel(t *testing.T) {
+	ort := func(dim, op string, werte ...string) []Filter {
+		return []Filter{{Dimension: dim, Operator: op, Werte: werte}}
+	}
+	for _, f := range []struct {
+		s    shareState
+		ziel string
+	}{
+		{shareState{}, "/"},
+		{shareState{Von: "2026-10-05"}, "/?tag=2026-10-05"},
+		{shareState{Von: "2026-10-05", Bis: "2026-10-05"}, "/?tag=2026-10-05"},
+		{shareState{Von: "2026-10-05", Bis: "2026-10-06"}, "/"}, // ein Zeitraum: die Oberfläche zeigt einzelne Tage
+		{shareState{Filter: ort("bahnhof", "ist", "Köln Hbf")}, "/ort/K%C3%B6ln%20Hbf"},
+		{shareState{Von: "2026-10-05", Filter: ort("gemeinde", "ist", "Frankfurt/Main")}, "/ort/Frankfurt%2FMain?tag=2026-10-05"},
+		{shareState{Filter: ort("bahnhof", "ist_nicht", "Köln Hbf")}, "/"},
+		{shareState{Filter: ort("bahnhof", "ist", "Köln Hbf", "Bonn Hbf")}, "/"},
+		{shareState{Filter: ort("linie", "ist", "RE 1")}, "/"},
+		{shareState{Filter: append(ort("bahnhof", "ist", "Köln Hbf"), Filter{Dimension: "stunde", Operator: "ist", Werte: []string{"7"}})}, "/"},
+	} {
+		if z := shareTarget(f.s); z != f.ziel {
+			t.Errorf("%+v: %q, erwartet %q", f.s, z, f.ziel)
+		}
 	}
 }
 
@@ -158,7 +188,7 @@ func TestTeilenSeiteUndBild(t *testing.T) {
 	r, b := hole("/teilen/" + z)
 	seite := string(b)
 	for _, teil := range []string{`og:image" content="https://fahrtenschreiber.test/teilen/` + z + `/vorschau.png"`, `<title>Köln: 93,4 % pünktlich · 5.10.2026 · Verkehrsschreiber</title>`,
-		"9 von 10 Halten waren pünktlich (93,4 % höchstens fünf Minuten nach Fahrplan). Lass die Daten sprechen.", "&lt;b&gt;Pendeln&lt;/b&gt;", `rel="canonical" href="https://fahrtenschreiber.test/teilen/`, "noindex", `location.replace("/#`} {
+		"9 von 10 Halten waren pünktlich (93,4 % höchstens fünf Minuten nach Fahrplan). Lass die Daten sprechen.", "&lt;b&gt;Pendeln&lt;/b&gt;", `rel="canonical" href="https://fahrtenschreiber.test/teilen/`, "noindex", `href="/ort/K%C3%B6ln?tag=2026-10-05"`, `location.replace("/ort/K%C3%B6ln?tag=2026-10-05")`} {
 		if !strings.Contains(seite, teil) {
 			t.Fatalf("Seite ohne %q:\n%s", teil, seite)
 		}

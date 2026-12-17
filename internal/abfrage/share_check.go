@@ -1,64 +1,56 @@
 package abfrage
 
 import (
-	"bytes"
 	"encoding/json"
+	"net/url"
 	"regexp"
 	"strconv"
 	"time"
 )
 
-// Prüfung eines Teilen-Links: Der Zustand im Pfad ist fremde Eingabe. Die Teilen-Seite gibt der Anwendung nur
-// bekannte Felder in der erwarteten Form weiter (Ziel „/#…“); ungültige Filter und unbekannte Felder fallen weg.
-// Die Anwendung prüft das Fragment noch einmal (web/gestalt/address.js), damit auch ein direkt gebauter Link nichts
-// Fremdes ins HTML bringt.
+// Prüfung eines Teilen-Links: Der Zustand im Pfad ist fremde Eingabe. Weiter gehen nur Tage, Toleranz und gültige
+// Filter; unbekannte Felder und ungültige Filter fallen weg. Das Ziel der Weiterleitung entsteht nur aus diesen
+// geprüften Werten.
 
-// shareKey ist die Form von Sichten, Kennzahlen und Dimensionen.
+// shareKey ist die Form von Dimensionen.
 var shareKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // shareOperators sind die Vergleiche der Filter (siehe sql.go).
 var shareOperators = map[string]bool{"ist": true, "ist_nicht": true}
 
-// cleanShareState liefert den geprüften Zustand für die Anwendung und die Filter für die Abfrage.
-func cleanShareState(raw map[string]json.RawMessage) (map[string]any, []Filter) {
-	out := map[string]any{}
-	var s, k, v, b string
-	if json.Unmarshal(raw["s"], &s) == nil && shareKey.MatchString(s) {
-		out["s"] = s
-	}
-	if json.Unmarshal(raw["k"], &k) == nil && shareKey.MatchString(k) {
-		out["k"] = k
-	}
-	for name, ziel := range map[string]*string{"v": &v, "b": &b} {
-		if json.Unmarshal(raw[name], ziel) == nil {
-			if _, err := time.Parse(time.DateOnly, *ziel); err == nil {
-				out[name] = *ziel
+// shareState ist der geprüfte Zustand eines Teilen-Links; leere Tage und Toleranz 0 heißen: nicht angegeben.
+type shareState struct {
+	Von, Bis string
+	Tol      int
+	Filter   []Filter
+}
+
+// cleanShareState liest Tage (v, b), Toleranz (t) und Filter (f) und verwirft alles, was nicht die erwartete Form hat.
+func cleanShareState(raw map[string]json.RawMessage) shareState {
+	var s shareState
+	for name, ziel := range map[string]*string{"v": &s.Von, "b": &s.Bis} {
+		var tag string
+		if json.Unmarshal(raw[name], &tag) == nil {
+			if _, err := time.Parse(time.DateOnly, tag); err == nil {
+				*ziel = tag
 			}
 		}
 	}
 	var tol int
 	if json.Unmarshal(raw["t"], &tol) == nil && tol >= 0 {
-		out["t"] = tol
+		s.Tol = tol
 	}
-	var x any
-	if json.Unmarshal(raw["x"], &x) == nil && (x == true || x == float64(1)) {
-		out["x"] = 1
-	}
-	if m := bytes.TrimSpace(raw["m"]); len(m) > 0 && m[0] == '{' && json.Valid(m) {
-		out["m"] = json.RawMessage(m) // Merkzettel der Sichten: nur als Objekt; die Sichten prüfen ihre Felder
-	}
-	appFilters, filters := cleanShareFilters(raw["f"])
-	out["f"] = appFilters
-	return out, filters
+	s.Filter = cleanShareFilters(raw["f"])
+	return s
 }
 
 // cleanShareFilters behält gültige Filter: bekannter Operator, Dimension als Schlüssel, mindestens ein Wert, jeder
-// Wert ein Text oder eine Zahl. Für die Anwendung bleibt die Form erhalten, für die Abfrage werden Zahlen zu Text.
-func cleanShareFilters(raw json.RawMessage) ([]map[string]any, []Filter) {
+// Wert ein Text oder eine Zahl. Zahlen werden zu Text.
+func cleanShareFilters(raw json.RawMessage) []Filter {
 	var list []json.RawMessage
-	app, query := []map[string]any{}, []Filter{}
+	query := []Filter{}
 	if json.Unmarshal(raw, &list) != nil {
-		return app, query
+		return query
 	}
 	for _, item := range list {
 		var f struct {
@@ -69,15 +61,15 @@ func cleanShareFilters(raw json.RawMessage) ([]map[string]any, []Filter) {
 		if json.Unmarshal(item, &f) != nil || !shareKey.MatchString(f.Dimension) || !shareOperators[f.Operator] || len(f.Werte) == 0 {
 			continue
 		}
-		values, texts, ok := []any{}, []string{}, true
+		texts, ok := []string{}, true
 		for _, w := range f.Werte {
 			var text string
 			var number float64
 			switch {
 			case json.Unmarshal(w, &text) == nil:
-				values, texts = append(values, text), append(texts, text)
+				texts = append(texts, text)
 			case json.Unmarshal(w, &number) == nil:
-				values, texts = append(values, number), append(texts, strconv.FormatFloat(number, 'f', -1, 64))
+				texts = append(texts, strconv.FormatFloat(number, 'f', -1, 64))
 			default:
 				ok = false
 			}
@@ -85,8 +77,23 @@ func cleanShareFilters(raw json.RawMessage) ([]map[string]any, []Filter) {
 		if !ok {
 			continue
 		}
-		app = append(app, map[string]any{"dimension": f.Dimension, "operator": f.Operator, "werte": values})
 		query = append(query, Filter{Dimension: f.Dimension, Operator: f.Operator, Werte: texts})
 	}
-	return app, query
+	return query
+}
+
+// shareTarget ist die Seite der Oberfläche, in die ein Teilen-Link führt: ein einzelner Bahnhof oder eine einzelne
+// Gemeinde als einziger Filter zu /ort/<Name>, alles andere auf die Startseite. Ein einzelner Tag kommt als ?tag= mit.
+func shareTarget(s shareState) string {
+	ziel := "/"
+	if len(s.Filter) == 1 {
+		f := s.Filter[0]
+		if (f.Dimension == "bahnhof" || f.Dimension == "gemeinde") && f.Operator == "ist" && len(f.Werte) == 1 && f.Werte[0] != "" {
+			ziel = "/ort/" + url.PathEscape(f.Werte[0])
+		}
+	}
+	if s.Von != "" && (s.Bis == "" || s.Bis == s.Von) {
+		ziel += "?" + url.Values{"tag": {s.Von}}.Encode()
+	}
+	return ziel
 }

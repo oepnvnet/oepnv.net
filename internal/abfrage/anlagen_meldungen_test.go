@@ -38,7 +38,7 @@ func TestAnlagenMeldungen(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(b)
-	for _, teil := range []string{`<feed xmlns="http://www.w3.org/2005/Atom">`, "Aufzüge und Rolltreppen: Köln Hbf", "Aufzug zu Gleis 1: wieder in Betrieb", "nach 3 h 0 min außer Betrieb", "Rolltreppe zu Gleis 4/5: außer Betrieb", "https://beispiel.test/#", "Verkehrsschreiber"} {
+	for _, teil := range []string{`<feed xmlns="http://www.w3.org/2005/Atom">`, "Aufzüge und Rolltreppen: Köln Hbf", "Aufzug zu Gleis 1: wieder in Betrieb", "nach 3 h 0 min außer Betrieb", "Rolltreppe zu Gleis 4/5: außer Betrieb", `href="https://beispiel.test/ort/K%C3%B6ln%20Hbf"`, "Verkehrsschreiber"} {
 		if !strings.Contains(s, teil) {
 			t.Fatalf("Feed ohne %q:\n%s", teil, s)
 		}
