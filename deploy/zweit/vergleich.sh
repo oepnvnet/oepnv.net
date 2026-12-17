@@ -140,7 +140,9 @@ tag, live, zweit, ordner, stoerung = sys.argv[1:6]
 vortag = (datetime.date.fromisoformat(tag) - datetime.timedelta(days=1)).isoformat()
 # Felder, die je Aufruf anders sind (Laufzeit, Zeitpunkt der Antwort), nicht der Inhalt
 FLUECHTIG = {"millisekunden", "ms", "dauer_ms", "dauer", "sekunden", "erzeugt", "jetzt", "gerechnet", "zeitpunkt",
-             "laufzeit", "abfrage_ms", "zwischengespeichert", "zwischenspeicher", "cache"}
+             "laufzeit", "abfrage_ms", "zwischengespeichert", "zwischenspeicher", "cache", "alter_s"}
+# Listen ohne feste Reihenfolge: GeoJSON-Objekte der Karte; „wacklig“ von /karte/anschluesse (oepnvnet/server#27)
+OHNE_REIHENFOLGE = {"features", "wacklig"}
 
 def hole(adresse, methode, pfad, koerper):
     daten = koerper.encode() if koerper else None
@@ -157,7 +159,9 @@ def hole(adresse, methode, pfad, koerper):
 
 def normal(x):
     if isinstance(x, dict):
-        return {k: normal(v) for k, v in sorted(x.items()) if k not in FLUECHTIG}
+        return {k: (sorted((normal(e) for e in v), key=lambda e: json.dumps(e, sort_keys=True))
+                    if k in OHNE_REIHENFOLGE and isinstance(v, list) else normal(v))
+                for k, v in sorted(x.items()) if k not in FLUECHTIG}
     if isinstance(x, list):
         return [normal(v) for v in x]
     return x
