@@ -9,6 +9,8 @@ in Konfiguration, Datenformat oder API.
   Beschreibung und Kanon; `/karte` leitete auf die Startseite. Die Sitemap schreibt Orte wie ihren Kanon
   (`Frankfurt%20(Oder)` statt `Frankfurt%20%28Oder%29`).
 
+## 0.8.1 (17.12.2026)
+
 ## 0.8.0 (17.12.2026)
 
 - Neu: `GET /zug` und `GET /linie` für die Seiten eines Zugs und einer Linie: je Tag Pünktlichkeit, Ausfälle und

@@ -1,0 +1,9 @@
+region_type	region_id	region_name	year	gisd_score	gisd_5	gisd_10	gisd_k
+Gemeinde	01001000	Flensburg, Stadt	2021	0.81873	5	10	3
+Gemeinde	01001000	Flensburg, Stadt	2022	0.79975	5	10	3
+Gemeinde	01001000	Flensburg, Stadt	2023	0.7638	5	10	3
+Kreis	01001	Flensburg, Stadt	2022	0.81888	5	10	3
+Kreis	01001	Flensburg, Stadt	2023	0.7729	5	10	3
+Gemeinde	09162000	München, Landeshauptstadt	2022	0.06375	1	1	1
+Gemeinde	09162000	München, Landeshauptstadt	2023	0.07114	1	1	1
+PLZ_5	01067	01067	1998	0.53799	3	6	2

@@ -41,6 +41,13 @@ func TestDWDKlima(t *testing.T) {
 		t.Fatalf("Tageswerte %v, letzter %v", tage, letzte)
 	}
 
+	// Stundenwerte der Sichtweite, wie der Nachtrag sie gekürzt ablegt (Text statt ZIP)
+	a = verarbeite(t, p, antwort("dwd_sicht", "https://x/stundenwerte_VV_00096_akt.zip", testZeit, testdatei(t, "dwd_sicht_gekuerzt.txt")))
+	if s := a.z["umwelt_punkt"]; len(s) != 3 || s[0][1] != "sichtweite_m" || s[0][2] != "00096" || s[0][4] != uint32(3600) ||
+		!s[0][3].(time.Time).Equal(time.Date(2026, 12, 15, 23, 0, 0, 0, time.UTC)) {
+		t.Fatalf("Sichtweite: %v", s)
+	}
+
 	a = verarbeite(t, p, antwort("dwd_zehn_tu", "https://x/now/zehn_now_tu_Beschreibung_Stationen.txt", testZeit, testdatei(t, "dwd_zehn_tu_stationen.txt")))
 	o := a.z["umwelt_ort"]
 	if len(o) != 4 || o[0][1] != "00044" || o[0][2] != "Großenkneten" || o[0][6] != "03" || o[3][2] != "Alsfeld-Eifa" || o[3][6] != "06" || *o[1][5].(*float32) != 374 {

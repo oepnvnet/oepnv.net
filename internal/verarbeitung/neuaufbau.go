@@ -35,6 +35,8 @@ var umweltTabellen = map[string][]string{
 	"phaenologie": {"umwelt_ort", "umwelt_ereignis"},
 	"openligadb":  {"umwelt_ereignis"},
 	"rki":         {"umwelt_ort", "umwelt_punkt", "umwelt_gebiet"},
+	"profil":      {"umwelt_profil"},
+	"smard":       {"umwelt_gebiet"},
 }
 
 // Neuaufbau löscht die Zeilen einer Quelle im Zeitraum von bis bis (Tage, einschließlich) und
