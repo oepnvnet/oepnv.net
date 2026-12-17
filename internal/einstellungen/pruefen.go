@@ -534,6 +534,12 @@ func (e Einstellungen) Pruefe() error {
 	p.zahl("auskunft.reise_zeiten_min_tage", int64(a.ReiseZeitenMinTage), 1, 3660)
 	p.zahl("auskunft.reise_zeiten_gleichzeitig", int64(a.ReiseZeitenGleichzeitig), 1, 64)
 	p.zahl("auskunft.reise_zeiten_speicher", int64(a.ReiseZeitenSpeicher), 1, 1_000_000)
+	p.zahl("auskunft.reise_einzeln_speicher_mb", int64(a.ReiseEinzelnSpeicherMB), 0, 4096)
+	p.dauer("auskunft.cache_laufend", a.CacheLaufend, 0, time.Hour)
+	p.dauer("auskunft.cache_laufend_veraltet", a.CacheLaufendVeraltet, 0, time.Hour)
+	p.dauer("auskunft.cache_abgeschlossen", a.CacheAbgeschlossen, 0, 365*24*time.Hour)
+	p.dauer("auskunft.cache_abgeschlossen_veraltet", a.CacheAbgeschlossenAlt, 0, 365*24*time.Hour)
+	p.zahl("auskunft.antworten_gepackt_mb", int64(a.AntwortenGepacktMB), 0, 4096)
 	p.zahl("auskunft.reise_zeiten_auftraege", int64(a.ReiseZeitenAuftraege), 1, 1000)
 	p.dauer("auskunft.reise_zeiten_frist", a.ReiseZeitenFrist, time.Minute, 24*time.Hour)
 	p.dauer("auskunft.reise_zeiten_nachlauf", a.ReiseZeitenNachlauf, 0, 24*time.Hour)
@@ -607,8 +613,6 @@ func (e Einstellungen) Pruefe() error {
 	if _, err := gattung.Lies(a.Gattungen); err != nil {
 		p.melde("auskunft.gattungen: %v", err)
 	}
-	p.dauer("auskunft.karte_cache_frisch", a.KarteCacheFrisch, 0, time.Hour)
-	p.dauer("auskunft.karte_cache_alt", a.KarteCacheAlt, 0, 24*time.Hour)
 	if len(a.KarteStile) == 0 {
 		p.melde("auskunft.karte_stile ist leer. Mindestens eine Grundkarte eintragen, etwa \"OpenFreeMap hell|https://tiles.openfreemap.org/styles/positron\".")
 	}

@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"sync/atomic"
 	"time"
+
+	"github.com/oepnvnet/server/internal/frische"
 )
 
 // FaktenNeuAntwort bestätigt einen Auftrag „fakten-neu“.
@@ -15,9 +17,9 @@ type FaktenNeuAntwort struct {
 // FaktenNeuRoute liefert POST /fakten/neu?von=JJJJ-MM-TT&bis=JJJJ-MM-TT für den internen Port. Die Tage werden
 // vorgemerkt; die nächste Runde des Faktenschreibers löscht und schreibt sie neu. z zeigt auf den Faktenschreiber,
 // sobald er läuft; maxTage ist editor.neu_schreiben_max_tage.
-func FaktenNeuRoute(z *atomic.Pointer[Faktenschreiber], maxTage int) func(*http.ServeMux) {
-	return func(mux *http.ServeMux) {
-		mux.HandleFunc("POST /fakten/neu", func(w http.ResponseWriter, r *http.Request) {
+func FaktenNeuRoute(z *atomic.Pointer[Faktenschreiber], maxTage int) func(*frische.Mux) {
+	return func(mux *frische.Mux) {
+		mux.HandleFunc("POST /fakten/neu", frische.Nie, func(w http.ResponseWriter, r *http.Request) {
 			fs := z.Load()
 			if fs == nil {
 				schreibeJSON(w, http.StatusServiceUnavailable, fehlerAntwort{"Der Faktenschreiber startet noch (Gemeindegrenzen laden). Später erneut versuchen; Log der Auskunft: „Gemeinden geladen“.", "nicht_bereit"})

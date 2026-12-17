@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/oepnvnet/server/internal/frische"
 )
 
 // Teilen: Ein Link /teilen/{z} trägt eine Ansicht (Tage, Toleranz, Filter, als base64url-JSON) und einen eigenen Text
@@ -275,8 +277,8 @@ var teilSeite = template.Must(template.New("teilen").Parse(`<!doctype html>
 `))
 
 // teilenRouten: Seite und Vorschaubild eines Teilen-Links, Vorschaubild der Startseite, robots.txt und Sitemap.
-func (d *Dienst) teilenRouten(mux *http.ServeMux) {
-	mux.HandleFunc("GET /teilen/{z}", func(w http.ResponseWriter, r *http.Request) {
+func (d *Dienst) teilenRouten(mux *frische.Mux) {
+	mux.HandleFunc("GET /teilen/{z}", frische.Stunde, func(w http.ResponseWriter, r *http.Request) {
 		z := r.PathValue("z")
 		t, err := d.liesTeilen(z)
 		if err != nil {
@@ -292,25 +294,24 @@ func (d *Dienst) teilenRouten(mux *http.ServeMux) {
 			titel = fmt.Sprintf("%s: %s %% pünktlich · %s · %s", k.Ort, deutsch(*k.Wert, 1), k.Zeitraum, d.e.AnsichtName)
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "public, max-age=300")
 		teilSeite.Execute(w, map[string]string{
 			"Titel": titel, "Beschreibung": k.beschreibung(d.e.AnsichtName, d.e.SeoMotto), "Name": d.e.AnsichtName,
 			"Adresse": d.e.SeoAdresse + "/teilen/" + z, "Bild": d.e.SeoAdresse + "/teilen/" + z + "/vorschau.png",
 			"Ziel": t.Ziel,
 		})
 	})
-	mux.HandleFunc("GET /teilen/{z}/vorschau.png", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /teilen/{z}/vorschau.png", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
 		d.vorschauHTTP(w, r, r.PathValue("z"))
 	})
 	// Vorschaubild der Startseite: der Tag, den die Anwendung beim Öffnen zeigt, für ganz Deutschland
-	mux.HandleFunc("GET /vorschau.png", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /vorschau.png", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
 		d.vorschauHTTP(w, r, base64.RawURLEncoding.EncodeToString([]byte("{}")))
 	})
-	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /robots.txt", frische.Stunde, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprintf(w, "User-agent: *\nAllow: /\n\nSitemap: %s/sitemap.xml\n", d.e.SeoAdresse)
 	})
-	mux.HandleFunc("GET /sitemap.xml", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /sitemap.xml", frische.Stunde, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 		fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?>`+"\n"+`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`+"\n"+
 			"  <url><loc>%s/</loc><lastmod>%s</lastmod><changefreq>daily</changefreq></url>\n</urlset>\n",
@@ -326,9 +327,12 @@ func (d *Dienst) vorschauHTTP(w http.ResponseWriter, r *http.Request, z string) 
 	}
 	// ohne eigenen Zeitraum im Link hängt das Bild am Tag, den die Anwendung gerade zeigt
 	schluessel := z + "|" + t.Von + "|" + t.Bis
-	alter := d.e.TeilenCacheAlt.D()
-	if t.Bis >= d.jetzt().In(mustZone(d.e.Zeitzone)).Format(time.DateOnly) {
-		alter = d.e.TeilenCacheFrisch.D()
+	// Bilder abgeschlossener Zeiträume ändern sich nicht mehr; mit dem laufenden Tag gelten sie bis zum nächsten Bild
+	laufend := t.Bis >= d.jetzt().In(mustZone(d.e.Zeitzone)).Format(time.DateOnly)
+	frische.Tag(w, !laufend)
+	alter := 24 * time.Hour
+	if laufend {
+		alter = 5 * time.Minute
 	}
 	b := d.teilBilder.hole(schluessel, d.jetzt())
 	if b == nil {
@@ -346,6 +350,5 @@ func (d *Dienst) vorschauHTTP(w http.ResponseWriter, r *http.Request, z string) 
 		d.teilBilder.lege(schluessel, b, d.jetzt().Add(alter), d.e.TeilenBilder)
 	}
 	w.Header().Set("Content-Type", "image/png")
-	w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d", int(alter.Seconds())))
 	w.Write(b)
 }

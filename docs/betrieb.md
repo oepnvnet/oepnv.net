@@ -420,6 +420,42 @@ und rückblickend bestmöglich.
   Laufende Rechnungen von `/reise/zeiten` in der alten Auskunft gehen dabei verloren; die Seite fragt neu und die
   neue Auskunft rechnet sie (fertige Ergebnisse liegen in ClickHouse).
 
+### Eingang mit Zwischenspeicher (vorbereitet, nicht in Betrieb)
+
+`deploy/proxy/cache/` enthält einen Eingang, der die Antworten der öffentlichen Seite nach ihren Köpfen
+zwischenspeichert (siehe „Zwischenspeicher und Köpfe“): nginx 1.29 statt Caddy, über den Digest festgelegt, dazu der
+`nginx-prometheus-exporter` für Zähler. Er übernimmt alles aus `deploy/proxy/Caddyfile`: dieselben Namen (auth, next
+mit Anmeldung über authentik, grafana/prometheus/status als Platzhalter, Bluesky unter oepnv.net, alles andere die
+öffentliche Seite), dieselbe feste Adresse und dieselben Netze, `X-Forwarded-For` unverändert.
+
+- Zwischenspeicher: nur für die öffentliche Seite, Schlüssel ohne Namen (alle Namen zeigen dieselbe Seite), höchstens
+  2 GB auf einem Volume und 32 MB Schlüssel; veraltete Einträge prüft nginx mit `If-None-Match` (die Auskunft antwortet
+  304) und liefert währenddessen den alten Stand (`stale-while-revalidate`, `proxy_cache_background_update`); gleiche
+  Anfragen zugleich gehen nur einmal an die Auskunft (`proxy_cache_lock`). Die Kopfzeile `X-Cache` zeigt HIT, MISS,
+  STALE, UPDATING oder REVALIDATED.
+- Geprüft am 17.12.2026 mit einem Stub, der die Köpfe der Auskunft sendet (`internal/frische`): Treffer innerhalb von
+  max-age, veraltete Antwort in 3 ms mit Erneuern im Hintergrund, getrennte Formen je `Accept-Encoding` (gzip, zstd,
+  ungepackt) mit eigenen ETags, 304 bei bekanntem ETag, `private` und Fehler nicht gespeichert, `X-Forwarded-For`
+  unverändert, Namen, Anmeldung (302 zur Anmeldung ohne Sitzung, mit Sitzung Benutzer an next), Bluesky nur unter
+  oepnv.net. 3 GB in 60 s durch den Zwischenspeicher: kein abgebrochener Abruf, nginx 27 MiB.
+- Zähler: statt `caddy_http_*` liefert der `zaehler` `nginx_*` (Verbindungen, Anfragen) auf Port 9113; Dauer und Größe
+  je Route meldet die Auskunft selbst. Prometheus muss das Ziel umstellen.
+- Wechsel (nur auf Ansage, mit einem Rückweg, der von selbst greift): Dateien nach `/opt/oepnv-proxy` neben die
+  bisherigen legen, `docker compose -f cache/compose.yml config` prüfen, dann in einem Schritt umschalten und prüfen:
+  ```bash
+  cd /opt/oepnv-proxy
+  docker compose down && docker compose -f cache/compose.yml up -d
+  ok=; for i in $(seq 1 30); do
+    c=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: oepnv.net' 172.31.90.2/robots.txt)
+    [ "$c" = 200 ] && ok=1 && break; sleep 1
+  done
+  [ -n "$ok" ] || { docker compose -f cache/compose.yml down; docker compose up -d; }
+  ```
+  Danach prüfen: `curl -sI -H 'Host: oepnv.net' 172.31.90.2/karte/konfig | grep -i 'x-cache\|cache-control'` (zweimal:
+  MISS, dann HIT), `X-Forwarded-For` in den Zählern der Auskunft, Anmeldung auf next. Zurück: `docker compose -f
+  cache/compose.yml down && docker compose up -d`. Die festen Verbindungen des vorgeschalteten Proxys bleiben beim
+  Wechsel des Containers nicht bestehen; der Wechsel trennt laufende Abrufe einmal.
+
 ### Reisezeiten (Sicht „Reise“, seit 10.10.2026)
 
 - `GET /reise/zeiten?von=&nach=&von_h=&bis_h=&tage=alle|werktag|samstag|sonntag`, mit `fortschritt=1` als
@@ -472,6 +508,37 @@ und rückblickend bestmöglich.
   passt nicht“. Die Gattungen aus IRIS und die Typen aus der Streckendatei sind so alt wie die Datei, wie bei einer
   Auskunft, die seit dem Laden der Version läuft. Von Hand erneuern: Datei löschen und die Auskunft neu starten.
 
+## Zwischenspeicher und Köpfe
+
+Seit Version 0.3.21 setzt eine gemeinsame Schicht (`internal/frische`) für jede Antwort der Auskunft
+`Cache-Control`, einen starken `ETag`, beantwortet `If-None-Match` mit 304 und packt Text ab 1 KiB mit zstd oder gzip
+(nach `Accept-Encoding`, mit `Vary: Accept-Encoding`; jede gepackte Form hat ihren eigenen ETag mit `-zs` bzw. `-gz`).
+Jede Route nennt bei der Anmeldung ihre Klasse; ohne Klasse lässt sie sich nicht anmelden, und
+`TestAuskunftNurMitKlassen` findet jede Stelle, die die Schicht umgeht. Fehler (4xx, 5xx) und Weiterleitungen tragen
+immer `no-store`. Antworten auf POST bekommen keinen ETag.
+
+| Klasse | Cache-Control (Vorgaben) | Routen |
+|---|---|---|
+| abgeschlossen | `public, max-age=86400, stale-while-revalidate=604800` (`auskunft.cache_abgeschlossen`, `cache_abgeschlossen_veraltet`) | Klasse „nach Tag“ über abgeschlossene Tage |
+| nach Tag | wie „laufend“, über abgeschlossene Tage wie „abgeschlossen“ | `/karte/tafel` (Fenster vor gestern), `/reise/einzeln` (Vortag bis Ende von `max_reisedauer` vor gestern), `/karte/lage`, `/karte/halt`, `/karte/baustellen`, `/karte/baustelle` (Fenster samt `verspaetung_puffer` vor gestern), `/karte/anschluesse` (`bis` vor gestern), `/karte/prognosen`, `/muster/zahlen`, `/muster/zusammenhang` (`tag` abgeschlossen bzw. fest), `/vorschau.png`, `/teilen/{z}/vorschau.png` (Zeitraum vor heute) |
+| laufend | `public, max-age=5, stale-while-revalidate=30` (`auskunft.cache_laufend`, `cache_laufend_veraltet`) | `/start/zahlen`, `/start/live`, `/karte/konfig`, `/karte/warnungen` |
+| Minute | `public, max-age=60, stale-while-revalidate=60` | `/erkunden/…`, `/muster/…` (POST), `/editor/…`, `/muster/nutzung`, `/muster/anlagen/uebersicht`, `/muster/anlagen/meldungen` |
+| Stunde | `public, max-age=3600, stale-while-revalidate=3600` | `/reise/zeiten` (Ergebnis bis gestern), `/karte/namen`, `/karte/strecken-odbl.json.gz`, `/teilen/{z}`, `/robots.txt`, `/sitemap.xml` |
+| Datei | `public, max-age=31536000, immutable` | `/assets/…` (Hash im Namen) |
+| Seite | `no-cache` (jedes Mal fragen, unverändert 304) | `/`, `/ort/…`, `/verbindung`, `/zahlen`, Dateien der obersten Ebene, Weiterleitungen alter Adressen |
+| privat | `private, no-store` | `POST /statistik/ereignis` |
+| nie | `no-store` | `/reise/zeiten?fortschritt=1` (Abschnitte), `/bereit`, `/health`, `/metrics`, `/reise`, `/debug/…`, `/fakten/neu`, unbekannte Adressen |
+
+- ETag abgeschlossener Tage ohne Rechnung: Tafel, Reise und Karte über abgeschlossene Tage bilden ihren ETag aus
+  Fassung des Programms, Fahrplan und Stand der Tagesdateien (`tag_dateien_stand`, Echtzeitplan, Raster) und der
+  Anfrage. Kennt der Browser oder der Proxy diesen Stand, antwortet die Auskunft 304, bevor sie etwas rechnet. Andere
+  Antworten bekommen einen ETag aus ihrem Inhalt (xxhash).
+- Gepackte Antworten mit festem ETag bleiben bis `auskunft.antworten_gepackt_mb` (64 MB) im Speicher (Zähler
+  `fahrtenschreiber_zwischenspeicher_*{speicher="gepackt"}`), damit dieselbe große Antwort nicht jedes Mal neu gepackt
+  wird.
+- Die Länder-Sperre antwortet mit 403 und `no-store`; ein Zwischenspeicher davor kann gesperrten Besuchern aber schon
+  gespeicherte öffentliche Antworten geben (alle Antworten außer „privat“ sind für alle gleich).
+
 ## Zahlen live
 
 - Die Sicht „Zahlen“ aktualisiert sich selbst, solange sie offen und sichtbar ist:
@@ -484,7 +551,7 @@ und rückblickend bestmöglich.
   - Seit Version 0.3.19 misst der Takt nur, solange in den letzten `auskunft.live_ruhe` (Vorgabe 1 Minute) jemand
     `/start/live` gefragt hat; sonst einmal je `live_fenster`, damit die Rate für den nächsten Besucher einen Bezug hat.
     Vorher maß er rund um die Uhr: 1.080 Abfragepaare je Stunde, 2.057 s ClickHouse in 7 Tagen. Die Antwort trägt
-    `Cache-Control: public, max-age=<live_takt>`, ein Zwischenspeicher davor beantwortet die übrigen Abrufe.
+    die Klasse „laufend“ (siehe „Zwischenspeicher und Köpfe“), ein Zwischenspeicher davor beantwortet die übrigen Abrufe.
   - **Alle Abschnitte** alle `editor.ansicht_zahlen_auffrischen_s` (60; 0 schaltet ab) im Hintergrund, ohne Ladeanzeige und
     ohne neue Wachstumsanimation; nicht, solange ein Element des Inhalts den Fokus hat. Die Güte der Prognosen bleibt stehen.
 
@@ -586,8 +653,9 @@ und rückblickend bestmöglich.
   Bahnhof oder einer Gemeinde als Filter nach `/ort/<Name>`, sonst auf `/`; ein einzelner Tag kommt als `?tag=` mit.
   Ein kaputter Link führt auf `/`.
 - Vorschaubilder: 1200 × 630 PNG, gezeichnet in Go (`abfrage/teilbild.go`, Schrift Archivo unter SIL OFL in
-  `abfrage/schrift/`). Im Speicher bis zu `teilen_bilder` Bilder; Zwischenspeichern für Browser und Netzwerke
-  `teilen_cache_frisch` (Zeitraum bis heute) bzw. `teilen_cache_alt`. Der eigene Text wird von Steuerzeichen befreit,
+  `abfrage/schrift/`). Im Speicher bis zu `teilen_bilder` Bilder; im Speicher bleiben Bilder mit dem laufenden Tag
+  5 Minuten, sonst 24 Stunden; die Köpfe für Browser und Netzwerke setzt die Klasse der Route (siehe „Zwischenspeicher
+  und Köpfe“). Der eigene Text wird von Steuerzeichen befreit,
   auf `teilen_text_max` Zeichen gekürzt und als Zitat gesetzt; Zahlen und Karte kommen immer aus der Aufzeichnung.
 - Prüfen, wie Netzwerke den Link sehen: `curl -s https://oepnv.net/teilen/{z} | grep og:` und das Bild direkt öffnen.
 - Ergebnisse je Strecke und Tag liegen in `reise_zeiten` (rund 8 KB je Strecke und Tag), gefragte Strecken in
@@ -619,12 +687,20 @@ und rückblickend bestmöglich.
   1,4–3,7 ms, Kartenlage für ganz Deutschland 434 → 267 ms. Speicher: 50 MiB für den Index, 0,43 MiB je Tag;
   gebaut in rund 1,3 s neben den Fußwegen. Antworten mit und ohne Index sind gleich (3.606 Tafeln, Kartenlagen,
   Fahrten an Halten und Reisen auf aufgenommenen Daten, `TestAufnahmeMusterIndexGleich`).
+- Verbindungssuche (seit Version 0.3.20): Auch die Suche nimmt ihre Fahrten aus dem Musterindex. Der Korridor
+  (`auskunft.korridor_faktor`) wird je Muster statt je Fahrt geprüft und für dasselbe Paar von Start und Ziel nur
+  einmal gebaut; Halte weit nördlich oder südlich fallen ohne die volle Rechnung heraus. Gemessen am 17.12.2026 auf
+  aufgenommenen Daten (Kassel Hbf → Göttingen, 15.12. 8 Uhr): 1,37 s → 0,16 s je Reise, gleiche Antworten für 40 Reisen
+  (`TestAufnahmeReisenGleich`).
+- Ein Tag, der nicht im Speicher liegt, kommt aus seiner Tagesdatei (0,2 bis 0,7 s) und nur ohne Datei aus ClickHouse
+  (rund 15 s); Tagesdateien bleiben `auskunft.tag_dateien_tage` (35) Tage liegen. Länger dauert eine Reise nur für
+  Tage, die älter sind oder nie abgeschlossen im Speicher lagen.
 
 ### Weitere Auswertungen (seit 10.10.2026)
 
 | Weg | Was | Einstellungen |
 |---|---|---|
-| `GET /reise/einzeln?von=&nach=&ab=` | eine Abfahrt nachfahren (V2), wie das interne `/reise`; je Fahrt Linie, Zugnummer (`nummer`), Richtung, Betreiber, Ausfall und alle Halte von Einstieg bis Ausstieg (`halte`: `soll_an`, `soll_ab`, `ist_an`, `ist_ab`, `geschaetzt`, `ausgelassen`, `gleis`, `gleis_ist`; Ist ist alles, was je über die Fahrt bekannt wurde; Gleise aus IRIS über Zugnummer und Soll-Minute wie bei der Bahntafel, `gleis_ist` nur bei einem Gleiswechsel) | wie `/reise` |
+| `GET /reise/einzeln?von=&nach=&ab=` | eine Abfahrt nachfahren (V2), wie das interne `/reise`; Reisen über abgeschlossene Tage (Vortag bis Ende von `max_reisedauer` vor gestern) kommen beim zweiten Mal aus einem Zwischenspeicher von `auskunft.reise_einzeln_speicher_mb` (Vorgabe 32 MB); je Fahrt Linie, Zugnummer (`nummer`), Richtung, Betreiber, Ausfall und alle Halte von Einstieg bis Ausstieg (`halte`: `soll_an`, `soll_ab`, `ist_an`, `ist_ab`, `geschaetzt`, `ausgelassen`, `gleis`, `gleis_ist`; Ist ist alles, was je über die Fahrt bekannt wurde; Gleise aus IRIS über Zugnummer und Soll-Minute wie bei der Bahntafel, `gleis_ist` nur bei einem Gleiswechsel) | wie `/reise` |
 | `GET /karte/anschluesse?bahnhof=` | Anschlusssicherheit je Linienpaar (V3) | `auskunft.anschluss_*` |
 | `GET /karte/prognosen` | Güte der Prognosen je Quelle und Gattung (A2) | `auskunft.prognose_*` |
 | `POST /muster/linienverlauf` | Verspätung entlang der Linie (A1) | `editor.linienverlauf_*` |
@@ -861,9 +937,8 @@ Danach `http://127.0.0.1:18082/` öffnen.
   und `FS_AUSKUNFT_GOMEMLIMIT` (auf der VM 16g und 14GiB).
 - Geschwindigkeit: Eine Kartenlage rechnet auf `karte_rechenkerne` Kernen (compose
   gibt `auskunft` 4 Kerne, `FS_AUSKUNFT_CPUS`). `vorladen` holt beim Start die Tage,
-  die die Karte für „jetzt“ braucht. Der Browser darf Lagen `karte_cache_frisch`
-  (30 s) bzw. bei Zeitpunkten älter als `verspaetung_puffer` `karte_cache_alt`
-  (10 min) wiederverwenden. Die Seite lädt einen Rand von `karte_rand_prozent`
+  die die Karte für „jetzt“ braucht. Lagen gelten wie Daten von heute, bis ihr Zeitfenster samt
+  `verspaetung_puffer` vor gestern liegt; dann wie abgeschlossene Tage (siehe „Zwischenspeicher und Köpfe“). Die Seite lädt einen Rand von `karte_rand_prozent`
   (50 %) je Seite und in der Übersicht ganz Deutschland; beim Verschieben fragt sie
   erst außerhalb davon neu.
 - Autobahn-Ereignisse folgen dem Zeitregler, denn sie kommen aus der Aufzeichnung

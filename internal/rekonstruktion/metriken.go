@@ -44,9 +44,10 @@ var (
 	tagLadenDatei      = metrikTagLaden.WithLabelValues("datei")
 	tagLadenClickHouse = metrikTagLaden.WithLabelValues("clickhouse")
 
-	speicherTage        = zwischenspeicher.Neu("tage")
-	speicherKarte       = zwischenspeicher.Neu("karte")
-	speicherReiseZeiten = zwischenspeicher.Neu("reise_zeiten")
+	speicherTage         = zwischenspeicher.Neu("tage")
+	speicherKarte        = zwischenspeicher.Neu("karte")
+	speicherReiseZeiten  = zwischenspeicher.Neu("reise_zeiten")
+	speicherReiseEinzeln = zwischenspeicher.Neu("reise_einzeln")
 
 	reiseTageWartend atomic.Int64 // Tage von /reise/zeiten, die auf einen Platz unter reise_zeiten_gleichzeitig warten
 )
@@ -123,7 +124,7 @@ func routeVon(muster string) string {
 
 // misst umschließt den ServeMux direkt: Er trägt das gewählte Muster in r.Pattern ein, das danach das Label route ist.
 // Nie den rohen Pfad als Label nehmen, er kommt von außen.
-func misst(mux *http.ServeMux) http.Handler {
+func misst(mux http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		metrikLaufend.Inc()
 		beginn := time.Now()

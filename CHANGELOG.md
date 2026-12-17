@@ -5,6 +5,31 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.22 (17.12.2026)
+
+- Vorbereitet, nicht in Betrieb: `deploy/proxy/cache/` mit einem Eingang aus nginx, der die öffentliche Seite nach den
+  Köpfen der Auskunft zwischenspeichert (veraltete Antworten während des Erneuerns, 304 zur Auskunft, getrennte gepackte
+  Formen, höchstens 2 GB auf einem Volume) und Namen, Anmeldung und `X-Forwarded-For` wie der bisherige Eingang
+  behandelt. Wechsel und Rückweg in `docs/betrieb.md`.
+
+## 0.3.21 (17.12.2026)
+
+- Jede Antwort der Auskunft trägt genaue Köpfe für Browser und Zwischenspeicher: `Cache-Control` nach der Klasse der
+  Route (abgeschlossene Tage 24 Stunden plus 7 Tage `stale-while-revalidate`, Daten von heute 5 Sekunden, Dateien mit
+  Hash ein Jahr `immutable`, Seiten `no-cache`, Fehler und Antworten je Besucher nie), einen starken ETag und 304 bei
+  bekanntem Stand. Tafel, Reise und Karte über abgeschlossene Tage beantworten 304, ohne zu rechnen. Alle Textantworten
+  ab 1 KiB kommen gepackt (zstd oder gzip), auch die von Muster, Erkunden und Editor. Neue Einstellungen
+  `auskunft.cache_laufend`, `cache_laufend_veraltet`, `cache_abgeschlossen`, `cache_abgeschlossen_veraltet` und
+  `antworten_gepackt_mb`; `auskunft.karte_cache_frisch`, `karte_cache_alt`, `editor.teilen_cache_frisch` und
+  `teilen_cache_alt` entfallen (aus der Konfiguration entfernen, sonst startet der Dienst nicht).
+
+## 0.3.20 (17.12.2026)
+
+- `/reise/einzeln` rechnet eine Reise in 0,16 statt 1,37 s (Kassel Hbf → Göttingen auf aufgenommenen Daten): Die
+  Verbindungssuche nimmt ihre Fahrten aus dem Musterindex und prüft den Korridor je Haltemuster. Reisen über
+  abgeschlossene Tage kommen beim zweiten Mal aus einem Zwischenspeicher, neue Einstellung
+  `auskunft.reise_einzeln_speicher_mb` (Vorgabe 32, 0 schaltet ab).
+
 ## 0.3.19 (17.12.2026)
 
 - Die Livezahlen (`/start/live`) misst die Auskunft nur noch, solange jemand sie abfragt (neue Einstellung

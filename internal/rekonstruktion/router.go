@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/oepnvnet/server/internal/einstellungen"
@@ -36,7 +37,8 @@ type Suche struct {
 
 	Gesperrt map[FahrtAmTag]bool // Fahrten, die nicht genutzt werden (etwa schon verpasst)
 
-	korridor []bool // je Halt: liegt im Korridor (auskunft.korridor_faktor); nil ohne Korridor
+	korridor       []bool // je Halt: liegt im Korridor (auskunft.korridor_faktor); nil ohne Korridor
+	korridorMuster []bool // je Muster des Index: berührt den Korridor; nil ohne Korridor oder Index
 }
 
 // FahrtAmTag bezeichnet eine Fahrt an einem Betriebstag.
@@ -79,6 +81,11 @@ type Router struct {
 	p *Fahrplan
 	n *Netz
 	e einstellungen.Auskunft
+
+	// zuletzt gebauter Korridor: eine Reise sucht viele Male zwischen denselben Halten (Soll, Ist, jede Neuplanung)
+	korridorMu                     sync.Mutex
+	korridorVon, korridorNach      int32
+	korridorHalte, korridorMusterL []bool
 }
 
 func NeuerRouter(p *Fahrplan, n *Netz, e einstellungen.Auskunft) *Router {
@@ -91,9 +98,23 @@ func (r *Router) verbindungen(s Suche, bis int64) ([]fensterFahrt, []verbindung)
 	var ff []fensterFahrt
 	var v []verbindung
 	var l Lage
+	idx := r.p.index()
+	var kandidaten []tagFahrt
 	for ti, t := range s.Tage {
 		basis := t.Datum.Basis(r.p.Zone)
-		for _, f := range r.p.Aktiv(t.Datum) {
+		fahrten := r.p.Aktiv(t.Datum)
+		if idx != nil { // nur Fahrten, die im Fenster unterwegs sein können; Reihenfolge wie Aktiv
+			echtzeit := t.Zeitleiste.HatEchtzeit
+			if s.Bis == Soll {
+				echtzeit = func(int32) bool { return false }
+			}
+			kandidaten = ordneTagFahrten(idx.fahrtenImFenster(r.p, t.Datum, basis, s.Ab, bis, puffer, r.p.aktivBits(t.Datum), echtzeit, s.korridorMuster, kandidaten[:0]))
+			fahrten = make([]int32, len(kandidaten))
+			for i, k := range kandidaten {
+				fahrten[i] = k.fahrt
+			}
+		}
+		for _, f := range fahrten {
 			if s.Gesperrt[FahrtAmTag{t.Datum, f}] || r.p.Fahrten[f].OhneSollzeiten {
 				continue
 			}
@@ -101,7 +122,7 @@ func (r *Router) verbindungen(s Suche, bis int64) ([]fensterFahrt, []verbindung)
 			if basis+int64(letzte)+puffer < s.Ab || basis+int64(erste)-puffer > bis {
 				continue
 			}
-			if s.korridor != nil && !r.imKorridor(s.korridor, f) {
+			if s.korridor != nil && s.korridorMuster == nil && !r.imKorridor(s.korridor, f) { // mit Index schon je Muster geprüft
 				continue
 			}
 			t.Zeitleiste.Lage(r.p, f, basis, s.Bis, &l)
@@ -180,10 +201,36 @@ func sortiereVerbindungen(v []verbindung) []verbindung {
 // lang ist wie die Luftlinie, plus auskunft.korridor_rand_m. Die Suche nimmt nur Fahrten, die einen solchen Halt
 // berühren: Stadtbusse fern der Strecke fallen weg, das sind bei langen Reisen die meisten Verbindungen.
 func (r *Router) korridor(s Suche) []bool {
+	k, _ := r.korridorMitMustern(s)
+	return k
+}
+
+// korridorMitMustern liefert den Korridor je Halt und je Muster des Index; zwischengespeichert für das letzte Paar.
+func (r *Router) korridorMitMustern(s Suche) ([]bool, []bool) {
 	if r.e.KorridorFaktor <= 0 || len(s.Start) == 0 || len(s.Ziel) == 0 {
-		return nil
+		return nil, nil
 	}
-	a, b := r.p.Halte[s.Start[0].Halt], r.p.Halte[s.Ziel[0].Halt]
+	von, nach := s.Start[0].Halt, s.Ziel[0].Halt
+	r.korridorMu.Lock()
+	if r.korridorHalte != nil && r.korridorVon == von && r.korridorNach == nach {
+		k, m := r.korridorHalte, r.korridorMusterL
+		r.korridorMu.Unlock()
+		return k, m
+	}
+	r.korridorMu.Unlock()
+	k := r.baueKorridor(von, nach)
+	var m []bool
+	if idx := r.p.index(); idx != nil {
+		m = idx.musterImKorridor(r.p, k)
+	}
+	r.korridorMu.Lock()
+	r.korridorVon, r.korridorNach, r.korridorHalte, r.korridorMusterL = von, nach, k, m
+	r.korridorMu.Unlock()
+	return k, m
+}
+
+func (r *Router) baueKorridor(von, nach int32) []bool {
+	a, b := r.p.Halte[von], r.p.Halte[nach]
 	km := func(lat1, lon1, lat2, lon2 float64) float64 { // flache Näherung, auf einigen hundert km genau genug
 		x := (lon2 - lon1) * 111.32 * math.Cos((lat1+lat2)/2*math.Pi/180)
 		y := (lat2 - lat1) * 110.57
@@ -192,6 +239,11 @@ func (r *Router) korridor(s Suche) []bool {
 	grenze := r.e.KorridorFaktor*km(a.Lat, a.Lon, b.Lat, b.Lon) + float64(r.e.KorridorRand)/1000
 	k := make([]bool, len(r.p.Halte))
 	for i, h := range r.p.Halte {
+		// Die Entfernung ist mindestens ihr Anteil in Nord-Süd-Richtung (Hypot ≥ |y|, Runden ändert daran nichts): Halte
+		// weit nördlich oder südlich fallen ohne Kosinus und Wurzel heraus, mit genau demselben Ergebnis.
+		if math.Abs((h.Lat-a.Lat)*110.57)+math.Abs((b.Lat-h.Lat)*110.57) > grenze {
+			continue
+		}
 		k[i] = km(a.Lat, a.Lon, h.Lat, h.Lon)+km(h.Lat, h.Lon, b.Lat, b.Lon) <= grenze
 	}
 	return k
@@ -270,7 +322,7 @@ type ankunft struct{ ein, aus int32 }
 // Suche liefert die früheste Ankunft. Das Fenster beginnt mit auskunft.suchfenster und wird
 // verdoppelt, bis die Ankunft im Fenster liegt oder auskunft.max_reisedauer erreicht ist.
 func (r *Router) Suche(s Suche) Weg {
-	s.korridor = r.korridor(s)
+	s.korridor, s.korridorMuster = r.korridorMitMustern(s)
 	fenster := r.e.Suchfenster.D()
 	for {
 		bis := s.Ab + int64(fenster.Seconds())
@@ -300,7 +352,7 @@ func (n *Netzstand) Verbindungen() int { return len(n.verb) }
 // BaueNetzstand baut die Verbindungen mit Abfahrt in [s.Ab, bis] zum Wissensstand s.Bis, im Korridor von
 // s.Start nach s.Ziel.
 func (r *Router) BaueNetzstand(s Suche, bis int64) *Netzstand {
-	s.korridor = r.korridor(s)
+	s.korridor, s.korridorMuster = r.korridorMitMustern(s)
 	ff, verb := r.verbindungen(s, bis)
 	return &Netzstand{ff, verb}
 }
