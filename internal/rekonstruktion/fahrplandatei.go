@@ -193,6 +193,30 @@ func (t *textLager) geteilt(b []byte) string {
 	return s
 }
 
+// packeTexte legt die Texte des Fahrplans in große Blöcke und führt gleiche Ziele, Namen und Betreiber zusammen, wie
+// beim Lesen der Fahrplandatei. Aus ClickHouse kommt jeder Text als eigenes Objekt (17.12.2026: 0,24 GB in
+// ch-go ColStr.Row); weniger Objekte heißen weniger Arbeit für die Speicherbereinigung.
+func (p *Fahrplan) packeTexte() {
+	lager := &textLager{gleich: make(map[string]string, 1<<16)}
+	for i := range p.Halte {
+		x := &p.Halte[i]
+		x.ID, x.Name = lager.neu([]byte(x.ID)), lager.geteilt([]byte(x.Name))
+	}
+	for i := range p.Linien {
+		x := &p.Linien[i]
+		x.ID, x.Name, x.Betreiber = lager.neu([]byte(x.ID)), lager.geteilt([]byte(x.Name)), lager.geteilt([]byte(x.Betreiber))
+	}
+	for i := range p.Kalender {
+		p.Kalender[i].ID = lager.neu([]byte(p.Kalender[i].ID))
+	}
+	for i := range p.Fahrten {
+		x := &p.Fahrten[i]
+		x.ID, x.Ziel, x.Nummer = lager.neu([]byte(x.ID)), lager.geteilt([]byte(x.Ziel)), lager.neu([]byte(x.Nummer))
+	}
+	p.HaltNach = nil // Schlüssel zeigten auf die alten Texte
+	p.indexeOhneSortieren()
+}
+
 // liesFahrplanDatei liest einen Fahrplan der Quelle in der Version version. Passt die Datei nicht, liefert sie
 // errFahrplanDateiPasstNicht mit dem Grund; ist sie beschädigt, einen anderen Fehler.
 func liesFahrplanDatei(r io.Reader, quelle, version string, abdruck uint64, zone *time.Location) (*Fahrplan, error) {

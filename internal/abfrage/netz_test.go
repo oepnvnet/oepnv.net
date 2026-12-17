@@ -291,3 +291,27 @@ func TestPasstFilter(t *testing.T) {
 		t.Fatal("Linie neben Gattung nicht erkannt")
 	}
 }
+
+// Wege bleiben kodiert im Speicher und kommen in beiden Richtungen mit denselben Punkten heraus, auch wenn die Datei
+// sie von der größeren Kennung aus nennt.
+func TestGleisWegKodiertBeideRichtungen(t *testing.T) {
+	pfad := filepath.Join(t.TempDir(), "strecken.json.gz")
+	zb := gleise.Kodiere([]gleise.Punkt{{53.6, 11.4}, {53.7, 11.42}, {53.8, 11.45}})
+	if err := gleise.Schreibe(pfad, &gleise.Datei{Strecken: []gleise.Strecke{{Von: "Z", Nach: "B", Stufen: []string{zb}}}}); err != nil {
+		t.Fatal(err)
+	}
+	g := &gleisWege{pfad: pfad, suche: 1}
+	if w := g.weg("Z", "B"); len(w) != 3 || w[0] != [2]float64{11.4, 53.6} || w[2] != [2]float64{11.45, 53.8} {
+		t.Fatalf("Z nach B wie in der Datei: %v", w)
+	}
+	if w := g.weg("B", "Z"); len(w) != 3 || w[0] != [2]float64{11.45, 53.8} || w[2] != [2]float64{11.4, 53.6} {
+		t.Fatalf("B nach Z umgekehrt: %v", w)
+	}
+	if n := g.netz["B"]; len(n) != 1 || n[0].ziel != "Z" {
+		t.Fatalf("Netz für die Suche über durchfahrene Bahnhöfe: %v", g.netz)
+	}
+	s := &gleisWege{pfad: pfad}
+	if s.weg("B", "Z") == nil || len(s.netz) != 0 {
+		t.Fatalf("Straßen: Weg ja, Netz nein (%d Einträge)", len(s.netz))
+	}
+}

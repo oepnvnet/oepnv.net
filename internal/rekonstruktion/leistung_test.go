@@ -115,7 +115,7 @@ func TestKartenlageParallelGleichSeriell(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.karte.lagen = map[kartenSchluessel]*Kartenlage{} // Zwischenspeicher leeren
+	a.karte.lagen.Leere() // Zwischenspeicher leeren
 	a.e.KarteRechenkerne = 3
 	parallel, err := a.Kartenlage(context.Background(), zp, true, verkehrAus(""))
 	if err != nil || parallel == seriell {
@@ -169,16 +169,11 @@ func TestKarteCacheControlUndVorab(t *testing.T) {
 	if !strings.HasPrefix(etag, `"v`) {
 		t.Fatalf("ETag aus dem Stand der Daten erwartet: %q", etag)
 	}
-	a.karte.mu.Lock()
-	a.karte.lagen, a.karte.reihe = map[kartenSchluessel]*Kartenlage{}, nil
-	a.karte.mu.Unlock()
+	a.karte.lagen.Leere()
 	if r = hole(alt, etag); r.StatusCode != http.StatusNotModified {
 		t.Fatalf("bekannter Stand: %d", r.StatusCode)
 	}
-	a.karte.mu.Lock()
-	n := len(a.karte.lagen)
-	a.karte.mu.Unlock()
-	if n != 0 {
+	if a.karte.lagen.Laenge() != 0 {
 		t.Fatal("für 304 wurde die Lage gerechnet")
 	}
 }

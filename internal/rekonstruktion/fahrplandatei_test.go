@@ -169,3 +169,16 @@ func TestBereitErstMitFahrplanUndTagen(t *testing.T) {
 		t.Fatalf("nach dem Vorladen bereit: %d %v", s, m)
 	}
 }
+
+// packeTexte ändert keinen Text, nur wo er liegt.
+func TestPackeTexteGleicheWerte(t *testing.T) {
+	p := testPlan(t)
+	p.Linien[0].Betreiber = "Bahn"
+	vorher := testPlan(t)
+	vorher.Linien[0].Betreiber = "Bahn"
+	p.packeTexte()
+	if !reflect.DeepEqual(p.Halte, vorher.Halte) || !reflect.DeepEqual(p.Linien, vorher.Linien) || !reflect.DeepEqual(p.Fahrten, vorher.Fahrten) ||
+		!reflect.DeepEqual(p.Kalender, vorher.Kalender) || !reflect.DeepEqual(p.HaltNach, vorher.HaltNach) {
+		t.Fatal("Texte nach dem Packen verändert")
+	}
+}

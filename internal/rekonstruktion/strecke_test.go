@@ -58,7 +58,7 @@ func TestDurchfahrtImBahnhof(t *testing.T) {
 	_, kanten, _, _ := k.GeoJSON([4]float64{-180, -90, 180, 90}, 100, 0)
 	for _, f := range kanten["features"].([]any) {
 		pr := f.(map[string]any)["properties"].(map[string]any)
-		if pr["u"] == 1 && pr["p"] == "B" && len(f.(map[string]any)["geometry"].(map[string]any)["coordinates"].([][]float64)) == 3 {
+		if pr["u"] == 1 && pr["p"] == nil && len(f.(map[string]any)["geometry"].(map[string]any)["coordinates"].([][]float64)) == 3 {
 			return
 		}
 	}

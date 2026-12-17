@@ -23,6 +23,8 @@ type musterIndex struct {
 	erste      []int32 // erste Abfahrt (Soll ab Basis) je Eintrag in fahrten: die Suche liest sie am Stück
 	// je Muster: seine Halte als Positionen einer Fahrt mit diesem Muster (HaltIdx[kopf:kopfEnde])
 	kopf, kopfEnde []int32
+	// je Muster: Rahmen (w, s, o, n) um die Bahnhöfe seiner Halte, für Karten mit Ausschnitt
+	rahmen [][4]float64
 	// je Muster: kleinster und größter Abstand einer Sollzeit (An oder Ab) zur ersten Abfahrt über alle seine Fahrten
 	vor, nach []int32
 	// je Bahnhof b (ort eines Halts): die Muster, die ihn bedienen, und die Stelle in der Fahrt
@@ -111,9 +113,15 @@ func baueMusterIndex(p *Fahrplan) *musterIndex {
 			x.erste[int(x.fahrtStart[m])+i] = y.erste
 		}
 	}
-	x.kopf, x.kopfEnde = make([]int32, len(koepfe)), make([]int32, len(koepfe))
+	x.kopf, x.kopfEnde, x.rahmen = make([]int32, len(koepfe)), make([]int32, len(koepfe)), make([][4]float64, len(koepfe))
 	for m, k := range koepfe {
 		x.kopf[m], x.kopfEnde[m] = k.start, k.ende
+		r := [4]float64{math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)}
+		for _, h := range p.HaltIdx[k.start:k.ende] {
+			o := p.Halte[ort(p, h)]
+			r[0], r[1], r[2], r[3] = min(r[0], o.Lon), min(r[1], o.Lat), max(r[2], o.Lon), max(r[3], o.Lat)
+		}
+		x.rahmen[m] = r
 	}
 	// Bahnhöfe: je Muster jede Stelle an ihrem Bahnhof
 	x.ortStart = make([]int32, len(p.Halte)+1)
@@ -171,6 +179,16 @@ func (x *musterIndex) fahrtenAb(m int32, von, bis int64) []int32 {
 		j++
 	}
 	return x.fahrten[int(a)+i : int(a)+j]
+}
+
+// musterImRahmen markiert die Muster, die einen Bahnhof im Rahmen (w, s, o, n) bedienen könnten (ihr eigener Rahmen
+// überschneidet ihn).
+func (x *musterIndex) musterImRahmen(r [4]float64) []bool {
+	drin := make([]bool, len(x.rahmen))
+	for m, q := range x.rahmen {
+		drin[m] = q[0] <= r[2] && q[2] >= r[0] && q[1] <= r[3] && q[3] >= r[1]
+	}
+	return drin
 }
 
 // musterImKorridor markiert die Muster, die einen Halt im Korridor berühren (nil: kein Korridor).
@@ -271,6 +289,7 @@ func (p *Fahrplan) aktivBits(d Datum) bitListe {
 		p.bits = map[Datum]bitListe{}
 	}
 	p.bits[d] = b
+	p.merkeTag(d)
 	p.mu.Unlock()
 	return b
 }

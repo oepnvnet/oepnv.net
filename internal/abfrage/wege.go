@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 
@@ -22,8 +23,9 @@ import (
 // Fahrplan (shapes.txt, oft genau bei Straßenbahnen und Bussen), dann auf den Straßen (Dienst strassen, Busse), sonst
 // gerade.
 
-// gleisWege hält die Wege der Streckendatei: Schlüssel (kleinere Kennung, größere), Punkte [lon, lat] in Richtung von
-// der kleineren Kennung. Die Datei wird höchstens alle pruefen auf eine neue Fassung geprüft.
+// gleisWege hält die Wege der Streckendatei: Schlüssel (kleinere Kennung, größere), der Weg so kodiert wie in der Datei
+// (gleise.Dekodiere) und erst bei Bedarf als Punkte [lon, lat] ausgepackt. Ausgepackt belegten Gleis- und Straßendatei
+// 375 MiB in 2,9 Mio. Objekten (17.12.2026). Die Datei wird höchstens alle pruefen auf eine neue Fassung geprüft.
 type gleisWege struct {
 	pfad    string
 	pruefen time.Duration
@@ -32,11 +34,33 @@ type gleisWege struct {
 	suche   int     // so viele Bahnhöfe besucht die Suche höchstens (editor.netz_gleis_suche_max)
 
 	mu        sync.Mutex
-	je        map[[2]string][][2]float64
+	je        map[[2]string]gleisWeg
 	netz      map[string][]gleisNachbar // Bahnhof -> Nachbarn auf den Gleisen
 	lage      map[string][2]float64     // Bahnhof -> [lon, lat]
 	geaendert time.Time
 	geprueft  time.Time
+}
+
+// gleisWeg ist ein Weg der Streckendatei, kodiert; umgekehrt: die Datei nennt ihn von der größeren Kennung aus.
+type gleisWeg struct {
+	kodiert   string
+	umgekehrt bool
+}
+
+// punkte packt den Weg aus, in Richtung von der kleineren Kennung.
+func (w gleisWeg) punkte() [][2]float64 {
+	punkte, err := gleise.Dekodiere(w.kodiert)
+	if err != nil {
+		return nil
+	}
+	v := make([][2]float64, len(punkte))
+	for i, q := range punkte {
+		v[i] = [2]float64{q[1], q[0]} // Länge, Breite
+	}
+	if w.umgekehrt {
+		return umgekehrt(v)
+	}
+	return v
 }
 
 // gleisNachbar ist ein Bahnhof, der auf den Gleisen ohne weiteren Bahnhof dazwischen erreichbar ist.
@@ -93,7 +117,11 @@ func (g *gleisWege) lade() {
 		if je, err := liesGleisWege(g.pfad, g.stufe); err == nil {
 			g.je, g.geaendert = je, info.ModTime()
 			g.netz, g.lage = map[string][]gleisNachbar{}, map[string][2]float64{}
-			for k, w := range je {
+			for k, x := range je {
+				if g.suche <= 0 { // Netz und Lage braucht nur die Suche über durchfahrene Bahnhöfe (durch)
+					break
+				}
+				w := x.punkte()
 				m := laenge(w)
 				g.netz[k[0]] = append(g.netz[k[0]], gleisNachbar{k[1], m})
 				g.netz[k[1]] = append(g.netz[k[1]], gleisNachbar{k[0], m})
@@ -104,10 +132,11 @@ func (g *gleisWege) lade() {
 }
 
 func (g *gleisWege) direkt(a, b string) [][2]float64 {
-	w, ok := g.je[[2]string{min(a, b), max(a, b)}]
+	x, ok := g.je[[2]string{min(a, b), max(a, b)}]
 	if !ok {
 		return nil
 	}
+	w := x.punkte()
 	if a > b {
 		return umgekehrt(w)
 	}
@@ -225,28 +254,41 @@ func laenge(w [][2]float64) float64 {
 }
 
 // liesGleisWege liest die Streckendatei in der Stufe stufe (0: am feinsten; fehlt sie, die feinste vorhandene).
-func liesGleisWege(pfad string, stufe int) (map[[2]string][][2]float64, error) {
+func liesGleisWege(pfad string, stufe int) (map[[2]string]gleisWeg, error) {
 	d, err := gleise.LiesDateiStrecken(pfad)
 	if err != nil {
 		return nil, err
 	}
-	je := make(map[[2]string][][2]float64, len(d.Strecken))
+	je := make(map[[2]string]gleisWeg, len(d.Strecken))
+	// Kennungen kommen in vielen Wegen vor: einmal ablegen; die kodierten Wege in große Blöcke statt einzeln
+	namen := map[string]string{}
+	name := func(n string) string {
+		if x, ok := namen[n]; ok {
+			return x
+		}
+		n = strings.Clone(n)
+		namen[n] = n
+		return n
+	}
+	var block []byte
+	text := func(t string) string {
+		if len(t) > cap(block)-len(block) {
+			block = make([]byte, 0, max(1<<20, len(t)))
+		}
+		i := len(block)
+		block = append(block, t...)
+		return unsafe.String(&block[i], len(t))
+	}
 	for _, s := range d.Strecken {
 		if len(s.Stufen) == 0 || s.Von == s.Nach {
 			continue
 		}
-		punkte, err := gleise.Dekodiere(s.Stufen[min(stufe, len(s.Stufen)-1)])
-		if err != nil || len(punkte) < 2 {
+		kodiert := s.Stufen[min(stufe, len(s.Stufen)-1)]
+		if punkte, err := gleise.Dekodiere(kodiert); err != nil || len(punkte) < 2 {
 			continue
 		}
-		v := make([][2]float64, len(punkte))
-		for i, q := range punkte {
-			v[i] = [2]float64{q[1], q[0]} // Länge, Breite
-		}
-		if s.Von > s.Nach {
-			v = umgekehrt(v)
-		}
-		je[[2]string{min(s.Von, s.Nach), max(s.Von, s.Nach)}] = v
+		von, nach := name(s.Von), name(s.Nach)
+		je[[2]string{min(von, nach), max(von, nach)}] = gleisWeg{text(kodiert), s.Von > s.Nach}
 	}
 	return je, nil
 }

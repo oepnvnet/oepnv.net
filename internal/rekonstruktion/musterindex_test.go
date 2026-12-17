@@ -33,9 +33,7 @@ func TestMusterIndexGleicheAntworten(t *testing.T) {
 	antwort := func(aus bool, f func() any) string {
 		musterIndexAus = aus
 		defer func() { musterIndexAus = false }()
-		a.karte.mu.Lock()
-		a.karte.lagen, a.karte.reihe = map[kartenSchluessel]*Kartenlage{}, nil
-		a.karte.mu.Unlock()
+		a.karte.lagen.Leere()
 		b, _ := json.Marshal(f())
 		return string(b)
 	}
@@ -165,6 +163,33 @@ func TestKorridorUndMusterWieVolleRechnung(t *testing.T) {
 		}
 		if drin == 0 || drin == len(k) {
 			t.Logf("Korridor mit %d von %d Halten", drin, len(k))
+		}
+	}
+}
+
+// Eine Lage nur im Rahmen ergibt im Rahmen dieselben Halte, Abschnitte und Summe wie die Lage für ganz Deutschland.
+func TestKartenlageImRahmenGleich(t *testing.T) {
+	a := testAuskunft(t)
+	mitEchtzeitF1(t, a)
+	ctx := context.Background()
+	for _, r := range [][4]float64{{12.9, 51.95, 13.1, 52.05}, {12.9, 52.05, 13.1, 52.15}, {12.99, 52.15, 13.01, 52.35}, {0, 0, 1, 1}} {
+		for min := 7*60 + 30; min <= 9*60; min += 5 {
+			t0 := time.Unix(zeit(a.p, 0, 0)+int64(min)*60, 0)
+			ganz, err := a.Kartenlage(ctx, t0, true, verkehrAus(""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			teil, err := a.KartenlageIm(ctx, t0, true, verkehrAus(""), &r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h1, k1, n1, m1 := ganz.GeoJSON(r, 100, 0)
+			h2, k2, n2, m2 := teil.GeoJSON(r, 100, 0)
+			a1, _ := json.Marshal([]any{geordnet(h1["features"]), geordnet(k1["features"]), n1, m1, ganz.Summe(r)})
+			a2, _ := json.Marshal([]any{geordnet(h2["features"]), geordnet(k2["features"]), n2, m2, teil.Summe(r)})
+			if string(a1) != string(a2) {
+				t.Fatalf("Rahmen %v um %d min:\nganz %s\nteil %s", r, min, a1, a2)
+			}
 		}
 	}
 }

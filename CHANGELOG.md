@@ -5,6 +5,18 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- `/karte/lage` liefert immer `summe` (Ankünfte, Ausfälle, Ankünfte mit Echtzeit, mittlere Verspätung, Halte,
+  Abschnitte) über den ganzen Rahmen und Objekte nur mit `rahmen`; ohne Rahmen nur die Summe für ganz Deutschland
+  (240 Byte statt 11,9 MB). Mit Rahmen rechnet die Auskunft nur die Fahrten, die den Rahmen berühren (Hamburg 25 ms
+  statt 1,26 s für ganz Deutschland, gleiche Antwort). `auskunft.karte_max_objekte` steht auf 5000 statt 30000
+  (Rahmen ganz Deutschland 2,0 statt 11,9 MB); Abschnitte nennen die durchfahrenen Bahnhöfe nicht mehr (`p`).
+- Jeder Zwischenspeicher der Auskunft hat eine Grenze in Bytes oder Tagen und meldet seine Größe
+  (`fahrtenschreiber_zwischenspeicher_bytes`). Die Kartenlagen sind jetzt nach Megabyte begrenzt: neue Einstellung
+  `auskunft.karte_zwischenspeicher_mb` (256) statt `karte_zwischenspeicher` (Anzahl; 32 Lagen konnten 2,6 GB belegen).
+  Wege der Gleis- und Straßendatei bleiben kodiert (375 → 121 MiB), Texte des Fahrplans liegen in großen Blöcken.
+  Gemessen mit aufgenommenen Daten: unter Last 3,4 statt 7,9 GiB mit `GOMEMLIMIT` auf dem lebenden Heap mal 1,3;
+  Empfehlung für oepnv.net `FS_AUSKUNFT_GOMEMLIMIT=4800MiB`, `FS_AUSKUNFT_SPEICHER=6g` (siehe `docs/betrieb.md`).
+
 ## 0.3.22 (17.12.2026)
 
 - Vorbereitet, nicht in Betrieb: `deploy/proxy/cache/` mit einem Eingang aus nginx, der die öffentliche Seite nach den

@@ -535,7 +535,7 @@ type Auskunft struct {
 	KarteAbspielenSchritt   Dauer    `toml:"karte_abspielen_schritt"`    // Abspielen rückt die Zeit je Takt so weit vor
 	KarteAbspielenTakt      Dauer    `toml:"karte_abspielen_takt"`       // Abstand zweier Schritte beim Abspielen
 	KarteMaxObjekte         int      `toml:"karte_max_objekte"`          // höchstens so viele Bahnhöfe und Abschnitte je Antwort
-	KarteZwischenspeicher   int      `toml:"karte_zwischenspeicher"`     // so viele berechnete Kartenlagen (Minute, Wissen, Verkehr) bleiben im Speicher
+	KarteZwischenspeicherMB int      `toml:"karte_zwischenspeicher_mb"`  // berechnete Kartenlagen (Minute, Wissen, Verkehr) höchstens so viele MB im Speicher; 0: aus
 	KarteRechenkerne        int      `toml:"karte_rechenkerne"`          // so viele Kerne rechnen eine Kartenlage parallel
 	KarteRandProzent        int      `toml:"karte_rand_prozent"`         // die Seite lädt so viel Prozent des Ausschnitts je Seite als Rand mit und fragt beim Verschieben erst danach neu
 	VorladenTage            int      `toml:"vorladen_tage"`              // danach so viele jüngste abgeschlossene Tage laden, solange Platz im Speicher ist (Reise, Bahntafel); 0: keine
