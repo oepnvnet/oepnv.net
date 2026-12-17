@@ -11,7 +11,7 @@ import (
 // Loescher entfernt Zeilen (ClickHouse).
 type Loescher interface {
 	Loesche(ctx context.Context, tabelle, bedingung string, werte ...any) error
-	SetzeStand(ctx context.Context, quelle string, tag time.Time, datensatz uint64) error
+	SetzeStand(ctx context.Context, quelle string, tag time.Time, datensatz uint64, letzte time.Time) error
 }
 
 // kontextTabellen nennt je Format der Kontextquellen die Tabellen, alle mit quelle und abgerufen.
@@ -74,5 +74,5 @@ func Neuaufbau(ctx context.Context, e einstellungen.Einstellungen, l Loescher, q
 			return err
 		}
 	}
-	return l.SetzeStand(ctx, quelle, von, 0)
+	return l.SetzeStand(ctx, quelle, von, 0, time.Time{})
 }

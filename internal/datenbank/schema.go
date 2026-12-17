@@ -30,7 +30,7 @@ func Anweisungen() []string {
 
 // Spalten nennt je Tabelle die Spalten in der Reihenfolge, in der Parser ihre Werte liefern.
 var Spalten = map[string][]string{
-	"verarbeitung_stand":     {"quelle", "tag", "datensatz", "aktualisiert"},
+	"verarbeitung_stand":     {"quelle", "tag", "datensatz", "aktualisiert", "letzte_zeit"},
 	"quarantaene":            {"quelle", "tag", "datensatz", "strom", "zeit", "fehler", "erfasst"},
 	"betriebsereignis":       {"quelle", "zeit", "ereignis", "grund", "meldung"},
 	"gtfs_version":           {"quelle", "strom", "version", "abgerufen", "etag", "groesse"},
@@ -83,5 +83,5 @@ func (z Zeilen) Fuege(tabelle string, werte ...any) { z[tabelle] = append(z[tabe
 type Ziel interface {
 	Schreibe(ctx context.Context, tabelle string, zeilen [][]any) error
 	Stand(ctx context.Context, quelle string) (tag time.Time, datensatz uint64, gefunden bool, err error)
-	SetzeStand(ctx context.Context, quelle string, tag time.Time, datensatz uint64) error
+	SetzeStand(ctx context.Context, quelle string, tag time.Time, datensatz uint64, letzte time.Time) error
 }
