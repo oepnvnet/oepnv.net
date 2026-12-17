@@ -10,6 +10,8 @@ services:
     restart: unless-stopped
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Kartengrund (deploy/karte), nur lesend; Caddyfile liefert ihn unter /kartengrund/ aus
+      - /daten/oepnv/karte/kartengrund:/srv/kartengrund:ro
     ports:
       # nur für Prüfungen auf der VM; die Besucher kommen über die Umlenkung in oepnv-proxy-eingang.service
       - "${PROXY_ADRESSE:-127.0.0.1:8090}:80"

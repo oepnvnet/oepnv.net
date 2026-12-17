@@ -130,8 +130,8 @@ func fuelle(seite []byte, e einstellungen.Editor) []byte {
 	).Replace(string(seite)))
 }
 
-// Dateitypen, die Go nicht von selbst kennt
-var typen = map[string]string{".woff2": "font/woff2", ".woff": "font/woff", ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8", ".webmanifest": "application/manifest+json"}
+// Dateitypen, die Go nicht von selbst kennt. .pbf: die Glyphen der Schrift auf der Karte (assets/kartenschrift-…)
+var typen = map[string]string{".woff2": "font/woff2", ".woff": "font/woff", ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8", ".webmanifest": "application/manifest+json", ".pbf": "application/x-protobuf"}
 
 // dateien liefert eine Datei aus dem Ordner. os.Root hält jeden Zugriff im Ordner, auch über Verweise; Ordner,
 // versteckte Dateien und index.html (ohne Platzhalter) gibt es nicht.

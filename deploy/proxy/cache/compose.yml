@@ -19,6 +19,8 @@ services:
       - /tmp
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      # Kartengrund (deploy/karte), nur lesend; nginx.conf liefert ihn unter /kartengrund/ aus
+      - /daten/oepnv/karte/kartengrund:/srv/kartengrund:ro
       # Zwischenspeicher, höchstens rund 2 GB (max_size in nginx.conf)
       - zwischenspeicher:/var/cache/nginx
     cap_drop: [ALL]

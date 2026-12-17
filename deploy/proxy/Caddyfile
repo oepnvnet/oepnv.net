@@ -35,6 +35,26 @@
 	}
 }
 
+# Kartengrund der Karte /karte (deploy/karte): eine PMTiles-Datei, die MapLibre in Stücken per Range-Anfrage liest,
+# direkt aus /daten/oepnv/karte/kartengrund (in compose.yml nur lesend eingebunden), ohne encode. Liegt die Datei hier
+# nicht (Ordner noch nicht eingebunden), geht die Anfrage weiter an den Dienst dahinter; so schadet die Zeile weder
+# vor noch nach dem Wechsel der öffentlichen Seite auf den zweiten Stapel.
+(kartengrund) {
+	@kartengrund {
+		path /kartengrund/*
+		file {
+			root /srv
+		}
+	}
+	handle @kartengrund {
+		root * /srv
+		@archiv path *.pmtiles
+		header @archiv Cache-Control "public, max-age=31536000, immutable"
+		header /kartengrund/stand.json Cache-Control "public, max-age=300"
+		file_server
+	}
+}
+
 # Namen der internen Dienste. Jeder Name unter oepnv.net, der hier nicht steht, zeigt die öffentliche Seite.
 :80 {
 	# Anmeldung (authentik, deploy/anmeldung). Erreicht über das Netz des Eingangs unter dem Namen oepnv-anmeldung.
@@ -51,6 +71,7 @@
 		header X-Robots-Tag noindex
 		route {
 			import anmeldung
+			import kartengrund
 			reverse_proxy oepnv-next:8080 {
 				flush_interval -1
 			}
@@ -109,6 +130,7 @@
 
 	# Alles andere ist die öffentliche Seite
 	handle {
+		import kartengrund
 		reverse_proxy auskunft:8083 {
 			# Antworten mit Fortschritt (/reise/zeiten) sofort weiterreichen
 			flush_interval -1

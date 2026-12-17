@@ -19,7 +19,7 @@ neu=$(dirname "$(readlink -f "$0")")
 ordner=/opt/oepnv-next
 find "$neu" -type f -exec sed -i 's/\r$//' {} +
 
-install -d -m 755 "$ordner" /daten/oepnv/next
+install -d -m 755 "$ordner" /daten/oepnv/next /daten/oepnv/karte/kartengrund
 cd "$ordner"
 if [ -f compose.yml ]; then
   rm -rf vorher && mkdir vorher
@@ -57,4 +57,16 @@ start=$(curl -s http://172.31.90.13:8080/ | grep -o 'assets/index-[^"]*\.js' | h
 for seite in /erkunden /lage /abfrage /karte /zahlen /verbindung; do
   [ "$(curl -s "http://172.31.90.13:8080$seite" | grep -o 'assets/index-[^"]*\.js' | head -1)" = "$start" ] || fehler "$seite bekommt nicht die index.html der Oberfläche."
 done
+# Skripte kommen komprimiert
+curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' "http://172.31.90.13:8080/$start" | grep -qi '^content-encoding: gzip' ||
+  fehler "Die Skripte der Oberfläche kommen nicht komprimiert."
+# Kartengrund (deploy/karte): stand.json und ein Stück der Datei per Range-Anfrage, unkomprimiert
+if [ -f /daten/oepnv/karte/kartengrund/stand.json ]; then
+  datei=$(sed -n 's/.*"datei":"\([^"]*\)".*/\1/p' /daten/oepnv/karte/kartengrund/stand.json)
+  [ "$(curl -s -o /dev/null -w '%{http_code}' http://172.31.90.13:8080/kartengrund/stand.json)" = 200 ] || fehler "/kartengrund/stand.json fehlt."
+  [ "$(curl -s -o /dev/null -w '%{http_code} %{size_download}' -H 'Accept-Encoding: gzip' -r 0-126 "http://172.31.90.13:8080/kartengrund/$datei")" = "206 127" ] ||
+    fehler "Der Kartengrund kommt nicht in Stücken (Range-Anfrage auf /kartengrund/$datei)."
+else
+  echo "Hinweis: Noch kein Kartengrund; die Karte zeigt die Fahrzeuge auf ruhiger Fläche. Holen: bash deploy/karte/ausrollen.sh"
+fi
 echo "next läuft: Oberfläche $(cat /daten/oepnv/next/oberflaeche/.release)"

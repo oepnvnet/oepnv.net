@@ -10,6 +10,8 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - /daten/oepnv/next/oberflaeche:/oberflaeche:ro
+      # Kartengrund (deploy/karte/kartengrund.sh), nur lesend
+      - /daten/oepnv/karte/kartengrund:/srv/kartengrund:ro
     read_only: true
     tmpfs:
       - /config
