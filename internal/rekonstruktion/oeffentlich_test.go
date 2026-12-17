@@ -13,6 +13,8 @@ import (
 
 	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/oberflaeche"
+
+	"github.com/oepnvnet/server/internal/frische"
 )
 
 // mitTestOberflaeche legt eine kleine gebaute Oberfläche in einen eigenen Ordner und setzt sie in die Auskunft.
@@ -57,10 +59,14 @@ func TestOeffentlicherHandler(t *testing.T) {
 		}
 	}
 	// frühere Seiten führen auf die Startseite; /karte verdeckt /karte/… nicht (oben)
-	for pfad, status := range map[string]int{"/karte": 302, "/karte?ansicht=erkunden&e=x": 302, "/editor": 302, "/erkunden": 302, "/entwurf/alt": 301} {
+	for pfad, status := range map[string]int{"/karte": 302, "/karte?ansicht=erkunden&e=x": 302, "/editor": 302, "/entwurf/alt": 301} {
 		if r := hole(pfad); r.StatusCode != status || r.Header.Get("Location") != "/" {
 			t.Fatalf("%s: %d %q, erwartet %d nach /", pfad, r.StatusCode, r.Header.Get("Location"), status)
 		}
+	}
+	// /erkunden ist jetzt eine Seite der Oberfläche, keine Weiterleitung; /erkunden/… bleibt die Schnittstelle
+	if r := hole("/erkunden"); r.StatusCode == 302 || r.Header.Get("Location") != "" {
+		t.Fatalf("/erkunden leitet noch weiter: %d", r.StatusCode)
 	}
 	// Fehlermeldung verständlich
 	r, _ := client.Get(srv.URL + "/reise")
@@ -127,8 +133,8 @@ func TestAufzeichnungsbeginn(t *testing.T) {
 
 func TestZusatzRouten(t *testing.T) {
 	a := testAuskunft(t)
-	a.MitRouten(func(m *http.ServeMux) {
-		m.HandleFunc("GET /editor/verzeichnis", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
+	a.MitRouten(func(m *frische.Mux) {
+		m.HandleFunc("GET /editor/verzeichnis", frische.Minute, func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	})
 	for _, h := range []http.Handler{a.Handler(), a.OeffentlicherHandler()} {
 		srv := httptest.NewServer(h)

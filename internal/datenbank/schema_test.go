@@ -73,3 +73,20 @@ func TestAlsText(t *testing.T) {
 		t.Fatalf("Formatierung: %q %q", alsText(tag), alsText(tag.Add(90*time.Minute)))
 	}
 }
+
+// Ein Checkout mit CRLF (core.autocrlf unter Windows) liefert dieselben Anweisungen (#24).
+func TestAnweisungenMitCRLF(t *testing.T) {
+	lf := Anweisungen()
+	alt := schemaSQL
+	defer func() { schemaSQL = alt }()
+	schemaSQL = strings.ReplaceAll(strings.ReplaceAll(alt, "\r", ""), "\n", "\r\n")
+	crlf := Anweisungen()
+	if len(crlf) != len(lf) {
+		t.Fatalf("mit CRLF %d Anweisungen, mit LF %d", len(crlf), len(lf))
+	}
+	for i := range lf {
+		if strings.ReplaceAll(crlf[i], "\r", "") != lf[i] {
+			t.Fatalf("Anweisung %d weicht ab: %q", i, crlf[i][:40])
+		}
+	}
+}

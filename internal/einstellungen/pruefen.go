@@ -168,6 +168,9 @@ func (e Einstellungen) Pruefe() error {
 	p.dauer("rohspeicher.vollstand_abstand", e.Rohspeicher.VollstandAbstand, time.Minute, 24*time.Hour)
 	p.zahl("rohspeicher.zstd_stufe", int64(e.Rohspeicher.ZstdStufe), 1, 22)
 	p.zahl("rohspeicher.nachverdichten_stufe", int64(e.Rohspeicher.NachverdichtenStufe), 0, 22)
+	p.zahl("rohspeicher.nachverdichten_mindestens_prozent", int64(e.Rohspeicher.NachverdichtenMindestensProzent), 0, 100)
+	p.zahl("rohspeicher.nachverdichten_probe_mib", int64(e.Rohspeicher.NachverdichtenProbeMiB), 1, 1024)
+	p.dauer("rohspeicher.nachtlauf_hoechstens", e.Rohspeicher.NachtlaufHoechstens, 0, 24*time.Hour)
 	if !uhrzeit.MatchString(e.Rohspeicher.NachverdichtenUhrzeit) {
 		p.melde("rohspeicher.nachverdichten_uhrzeit = %q ist keine Uhrzeit. Form HH:MM in UTC, etwa \"02:30\".", e.Rohspeicher.NachverdichtenUhrzeit)
 	}
@@ -330,6 +333,7 @@ func (e Einstellungen) Pruefe() error {
 	p.zahl("editor.schreib_stapel", int64(ed.SchreibStapel), 100, 10_000_000)
 	p.dauer("editor.vorlauf_schwelle", ed.VorlaufSchwelle, 0, time.Hour)
 	p.zahl("editor.nachholen_je_runde", int64(ed.NachholenJeRunde), 0, 31)
+	p.kommazahl("editor.verdichten_zusammenfassen", ed.VerdichtenZusammenfassen, 1.1, 100)
 	p.zahl("editor.neu_schreiben_max_tage", int64(ed.NeuSchreibenMaxTage), 1, 3660)
 	if _, err := time.Parse("2006-01-02", ed.AbTag); err != nil {
 		p.melde("editor.ab_tag = %q ist kein Datum. Form JJJJ-MM-TT eintragen, etwa \"2026-10-06\".", ed.AbTag)
@@ -533,6 +537,12 @@ func (e Einstellungen) Pruefe() error {
 	p.zahl("auskunft.reise_zeiten_min_tage", int64(a.ReiseZeitenMinTage), 1, 3660)
 	p.zahl("auskunft.reise_zeiten_gleichzeitig", int64(a.ReiseZeitenGleichzeitig), 1, 64)
 	p.zahl("auskunft.reise_zeiten_speicher", int64(a.ReiseZeitenSpeicher), 1, 1_000_000)
+	p.zahl("auskunft.reise_einzeln_speicher_mb", int64(a.ReiseEinzelnSpeicherMB), 0, 4096)
+	p.dauer("auskunft.cache_laufend", a.CacheLaufend, 0, time.Hour)
+	p.dauer("auskunft.cache_laufend_veraltet", a.CacheLaufendVeraltet, 0, time.Hour)
+	p.dauer("auskunft.cache_abgeschlossen", a.CacheAbgeschlossen, 0, 365*24*time.Hour)
+	p.dauer("auskunft.cache_abgeschlossen_veraltet", a.CacheAbgeschlossenAlt, 0, 365*24*time.Hour)
+	p.zahl("auskunft.antworten_gepackt_mb", int64(a.AntwortenGepacktMB), 0, 4096)
 	p.zahl("auskunft.reise_zeiten_auftraege", int64(a.ReiseZeitenAuftraege), 1, 1000)
 	p.dauer("auskunft.reise_zeiten_frist", a.ReiseZeitenFrist, time.Minute, 24*time.Hour)
 	p.dauer("auskunft.reise_zeiten_nachlauf", a.ReiseZeitenNachlauf, 0, 24*time.Hour)
@@ -585,12 +595,16 @@ func (e Einstellungen) Pruefe() error {
 	p.dauer("auskunft.karte_abspielen_schritt", a.KarteAbspielenSchritt, time.Minute, 6*time.Hour)
 	p.dauer("auskunft.karte_abspielen_takt", a.KarteAbspielenTakt, 500*time.Millisecond, time.Minute)
 	p.zahl("auskunft.karte_max_objekte", int64(a.KarteMaxObjekte), 100, 1_000_000)
-	p.zahl("auskunft.karte_zwischenspeicher", int64(a.KarteZwischenspeicher), 1, 1000)
+	p.zahl("auskunft.karte_zwischenspeicher_mb", int64(a.KarteZwischenspeicherMB), 0, 8192)
 	p.zahl("auskunft.karte_rechenkerne", int64(a.KarteRechenkerne), 1, 64)
 	p.zahl("auskunft.karte_rand_prozent", int64(a.KarteRandProzent), 0, 300)
 	p.dauer("auskunft.startseite_takt", a.StartseiteTakt, 10*time.Second, 24*time.Hour)
 	p.dauer("auskunft.live_takt", a.LiveTakt, time.Second, time.Minute)
+	if a.DatenstandTakt != 0 {
+		p.dauer("auskunft.datenstand_takt", a.DatenstandTakt, 10*time.Second, time.Hour)
+	}
 	p.dauer("auskunft.live_fenster", a.LiveFenster, 5*time.Second, 10*time.Minute)
+	p.dauer("auskunft.live_ruhe", a.LiveRuhe, 0, time.Hour)
 	if a.LiveFenster.D() < a.LiveTakt.D() {
 		p.melde("auskunft.live_fenster = %s ist kürzer als auskunft.live_takt = %s. Das Fenster muss mindestens so lang sein wie der Takt, sonst fehlt der Bezug der Rate.", a.LiveFenster.D(), a.LiveTakt.D())
 	}
@@ -602,8 +616,6 @@ func (e Einstellungen) Pruefe() error {
 	if _, err := gattung.Lies(a.Gattungen); err != nil {
 		p.melde("auskunft.gattungen: %v", err)
 	}
-	p.dauer("auskunft.karte_cache_frisch", a.KarteCacheFrisch, 0, time.Hour)
-	p.dauer("auskunft.karte_cache_alt", a.KarteCacheAlt, 0, 24*time.Hour)
 	if len(a.KarteStile) == 0 {
 		p.melde("auskunft.karte_stile ist leer. Mindestens eine Grundkarte eintragen, etwa \"OpenFreeMap hell|https://tiles.openfreemap.org/styles/positron\".")
 	}

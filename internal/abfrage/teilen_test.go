@@ -2,8 +2,10 @@ package abfrage
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image/png"
 	"io"
 	"net/http"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/frische"
 )
 
 func teilZ(t *testing.T, v any) string {
@@ -98,14 +101,14 @@ func TestShareLinkDropsInjectedState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Ziel != "/?tag=2026-10-05" { // zwei Filter führen auf die Startseite; der ungültige Bis-Tag fällt weg
+	if a.Ziel != "/erkunden?von=2026-10-05&bis=2026-10-05&toleranz=4&bahnhof=K%C3%B6ln+Hbf&nicht_stunde=7&nicht_stunde=8" { // zwei Filter führen nach Erkunden; der ungültige Bis-Tag fällt weg
 		t.Errorf("Ziel: %q", a.Ziel)
 	}
 	if len(a.Filter) != 2 || a.Filter[0].Werte[0] != "Köln Hbf" || a.Filter[1].Werte[1] != "8" || a.Bis != a.Von || a.Tol != 4 {
 		t.Errorf("Ansicht: %+v", a)
 	}
 	// die ganze Seite: kein Teil des Angriffs, weder im HTML noch im Ziel der Weiterleitung
-	mux := http.NewServeMux()
+	mux := frische.NeuerMux(frische.Lebensdauern{})
 	d.teilenRouten(mux)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/teilen/"+z, nil))
@@ -114,12 +117,12 @@ func TestShareLinkDropsInjectedState(t *testing.T) {
 			t.Errorf("Teilen-Seite enthält %q", fremd)
 		}
 	}
-	if !strings.Contains(rec.Body.String(), `href="/?tag=2026-10-05"`) {
+	if !strings.Contains(rec.Body.String(), `href="/erkunden?von=2026-10-05&amp;bis=2026-10-05&amp;toleranz=4&amp;bahnhof=K%C3%B6ln&#43;Hbf&amp;nicht_stunde=7&amp;nicht_stunde=8"`) {
 		t.Errorf("Ziel fehlt:\n%s", rec.Body.String())
 	}
 	// ein einzelner Bahnhof mit präpariertem Namen: im Ziel steht der Name nur maskiert im Pfad
 	z = teilZ(t, map[string]any{"f": []any{map[string]any{"dimension": "bahnhof", "operator": "ist", "werte": []string{payload}}}})
-	if a, _ = d.liesTeilen(z); a.Ziel != "/ort/%22%3E%3Cimg%20src=x%20onerror=%22document.title=%27XSS_PROOF%27%22%3E" {
+	if a, _ = d.liesTeilen(z); a.Ziel != "/ort/%22%3E%3Cimg%20src%3Dx%20onerror%3D%22document.title%3D'XSS_PROOF'%22%3E" {
 		t.Errorf("Ziel mit Ort: %q", a.Ziel)
 	}
 	rec = httptest.NewRecorder()
@@ -129,7 +132,7 @@ func TestShareLinkDropsInjectedState(t *testing.T) {
 	}
 }
 
-// Ein Teilen-Link führt in die Seite der Oberfläche, die zur Ansicht passt; was keine eigene Seite hat, auf die Startseite.
+// Ein Teilen-Link führt in die Seite der Oberfläche, die zur Ansicht passt: Ort, Startseite oder Erkunden.
 func TestTeilenZiel(t *testing.T) {
 	ort := func(dim, op string, werte ...string) []Filter {
 		return []Filter{{Dimension: dim, Operator: op, Werte: werte}}
@@ -141,13 +144,13 @@ func TestTeilenZiel(t *testing.T) {
 		{shareState{}, "/"},
 		{shareState{Von: "2026-10-05"}, "/?tag=2026-10-05"},
 		{shareState{Von: "2026-10-05", Bis: "2026-10-05"}, "/?tag=2026-10-05"},
-		{shareState{Von: "2026-10-05", Bis: "2026-10-06"}, "/"}, // ein Zeitraum: die Oberfläche zeigt einzelne Tage
+		{shareState{Von: "2026-10-05", Bis: "2026-10-06"}, "/erkunden?von=2026-10-05&bis=2026-10-06"},
 		{shareState{Filter: ort("bahnhof", "ist", "Köln Hbf")}, "/ort/K%C3%B6ln%20Hbf"},
 		{shareState{Von: "2026-10-05", Filter: ort("gemeinde", "ist", "Frankfurt/Main")}, "/ort/Frankfurt%2FMain?tag=2026-10-05"},
-		{shareState{Filter: ort("bahnhof", "ist_nicht", "Köln Hbf")}, "/"},
-		{shareState{Filter: ort("bahnhof", "ist", "Köln Hbf", "Bonn Hbf")}, "/"},
-		{shareState{Filter: ort("linie", "ist", "RE 1")}, "/"},
-		{shareState{Filter: append(ort("bahnhof", "ist", "Köln Hbf"), Filter{Dimension: "stunde", Operator: "ist", Werte: []string{"7"}})}, "/"},
+		{shareState{Filter: ort("bahnhof", "ist_nicht", "Köln Hbf")}, "/erkunden?nicht_bahnhof=K%C3%B6ln+Hbf"},
+		{shareState{Filter: ort("bahnhof", "ist", "Köln Hbf", "Bonn Hbf")}, "/erkunden?bahnhof=K%C3%B6ln+Hbf&bahnhof=Bonn+Hbf"},
+		{shareState{Von: "2026-10-05", Tol: 5, Filter: ort("linie", "ist", "RE 1")}, "/erkunden?von=2026-10-05&bis=2026-10-05&linie=RE+1"},
+		{shareState{Filter: append(ort("stunde", "ist", "7"), Filter{Dimension: "bahnhof", Operator: "ist", Werte: []string{"Köln Hbf"}})}, "/erkunden?stunde=7&bahnhof=K%C3%B6ln+Hbf"},
 	} {
 		if z := shareTarget(f.s); z != f.ziel {
 			t.Errorf("%+v: %q, erwartet %q", f.s, z, f.ziel)
@@ -168,9 +171,9 @@ func TestZeitraumText(t *testing.T) {
 // das Bild ist ein PNG in 1200 × 630, beim zweiten Abruf aus dem Speicher.
 func TestTeilenSeiteUndBild(t *testing.T) {
 	e := einstellungen.Vorgaben().Editor
-	e.SeoAdresse, e.AnsichtName, e.TeilenCacheAlt = "https://fahrtenschreiber.test", "Verkehrsschreiber", einstellungen.Dauer(time.Hour)
+	e.SeoAdresse, e.AnsichtName = "https://fahrtenschreiber.test", "Verkehrsschreiber"
 	d, l := teilDienst(t, e)
-	mux := http.NewServeMux()
+	mux := frische.NeuerMux(frische.Lebensdauern{Abgeschlossen: time.Hour, AbgeschlossenAlt: time.Hour})
 	d.teilenRouten(mux)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -198,7 +201,7 @@ func TestTeilenSeiteUndBild(t *testing.T) {
 	}
 	r, b = hole("/teilen/" + z + "/vorschau.png")
 	bild, err := png.Decode(bytes.NewReader(b))
-	if err != nil || r.Header.Get("Content-Type") != "image/png" || bild.Bounds().Dx() != 1200 || bild.Bounds().Dy() != 630 || r.Header.Get("Cache-Control") != "public, max-age=3600" {
+	if err != nil || r.Header.Get("Content-Type") != "image/png" || bild.Bounds().Dx() != 1200 || bild.Bounds().Dy() != 630 || r.Header.Get("Cache-Control") != "public, max-age=3600, stale-while-revalidate=3600" {
 		t.Fatalf("Bild: %v %v %v", err, r.Header, bild)
 	}
 	if datei := os.Getenv("FS_TEILBILD"); datei != "" { // zum Ansehen: FS_TEILBILD=pfad go test -run TestTeilenSeiteUndBild
@@ -217,7 +220,61 @@ func TestTeilenSeiteUndBild(t *testing.T) {
 	if _, b = hole("/sitemap.xml"); !strings.Contains(string(b), "<loc>https://fahrtenschreiber.test/</loc>") || !strings.Contains(string(b), "<lastmod>2026-10-07</lastmod>") {
 		t.Fatalf("sitemap.xml: %s", b)
 	}
+	for _, loc := range []string{"/lage", "/erkunden", "/abfrage", "/verbindung", "/zahlen", "/ort/Hamburg", "/ort/K%C3%B6ln", "/ort/M%C3%BCnchen"} {
+		if !strings.Contains(string(b), "<loc>https://fahrtenschreiber.test"+loc+"</loc>") {
+			t.Fatalf("sitemap.xml ohne %s: %s", loc, b)
+		}
+	}
 	if r, b = hole("/vorschau.png"); r.StatusCode != 200 || len(b) < 1000 {
 		t.Fatalf("Vorschau der Startseite: %d, %d Byte", r.StatusCode, len(b))
+	}
+}
+
+// Mit zwei Plätzen für Abfragen (editor.gleichzeitig) entsteht das Vorschaubild trotzdem: Frage und Orte belegen
+// ihre Plätze selbst, ohne dass ein äußerer Platz einen davon hält (#45).
+func TestVorschauMitZweiPlaetzen(t *testing.T) {
+	e := einstellungen.Vorgaben().Editor
+	e.SeoAdresse, e.Gleichzeitig = "https://fahrtenschreiber.test", 2
+	d, _ := teilDienst(t, e)
+	mux := frische.NeuerMux(frische.Lebensdauern{})
+	d.teilenRouten(mux)
+	for i := range 20 {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", fmt.Sprintf("/vorschau.png?tag=2026-10-0%d", 1+i%5), nil))
+		if w.Code != 200 {
+			t.Fatalf("Versuch %d: %d %s", i, w.Code, w.Body.String())
+		}
+	}
+}
+
+// Ortsseiten der Oberfläche: Vorschaubild unter /vorschau/ort/<Name>.png und der Satz für ihre Beschreibung.
+func TestVorschauUndSatzEinesOrts(t *testing.T) {
+	e := einstellungen.Vorgaben().Editor
+	e.SeoAdresse, e.AnsichtName = "https://fahrtenschreiber.test", "Verkehrsschreiber"
+	d, _ := teilDienst(t, e)
+	mux := frische.NeuerMux(frische.Lebensdauern{})
+	d.teilenRouten(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	for _, pfad := range []string{"/vorschau/ort/K%C3%B6ln.png?tag=2026-10-05", "/vorschau.png?tag=2026-10-05"} {
+		r, err := srv.Client().Get(srv.URL + pfad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		if r.StatusCode != 200 || r.Header.Get("Content-Type") != "image/png" || len(b) < 1000 {
+			t.Fatalf("%s: %d %q %d Byte", pfad, r.StatusCode, r.Header.Get("Content-Type"), len(b))
+		}
+	}
+	if r, _ := srv.Client().Get(srv.URL + "/vorschau/ort/Koeln"); r.StatusCode != 404 {
+		t.Fatalf("ohne .png: %d", r.StatusCode)
+	}
+	if s := d.OrtSatz(context.Background(), "Köln", "2026-10-05"); !strings.Contains(s, "Köln") || !strings.Contains(s, "93,4") {
+		t.Fatalf("Satz zum Ort: %q", s)
+	}
+	k := d.Kenntnis()
+	if !k.Dimension("gattung") || k.Dimension("kaputt") || !k.Kennzahl("puenktlichkeit") {
+		t.Fatal("Kenntnis der Dimensionen und Kennzahlen")
 	}
 }

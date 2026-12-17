@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/frische"
 )
 
 func TestEditorHTTP(t *testing.T) {
@@ -16,7 +17,7 @@ func TestEditorHTTP(t *testing.T) {
 	v, _ := LadeVerzeichnis(e, vorgabeGattungen)
 	l := &testLeser{zeilen: &testZeilen{daten: [][]any{{"2026-10-06", "2026-10-07"}}}}
 	d := NeuerDienst(v, l, e)
-	mux := http.NewServeMux()
+	mux := frische.NeuerMux(frische.Lebensdauern{})
 	d.Routen(mux)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -59,7 +60,7 @@ func TestVerzeichnisAnsicht(t *testing.T) {
 	e.AnsichtVergleichVorgabe, e.AnsichtVergleichAbstaende = 14, []int{2, 14}
 	v, _ := LadeVerzeichnis(e, vorgabeGattungen)
 	d := NeuerDienst(v, &testLeser{zeilen: &testZeilen{daten: [][]any{{"2026-10-06", "2026-10-07"}}}}, e)
-	mux := http.NewServeMux()
+	mux := frische.NeuerMux(frische.Lebensdauern{})
 	d.Routen(mux)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()

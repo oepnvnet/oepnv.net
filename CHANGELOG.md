@@ -5,7 +5,192 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.5.1 (17.12.2026)
+
+- Vorschaubilder (`/vorschau.png`, `/vorschau/ort/…`, `/teilen/{z}/vorschau.png`) und Teilen-Seiten scheiterten
+  zeitweise mit 503 „zu viele Abfragen“, obwohl Plätze frei waren: Die Pünktlichkeit belegte einen zweiten Platz,
+  während der äußere schon einen hielt. Jetzt belegen beide Abfragen nur ihre eigenen Plätze (#45).
+
+## 0.5.0 (17.12.2026)
+
+- Öffentliche Statusseite unter status.oepnv.net (`cmd/statusseite`, `deploy/status`): ob die Seite antwortet, ob die
+  Quellen ankommen, ob die Verarbeitung nachkommt und ob die Zahlen aktuell sind, je Teil 90 Tage als Reihe von Tagen
+  und die Störungen daraus; `GET /status.json` mit demselben Stand. Liest nur Prometheus, im Takt, nie je Besucher.
+- Überwachung: Blackbox-Exporter ruft https://oepnv.net/ alle 30 s von außen ab (Job `seite`).
+- Härtung der VM (`deploy/vm`): Firewall für die Ports 8083 und 8090 mit einem Rückweg, der von selbst greift; SSH ohne
+  X11 und mit weniger Versuchen; Journal höchstens 500 MB; next, cAdvisor und Beszel ohne neue Rechte.
+- next.oepnv.net setzt `%%KANON%%` und `%%BILD%%` der neuen Oberfläche.
+
+## 0.4.0 (17.12.2026)
+
+- `/reise/zeiten`: Jede Fahrt nennt die Fahrten ihres Plans als `abschnitte` (Linie, Von, Nach, Soll und Ist, Ausfall)
+  und mit `gerissen` den Halt `riss`, an dem der Plan riss; die Seite kann eine Verbindung mit Umstieg so Schritt für
+  Schritt zeigen. Fuhr der Reisende mit einem Verkehrsmittel ohne Echtzeit, ist der Ausgang unbekannt
+  (`ohne_echtzeit: true`, `ist_min: null`) statt pünktlich. `auskunft.reise_zeiten_stand` steht auf 3; gespeicherte
+  Ergebnisse werden neu gerechnet.
+
+## 0.3.28 (17.12.2026)
+
+- `/karte/anschluesse`: `haeufig` und `wacklig` stehen bei gleicher Anfrage in gleicher Reihenfolge; Gleichstände
+  ordnet das Paar (Von, Herkunft, Nach, Ziel). Vorher hing die Reihenfolge an einer Map (#27).
+
+## 0.3.27 (17.12.2026)
+
+- Der nächtliche Lauf des Sammlers packt ein Segment nur noch auf `rohspeicher.nachverdichten_stufe` neu, wenn eine
+  Probe mindestens `rohspeicher.nachverdichten_mindestens_prozent` (Vorgabe 10) spart; sonst bleibt es, wie es
+  aufgezeichnet wurde. Am 16.12.2026 hätte das iris (6 % für 71 min), gbfs_de (5 % für 9 min) und callabike
+  ausgelassen: Nachverdichten rund 5 statt 86 min auf einem Kern, rund 53 MB am Tag mehr auf der Platte.
+- Der nächtliche Lauf endet spätestens nach `rohspeicher.nachtlauf_hoechstens` (Vorgabe 1h30m); der Rest folgt in der
+  nächsten Nacht. Neue Metriken `fahrtenschreiber_nachtlauf_*`: Dauer, Abbruch, Segmente, Arbeitszeit und gesparte
+  Bytes je Quelle.
+
+## 0.3.26 (17.12.2026)
+
+- „Heute“ als die letzten 24 Stunden: `/erkunden/pivot`, `/erkunden/orte` und `/erkunden/abfrage` nehmen `stunden` (1 bis
+  48) statt `von`/`bis`, der Verlauf kommt dann je Stunde; `/erkunden/verzeichnis` nennt `stunden_max`.
+
+## 0.3.25 (17.12.2026)
+
+- Die Seiten `/lage`, `/erkunden` und `/abfrage` der Oberfläche bekommen `index.html` (`/erkunden` leitete auf `/`
+  weiter). Teilen-Links mit anderen Filtern als einem Ort führen nach `/erkunden` mit den Filtern als lesbaren
+  Parametern statt auf die Startseite. Die Sitemap nennt alle Seiten und die 100 Gemeinden mit den meisten Halten
+  (`editor.sitemap_orte`).
+- `index.html` bekommt je Adresse Titel, Beschreibung, kanonische Adresse (`%%KANON%%`) und Vorschaubild (`%%BILD%%`) für
+  Suchmaschinen und Link-Vorschauen; neu dafür `/vorschau/ort/<Name>.png` und `/vorschau.png?tag=`. Teilen-Links und
+  Kanon nutzen dieselbe Form der Adresse wie die Oberfläche.
+
+## 0.3.24 (17.12.2026)
+
+- `/karte/lage` liefert immer `summe` (Ankünfte, Ausfälle, Ankünfte mit Echtzeit, mittlere Verspätung, Halte,
+  Abschnitte) über den ganzen Rahmen und Objekte nur mit `rahmen`; ohne Rahmen nur die Summe für ganz Deutschland
+  (240 Byte statt 11,9 MB). Mit Rahmen rechnet die Auskunft nur die Fahrten, die den Rahmen berühren (Hamburg 25 ms
+  statt 1,26 s für ganz Deutschland, gleiche Antwort). `auskunft.karte_max_objekte` steht auf 5000 statt 30000
+  (Rahmen ganz Deutschland 2,0 statt 11,9 MB); Abschnitte nennen die durchfahrenen Bahnhöfe nicht mehr (`p`).
+
+- Jeder Zwischenspeicher der Auskunft hat eine Grenze in Bytes oder Tagen und meldet seine Größe
+  (`fahrtenschreiber_zwischenspeicher_bytes`). Die Kartenlagen sind jetzt nach Megabyte begrenzt: neue Einstellung
+  `auskunft.karte_zwischenspeicher_mb` (256) statt `karte_zwischenspeicher` (Anzahl; 32 Lagen konnten 2,6 GB belegen).
+  Wege der Gleis- und Straßendatei bleiben kodiert (375 → 121 MiB), Texte des Fahrplans liegen in großen Blöcken.
+  Gemessen mit aufgenommenen Daten: unter Last 3,4 statt 7,9 GiB mit `GOMEMLIMIT` auf dem lebenden Heap mal 1,3;
+  Empfehlung für oepnv.net `FS_AUSKUNFT_GOMEMLIMIT=4800MiB`, `FS_AUSKUNFT_SPEICHER=6g` (siehe `docs/betrieb.md`).
+
+## 0.3.23 (17.12.2026)
+
+## 0.3.22 (17.12.2026)
+
+- Vorbereitet, nicht in Betrieb: `deploy/proxy/cache/` mit einem Eingang aus nginx, der die öffentliche Seite nach den
+  Köpfen der Auskunft zwischenspeichert (veraltete Antworten während des Erneuerns, 304 zur Auskunft, getrennte gepackte
+  Formen, höchstens 2 GB auf einem Volume) und Namen, Anmeldung und `X-Forwarded-For` wie der bisherige Eingang
+  behandelt. Wechsel und Rückweg in `docs/betrieb.md`.
+
+## 0.3.21 (17.12.2026)
+
+- Jede Antwort der Auskunft trägt genaue Köpfe für Browser und Zwischenspeicher: `Cache-Control` nach der Klasse der
+  Route (abgeschlossene Tage 24 Stunden plus 7 Tage `stale-while-revalidate`, Daten von heute 5 Sekunden, Dateien mit
+  Hash ein Jahr `immutable`, Seiten `no-cache`, Fehler und Antworten je Besucher nie), einen starken ETag und 304 bei
+  bekanntem Stand. Tafel, Reise und Karte über abgeschlossene Tage beantworten 304, ohne zu rechnen. Alle Textantworten
+  ab 1 KiB kommen gepackt (zstd oder gzip), auch die von Muster, Erkunden und Editor. Neue Einstellungen
+  `auskunft.cache_laufend`, `cache_laufend_veraltet`, `cache_abgeschlossen`, `cache_abgeschlossen_veraltet` und
+  `antworten_gepackt_mb`; `auskunft.karte_cache_frisch`, `karte_cache_alt`, `editor.teilen_cache_frisch` und
+  `teilen_cache_alt` entfallen (aus der Konfiguration entfernen, sonst startet der Dienst nicht).
+
+## 0.3.20 (17.12.2026)
+
+- `/reise/einzeln` rechnet eine Reise in 0,16 statt 1,37 s (Kassel Hbf → Göttingen auf aufgenommenen Daten): Die
+  Verbindungssuche nimmt ihre Fahrten aus dem Musterindex und prüft den Korridor je Haltemuster. Reisen über
+  abgeschlossene Tage kommen beim zweiten Mal aus einem Zwischenspeicher, neue Einstellung
+  `auskunft.reise_einzeln_speicher_mb` (Vorgabe 32, 0 schaltet ab).
+
+## 0.3.19 (17.12.2026)
+
+- Die Livezahlen (`/start/live`) misst die Auskunft nur noch, solange jemand sie abfragt (neue Einstellung
+  `auskunft.live_ruhe`, Vorgabe 1 Minute), sonst einmal je `auskunft.live_fenster`. Bisher fragte sie ClickHouse rund
+  um die Uhr alle 2 bis 3 Sekunden (1.080 Abfragepaare je Stunde). Die Antwort darf `auskunft.live_takt` lang aus einem
+  Zwischenspeicher kommen.
+
+## 0.3.18 (17.12.2026)
+
+- Neu: zweiter Stapel in `deploy/zweit/` (Compose-Projekt `oepnv-zweit`), der neben dem laufenden auf derselben VM
+  läuft: eigenes Image, eigene ClickHouse mit Prometheus-Endpunkt, eigene Ordner, Ports nur auf 127.0.0.1, Grenzen
+  für CPU und Speicher, nachrangig bei CPU und Speicher. Sein Verarbeiter liest die Rohdaten des laufenden Stapels nur
+  lesend; selbst ruft er nur Quellen, die einen zweiten Abrufer zulassen. `ausrollen.sh` und `zurueck.sh` bringen
+  ihn auf einen Stand und zurück, `vergleich.sh <Tag>` vergleicht Tabellen, Antworten der Auskunft und Rohdaten
+  beider Stapel, `messen.sh` misst, was er den laufenden kostet. Beschreibung in `docs/betrieb.md`, „Zweiter Stapel“.
+- `deploy/oberflaeche.sh` nimmt mit `OBERFLAECHE_ZIEL` einen anderen Zielordner.
+
+## 0.3.17 (17.12.2026)
+
+- Die Bahntafel antwortet in 1,4 bis 3,7 ms statt 0,22 bis 0,24 s (gemessen mit dem Fahrplan vom Dezember 2026), die
+  Kartenlage für ganz Deutschland in 0,27 statt 0,43 s: ein Index nach Haltemuster findet die Fahrten, die einen
+  Bahnhof bedienen oder im Zeitfenster fahren, statt alle Fahrten des Tages durchzugehen. Er belegt 50 MiB.
+
+## 0.3.16 (17.12.2026)
+
+- Der Faktenschreiber baut die verdichteten Tabellen (`ankunft_tag`, `ankunft_linie`, `ankunft_bahnhof`) nicht mehr nach
+  jeder Runde für jeden offenen Tag aus `ankunft FINAL` neu, sondern rechnet nur die Zeilen der Runde ein und legt einen
+  Tag zusammen, sobald er auf das Doppelte gewachsen oder abgeschlossen ist. Gemessen an einem Tag: 153 s statt 3.422 s
+  ClickHouse-Zeit, 34 Mio. statt 378 Mio. geschriebene Zeilen. Die Antworten der Sichten bleiben gleich. Neue
+  Einstellung `editor.verdichten_zusammenfassen` (Vorgabe 2). Beim ersten Start gleicht der Faktenschreiber alle Tage mit
+  `ankunft` ab und baut nur abweichende neu; Tabellen und Spalten ändern sich nicht.
+- `fakten-neu` löscht einen Tag auch aus den verdichteten Tabellen.
+
+## 0.3.15 (17.12.2026)
+
+- Die Auskunft legt den vorbereiteten Fahrplan neben die Tagesdateien (`auskunft.tag_dateien`) und liest ihn nach einem
+  Neustart von dort, solange ClickHouse dieselbe Version nennt: 2,2 s statt 17 bis 23 s, ohne die Abfrage über
+  4,6 GiB. Fahrten findet die Auskunft über ihre trip_id jetzt in einer sortierten Liste statt einer Map (86 MiB
+  weniger: 14 statt 100 MiB).
+- Neu: `GET /bereit` antwortet erst mit 200, wenn Fahrplan und die Echtzeit für „jetzt“ geladen sind. Damit kann ein
+  vorgeschalteter Proxy eine neue Auskunft erst dann bedienen lassen; der Ablauf für ein Aktualisieren ohne
+  Unterbrechung steht in `docs/betrieb.md`.
+
+## 0.3.14 (17.12.2026)
+
+- Neue Einstellung `status.profil` (Vorgabe aus): schaltet `/debug/pprof/` auf der Statusadresse des Sammlers ein, wie
+  `verarbeiter.profil` beim Verarbeiter.
+
+## 0.3.13 (17.12.2026)
+
+## 0.3.12 (17.12.2026)
+
+- Der nächtliche Antwort-Abgleich bricht bei leeren Antworten nicht mehr ab: Eine leere Antwort oder eine Antwort nach
+  einer leeren packt er ohne Bezug. Segmente, die deshalb liegen blieben (etwa `vbn_rt` vom 05.11.2026), legt die
+  nächste Nacht ab (#18).
+
+
+
+## 0.3.11 (17.12.2026)
+
+## 0.3.10 (17.12.2026)
+
+## 0.3.9 (17.12.2026)
+
+## 0.3.8 (17.12.2026)
+
+## 0.3.7 (17.12.2026)
+
+- Die Auskunft meldet unter `/metrics` Dauer und Größe der Antworten je Route (Muster im ServeMux, fremde Pfade als
+  `unbekannt`) und Statusklasse, laufende Anfragen, Treffer und Fehlgriffe der Zwischenspeicher, Tage im Speicher samt
+  geschätzter Größe, die Dauer des Ladens eines Tages, laufende und wartende Rechnungen von `/reise/zeiten` und den
+  Datenstand je Quelle aus ClickHouse. Alle Metriken mit Labels und der Zahl der Reihen stehen in `docs/betrieb.md`
+  unter „Metriken“.
+- Neue Einstellung `auskunft.datenstand_takt` (Vorgabe `1m`, `0` schaltet ab): so oft liest die Auskunft den Datenstand
+  je Quelle für `fahrtenschreiber_daten_stand_sekunden`.
+
+## 0.3.6 (17.12.2026)
+
+- Der Sammler meldet je Quelle Dauer und Ergebnis jedes HTTP-Abrufs, Schutzschalter, Pausen, Fehlschläge in Folge, die
+  Verspätung der Takte und die ausstehenden Abrufe eines Takts, dazu Größe und Dauer des Sicherns der Zustandsdatei.
+- Der Verarbeiter meldet geschriebene Zeilen je Quelle und Tabelle, übersprungene Datensätze, den Rückstand im Segment
+  und Fehler je Art.
+- `verarbeitung_stand` bekommt die Spalte `letzte_zeit` (Zeit des jüngsten verarbeiteten Datensatzes). Bestehende
+  Datenbanken bekommen sie beim Start der Dienste; der Wert füllt sich mit dem nächsten verarbeiteten Datensatz.
+
 ## 0.3.5 (17.12.2026)
+
+- Verarbeiter und Auskunft melden Dauer, Fehler und gelesene Zeilen je ClickHouse-Abfrage. Jede Stelle im Code, die
+  ClickHouse fragt, trägt dafür einen festen Namen (`datenbank.Benenne`); ohne Namen nimmt die Verbindung keine
+  Anweisung an.
 
 ## 0.3.4 (17.12.2026)
 

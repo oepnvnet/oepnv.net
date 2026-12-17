@@ -97,9 +97,16 @@ func (a *Auskunft) Bahntafel(ctx context.Context, name string, t time.Time, art,
 		return nil, ErrNichtBereit
 	}
 	station := map[int32]bool{}
-	for h := range p.Halte {
-		if s := ort(p, int32(h)); p.Halte[s].Name == name {
+	idx := p.index()
+	if idx != nil {
+		for _, s := range idx.orteMitNamen(p, name) {
 			station[s] = true
+		}
+	} else {
+		for h := range p.Halte {
+			if s := ort(p, int32(h)); p.Halte[s].Name == name {
+				station[s] = true
+			}
 		}
 	}
 	if len(station) == 0 {
@@ -125,6 +132,11 @@ func (a *Auskunft) Bahntafel(ctx context.Context, name string, t time.Time, art,
 	tafel := &Tafel{Bahnhof: name, Art: art, Zeit: t.In(a.zone), Wissen: wissen, Zeilen: []TafelZeile{}, Fahrplan: p.Quelle + " " + p.Version, Hinweise: []string{}}
 	erster, letzter := DatumAus(unixZeit(von).In(a.zone))-1, DatumAus(unixZeit(bis).In(a.zone))
 	var l Lage
+	var kandidaten []tagFahrt
+	orte := make([]int32, 0, len(station))
+	for s := range station {
+		orte = append(orte, s)
+	}
 	for tag := erster; tag <= letzter; tag++ {
 		if p.Gueltig(tag) != nil {
 			continue
@@ -134,7 +146,16 @@ func (a *Auskunft) Bahntafel(ctx context.Context, name string, t time.Time, art,
 			return nil, err
 		}
 		basis := tag.Basis(p.Zone)
-		for _, f := range p.Aktiv(tag) {
+		fahrten := p.Aktiv(tag)
+		if idx != nil { // nur die Fahrten, die den Bahnhof im Fenster bedienen können; Reihenfolge wie Aktiv
+			kandidaten = idx.fahrtenAmOrt(p, orte, tag, basis, von, bis, p.aktivBits(tag), kandidaten[:0])
+			kandidaten = ordneTagFahrten(kandidaten)
+			fahrten = fahrten[:0:0]
+			for _, k := range kandidaten {
+				fahrten = append(fahrten, k.fahrt)
+			}
+		}
+		for _, f := range fahrten {
 			if p.Fahrten[f].OhneSollzeiten || (verkehr != nil && !verkehr[Verkehrsklasse(p.Linien[p.Fahrten[f].Linie].Typ)]) {
 				continue
 			}

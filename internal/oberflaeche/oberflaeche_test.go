@@ -1,6 +1,7 @@
 package oberflaeche
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/frische"
 )
 
 // seite ist ein gekürztes dist/index.html aus github.com/oepnvnet/frontend.
@@ -38,7 +40,7 @@ func schreibe(t *testing.T, ordner, name, inhalt string) {
 }
 
 // testOberflaeche legt einen gebauten Stand an und liefert den Verteiler mit allen Routen und den Ordner.
-func testOberflaeche(t *testing.T, e einstellungen.Editor) (*http.ServeMux, string) {
+func testOberflaeche(t *testing.T, e einstellungen.Editor) (*frische.Mux, string) {
 	t.Helper()
 	ordner := t.TempDir()
 	schreibe(t, ordner, "index.html", seite)
@@ -47,7 +49,7 @@ func testOberflaeche(t *testing.T, e einstellungen.Editor) (*http.ServeMux, stri
 	schreibe(t, ordner, "assets/poppins-400-cpxAROuN.woff2", "wOF2")
 	schreibe(t, ordner, "assets/unter/x.js", "2")
 	schreibe(t, ordner, ".geheim", "nein")
-	mux := http.NewServeMux()
+	mux := frische.NeuerMux(frische.Lebensdauern{})
 	Neu(ordner, e).Routen(mux, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "nicht gefunden", http.StatusNotFound) }))
 	return mux, ordner
 }
@@ -64,15 +66,18 @@ func TestSeiten(t *testing.T) {
 	e.AnsichtName, e.SeoAdresse = "Verkehrs<schreiber>", "https://fahrtenschreiber.test" // andere Werte als die Vorgaben
 	e.SeoBeschreibung, e.QuellcodeURL = `Pünktlich "immer"`, "https://git.example.org/fork?a=1&b=2"
 	mux, _ := testOberflaeche(t, e)
-	var erste string
-	for _, pfad := range []string{"/", "/ort/K%C3%B6ln%20Hbf", "/verbindung?von=Kiel&nach=Ulm", "/zahlen"} {
+	var erste, ersteOhne string
+	for _, pfad := range []string{"/", "/ort/K%C3%B6ln%20Hbf", "/verbindung?von=Kiel&nach=Ulm", "/zahlen", "/lage?zeit=08:30", "/erkunden", "/abfrage"} {
 		w := hole(mux, pfad)
 		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || w.Header().Get("Cache-Control") != "no-cache" {
 			t.Fatalf("%s: %d %v", pfad, w.Code, w.Header())
 		}
+		// gleich bis auf Titel, Beschreibung und Kanon der Seite (TestMetaJeSeite)
+		ohneMeta := regexp.MustCompile(`(?m)^.*(<title>|name="description"|rel="canonical").*$`).ReplaceAllString(w.Body.String(), "")
 		if erste == "" {
 			erste = w.Body.String()
-		} else if w.Body.String() != erste {
+			ersteOhne = ohneMeta
+		} else if ohneMeta != ersteOhne {
 			t.Fatalf("%s liefert eine andere Seite als /", pfad)
 		}
 	}
@@ -120,7 +125,7 @@ func TestDateien(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Remove(draussen) })
 	verweis := os.Symlink(draussen, filepath.Join(ordner, "verweis.txt")) == nil
-	h := Neu(ordner, einstellungen.Vorgaben().Editor).dateien(http.NotFoundHandler(), "no-cache")
+	h := Neu(ordner, einstellungen.Vorgaben().Editor).dateien(http.NotFoundHandler())
 	for _, pfad := range []string{"/assets/", "/assets/unter", "/assets/fehlt.js", "/.geheim", "/assets/../.geheim", "/../draussen.txt", "/assets/../../draussen.txt",
 		"/..%2fdraussen.txt", `/..\draussen.txt`, "/verweis.txt", "/index.html"} {
 		// am Verteiler vorbei, damit die Pfade ungeglättet ankommen
@@ -144,7 +149,7 @@ func TestDateien(t *testing.T) {
 func TestOhneOrdner(t *testing.T) {
 	ordner := filepath.Join(t.TempDir(), "aktuell")
 	o := Neu(ordner, einstellungen.Vorgaben().Editor)
-	mux := http.NewServeMux()
+	mux := frische.NeuerMux(frische.Lebensdauern{})
 	o.Routen(mux, http.NotFoundHandler())
 	if err := o.Pruefe(); err == nil || !strings.Contains(err.Error(), ordner) {
 		t.Fatalf("Pruefe: %v", err)
@@ -204,7 +209,7 @@ func TestStandWechselUeberVerweis(t *testing.T) {
 	if err := os.Symlink("stand-1", filepath.Join(wurzel, "aktuell")); err != nil {
 		t.Skip("Verweise lassen sich hier nicht anlegen:", err)
 	}
-	mux := http.NewServeMux()
+	mux := frische.NeuerMux(frische.Lebensdauern{})
 	Neu(filepath.Join(wurzel, "aktuell"), einstellungen.Vorgaben().Editor).Routen(mux, http.NotFoundHandler())
 	if s := hole(mux, "/").Body.String(); !strings.Contains(s, "index-eins.js") || hole(mux, "/assets/index-eins.js").Code != 200 {
 		t.Fatalf("erster Stand: %s", s)
@@ -220,5 +225,42 @@ func TestStandWechselUeberVerweis(t *testing.T) {
 	}
 	if hole(mux, "/assets/index-zwei.js").Code != 200 || hole(mux, "/assets/index-eins.js").Code != 404 {
 		t.Fatal("Dateien kommen nicht aus dem neuen Stand")
+	}
+}
+
+// Titel, Beschreibung, Kanon und Bild je Seite: der Kanon in der Form der Oberfläche (Reihenfolge, Vorgaben weg,
+// Unbekanntes weg), das Bild zur Seite.
+func TestMetaJeSeite(t *testing.T) {
+	e := einstellungen.Vorgaben().Editor
+	e.SeoAdresse = "https://oepnv.example"
+	ordner := t.TempDir()
+	schreibe(t, ordner, "index.html", `<title>%%TITEL%%</title><meta name="description" content="%%BESCHREIBUNG%%"><link rel="canonical" href="%%KANON%%"><meta property="og:image" content="%%BILD%%">`)
+	o := Neu(ordner, e)
+	dims := map[string]bool{"gattung": true, "bundesland": true, "stunde": true, "linie": true}
+	o.MitKenntnis(Kenntnis{Dimension: func(s string) bool { return dims[s] }, Kennzahl: func(s string) bool { return s == "puenktlichkeit" || s == "mittel" }},
+		func(_ context.Context, name, tag string) string {
+			return name + " am " + tag + ": 9 von 10 pünktlich."
+		})
+	mux := frische.NeuerMux(frische.Lebensdauern{})
+	o.Routen(mux, http.NotFoundHandler())
+	for _, f := range []struct{ pfad, titel, beschreibung, kanon, bild string }{
+		{"/", "Bus und Bahn", "", "https://oepnv.example/", "https://oepnv.example/vorschau.png"},
+		{"/?tag=2026-12-16&x=1", "Pünktlichkeit am 16. Dezember 2026", "am 16. Dezember 2026", "https://oepnv.example/?tag=2026-12-16", "https://oepnv.example/vorschau.png?tag=2026-12-16"},
+		{"/ort/K%C3%B6ln%20Hbf?halt=K%C3%B6ln+Messe%2FDeutz&stunde=7&tag=2026-12-16&unbekannt=1", "Köln Hbf: wie pünktlich Bus und Bahn am 16. Dezember 2026 fuhren",
+			"Köln Hbf am 2026-12-16: 9 von 10 pünktlich.", "https://oepnv.example/ort/K%C3%B6ln%20Hbf?tag=2026-12-16&amp;stunde=7&amp;halt=K%C3%B6ln+Messe%2FDeutz",
+			"https://oepnv.example/vorschau/ort/K%C3%B6ln%20Hbf.png?tag=2026-12-16"},
+		{"/verbindung?nach=Ulm&von=Kiel&tage=werktag&ab=7", "Von Kiel nach Ulm: wann am besten losfahren", "von Kiel nach Ulm", "https://oepnv.example/verbindung?von=Kiel&amp;nach=Ulm&amp;ab=7", "https://oepnv.example/vorschau.png"},
+		{"/erkunden?gattung=ICE&gattung=IC&nicht_bundesland=Bayern&von=2026-12-01&bis=2026-12-07&toleranz=5&stunde=7&kaputt=x&kennzahl=mittel",
+			"Erkunden", "", "https://oepnv.example/erkunden?von=2026-12-01&amp;bis=2026-12-07&amp;stunde=7&amp;kennzahl=mittel&amp;gattung=ICE&amp;gattung=IC&amp;nicht_bundesland=Bayern", ""},
+		{"/abfrage?je=linie,stunde&je=kaputt&von=nicht-ein-tag", "Abfrage", "", "https://oepnv.example/abfrage?je=linie%2Cstunde", ""},
+		{"/lage?zeit=8:30&verkehr=zug,sbahn,stadtbahn,bus&wissen=stand", "Lage", "", "https://oepnv.example/lage?wissen=stand", ""},
+		{"/zahlen?tag=2026-02-30", "Zahlen", "", "https://oepnv.example/zahlen", ""},
+	} {
+		b := hole(mux, f.pfad).Body.String()
+		for _, teil := range []string{f.titel, f.beschreibung, `href="` + f.kanon + `"`, f.bild} {
+			if !strings.Contains(b, teil) {
+				t.Errorf("%s: %q fehlt in\n%s", f.pfad, teil, b)
+			}
+		}
 	}
 }

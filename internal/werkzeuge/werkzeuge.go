@@ -256,7 +256,7 @@ func LegeAntwortenAbBefehl(w io.Writer, e einstellungen.Rohspeicher, quelle stri
 // Nachverdichte packt das Segment eines Tages mit rohspeicher.nachverdichten_stufe neu und
 // meldet, wie viel Platz das gespart hat.
 func Nachverdichte(w io.Writer, e einstellungen.Rohspeicher, quelle string, tag time.Time) error {
-	vorher, nachher, err := VerdichteSegment(e, quelle, tag)
+	n, err := VerdichteSegment(context.Background(), e, quelle, tag, false)
 	if errors.Is(err, rohspeicher.ErrSchonVerdichtet) {
 		fmt.Fprintf(w, "%s %s ist bereits nachverdichtet.\n", quelle, tag.Format(time.DateOnly))
 		return nil
@@ -264,27 +264,51 @@ func Nachverdichte(w io.Writer, e einstellungen.Rohspeicher, quelle string, tag 
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "%s %s nachverdichtet: %.1f MB → %.1f MB\n", quelle, tag.Format(time.DateOnly), float64(vorher)/(1<<20), float64(nachher)/(1<<20))
+	fmt.Fprintf(w, "%s %s nachverdichtet: %.1f MB → %.1f MB\n", quelle, tag.Format(time.DateOnly), float64(n.Vorher)/(1<<20), float64(n.Nachher)/(1<<20))
 	return nil
 }
 
-// VerdichteSegment packt das Segment eines Tages mit der Nachverdichtungsstufe und dem aktiven
-// Wörterbuch der Quelle neu.
-func VerdichteSegment(e einstellungen.Rohspeicher, quelle string, tag time.Time) (int64, int64, error) {
+// Nachverdichtung ist das Ergebnis von VerdichteSegment.
+type Nachverdichtung struct {
+	Vorher, Nachher int64   // Bytes des Segments
+	Probe           float64 // Anteil, den die Probe sparte (0 bis 1; ohne Probe 0)
+	Belassen        bool    // die Probe sparte weniger als rohspeicher.nachverdichten_mindestens_prozent: Segment wie aufgezeichnet
+}
+
+// VerdichteSegment packt das Segment eines Tages mit der Nachverdichtungsstufe und dem aktiven Wörterbuch der Quelle
+// neu. Mit probe packt es erst eine Probe (rohspeicher.nachverdichten_probe_mib); spart sie weniger als
+// rohspeicher.nachverdichten_mindestens_prozent, bleibt das Segment, wie es aufgezeichnet wurde, und gilt als erledigt.
+func VerdichteSegment(ctx context.Context, e einstellungen.Rohspeicher, quelle string, tag time.Time, probe bool) (Nachverdichtung, error) {
 	if e.NachverdichtenStufe == 0 {
-		return 0, 0, errors.New("Nachverdichten ist abgeschaltet (rohspeicher.nachverdichten_stufe = 0).")
+		return Nachverdichtung{}, errors.New("Nachverdichten ist abgeschaltet (rohspeicher.nachverdichten_stufe = 0).")
 	}
 	dek, err := dekompressor(e)
 	if err != nil {
-		return 0, 0, err
+		return Nachverdichtung{}, err
 	}
 	wb, err := rohspeicher.LadeAktivesWoerterbuch(e.WoerterbuchPfad, quelle)
 	if err != nil {
-		return 0, 0, err
+		return Nachverdichtung{}, err
 	}
 	komp, err := rohspeicher.NeuerKompressor(e.NachverdichtenStufe, wb)
 	if err != nil {
-		return 0, 0, err
+		return Nachverdichtung{}, err
 	}
-	return rohspeicher.Verdichte(rohspeicher.SegmentPfad(e.Pfad, quelle, tag), dek, komp)
+	pfad := rohspeicher.SegmentPfad(e.Pfad, quelle, tag)
+	var n Nachverdichtung
+	if probe && e.NachverdichtenMindestensProzent > 0 {
+		if n.Probe, err = rohspeicher.SchaetzeErsparnis(ctx, pfad, dek, komp, int64(e.NachverdichtenProbeMiB)<<20); err != nil {
+			return n, err
+		}
+		if n.Probe*100 < float64(e.NachverdichtenMindestensProzent) {
+			info, err := os.Stat(pfad)
+			if err != nil {
+				return n, err
+			}
+			n.Vorher, n.Nachher, n.Belassen = info.Size(), info.Size(), true
+			return n, rohspeicher.BelasseSegment(pfad)
+		}
+	}
+	n.Vorher, n.Nachher, err = rohspeicher.Verdichte(ctx, pfad, dek, komp)
+	return n, err
 }

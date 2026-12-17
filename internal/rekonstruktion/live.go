@@ -89,12 +89,17 @@ type liveSpeicher struct {
 	proben []liveProbe
 	stand  *Livestand
 	bis    time.Time
+	// gefragt: letzte Anfrage eines Besuchers; danach misst der Takt noch auskunft.live_ruhe lang
+	gefragt time.Time
 	// der Fehler der laufenden Störung steht schon im Log
 	gemeldet bool
 }
 
-// Live liefert den Stand; neu gemessen höchstens alle auskunft.live_takt. Bei einem Fehler gilt der letzte Stand weiter.
-func (a *Auskunft) Live(ctx context.Context) (*Livestand, error) {
+// Live liefert den Stand für einen Besucher; neu gemessen höchstens alle auskunft.live_takt, gleich wie viele fragen.
+// Bei einem Fehler gilt der letzte Stand weiter.
+func (a *Auskunft) Live(ctx context.Context) (*Livestand, error) { return a.liveStand(ctx, true) }
+
+func (a *Auskunft) liveStand(ctx context.Context, besucher bool) (*Livestand, error) {
 	lq, ok := a.q.(LiveQuelle)
 	if !ok {
 		return nil, fmt.Errorf("Diese Auskunft hat keinen Zugriff auf die Aufzeichnung; die Livezahlen fehlen.")
@@ -103,6 +108,9 @@ func (a *Auskunft) Live(ctx context.Context) (*Livestand, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock() // eine Messung zugleich: die anderen Anfragen bekommen ihr Ergebnis
 	jetzt := a.jetzt()
+	if besucher {
+		s.gefragt = jetzt
+	}
 	if s.stand != nil && jetzt.Before(s.bis) {
 		return s.stand, nil
 	}
@@ -156,9 +164,10 @@ func (a *Auskunft) Live(ctx context.Context) (*Livestand, error) {
 	return st, nil
 }
 
-// messeLive misst im Takt auskunft.live_takt, auch ohne Besucher: Das Fenster der Rate ist dann immer gefüllt, und der
-// erste Besucher sieht gleich die Rate der letzten auskunft.live_fenster statt einer Rate über wenige Sekunden. Die Messung
-// ist klein (system.parts und ein Zähler je Quelle). Ohne LiveQuelle (Tests) tut der Dienst nichts.
+// messeLive misst im Takt auskunft.live_takt, solange ein Besucher in den letzten auskunft.live_ruhe gefragt hat: Das
+// Fenster der Rate ist dann gefüllt, und jede Anfrage bekommt den Stand dieser Messung. Ohne Besucher misst er nur einmal
+// je auskunft.live_fenster, damit die Rate für den nächsten Besucher einen Bezug hat. Bis 17.12.2026 maß er immer im Takt:
+// 1.080 Abfragepaare je Stunde rund um die Uhr, 2.057 s ClickHouse in 7 Tagen. Ohne LiveQuelle (Tests) tut er nichts.
 func (a *Auskunft) messeLive(ctx context.Context) {
 	if _, ok := a.q.(LiveQuelle); !ok || a.e.LiveTakt.D() <= 0 {
 		return
@@ -166,8 +175,10 @@ func (a *Auskunft) messeLive(ctx context.Context) {
 	t := time.NewTicker(a.e.LiveTakt.D())
 	defer t.Stop()
 	for {
-		if _, err := a.Live(ctx); err != nil && ctx.Err() == nil {
-			a.log.Warn("Livezahlen nicht gemessen; neuer Versuch im nächsten Takt", "fehler", err)
+		if a.liveFaellig() {
+			if _, err := a.liveStand(ctx, false); err != nil && ctx.Err() == nil {
+				a.log.Warn("Livezahlen nicht gemessen; neuer Versuch im nächsten Takt", "fehler", err)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -175,6 +186,15 @@ func (a *Auskunft) messeLive(ctx context.Context) {
 		case <-t.C:
 		}
 	}
+}
+
+// liveFaellig sagt, ob der Takt jetzt messen soll: solange Besucher fragen, sonst einmal je auskunft.live_fenster.
+func (a *Auskunft) liveFaellig() bool {
+	s := &a.live
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	jetzt := a.jetzt()
+	return s.stand == nil || jetzt.Sub(s.gefragt) <= a.e.LiveRuhe.D() || jetzt.Sub(s.stand.Zeit) >= a.e.LiveFenster.D()
 }
 
 // sortiereLive ordnet die Quellen nach Änderungen, bei Gleichstand nach Namen.

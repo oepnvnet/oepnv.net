@@ -1,0 +1,254 @@
+# Einrichtung des authentik für oepnv.net, als Blueprint: der Worker wendet die Datei beim Start und bei jeder Änderung
+# an. Kennwörter kommen aus der Umgebung (.env), nie aus dieser Datei.
+#
+# - Gruppe „oepnv Admins“: Administratoren von authentik und Grafana; nur sie dürfen in die Anwendungen
+# - Benutzer linus: wird einmal angelegt (state: created), danach nie mehr überschrieben, damit sein eigenes
+#   Kennwort bleibt; muss das Startkennwort bei der ersten Anmeldung ändern
+# - Grafana: OAuth2/OIDC-Provider
+# - Grafana (zusätzlich), Prometheus und next: Proxy-Provider im Modus forward_single für forward_auth im Caddy, über den eingebauten Outpost
+version: 1
+metadata:
+  name: oepnv.net
+entries:
+  # Standardabläufe zuerst, damit die !Find unten etwas finden
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        name: Default - Authentication flow
+      required: true
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        name: Default - Provider authorization flow (implicit consent)
+      required: true
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        name: Default - Provider invalidation flow
+      required: true
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        name: Default - Password change flow
+      required: true
+
+  - model: authentik_brands.brand
+    identifiers:
+      domain: authentik-default
+    attrs:
+      branding_title: oepnv.net
+
+  - model: authentik_core.group
+    id: admins
+    identifiers:
+      name: oepnv Admins
+    attrs:
+      is_superuser: true
+
+  - model: authentik_core.user
+    state: created
+    identifiers:
+      username: linus
+    attrs:
+      name: Linus
+      password: !Env LINUS_STARTKENNWORT
+      groups:
+        - !KeyOf admins
+      attributes:
+        passwort_aendern: true
+
+  # Kennwort bei der ersten Anmeldung ändern: nach der Kennwortabfrage ein Formular für das neue Kennwort, nur für
+  # Benutzer mit dem Attribut passwort_aendern. Das versteckte Feld setzt das Attribut beim Schreiben auf "".
+  - model: authentik_policies_expression.expressionpolicy
+    id: erstwechsel-noetig
+    identifiers:
+      name: oepnv-passwort-erstwechsel-noetig
+    attrs:
+      expression: |
+        plan = request.context.get("flow_plan")
+        if not plan:
+            return False
+        user = plan.context.get("pending_user")
+        return bool(user and user.attributes.get("passwort_aendern"))
+  - model: authentik_stages_prompt.prompt
+    id: erstwechsel-feld
+    identifiers:
+      name: oepnv-passwort-erstwechsel-erledigt
+    attrs:
+      field_key: attributes.passwort_aendern
+      label: erledigt
+      type: hidden
+      required: false
+      initial_value: ""
+      order: 900
+  - model: authentik_stages_prompt.promptstage
+    id: erstwechsel-formular
+    identifiers:
+      name: oepnv-passwort-erstwechsel
+    attrs:
+      fields:
+        - !Find [authentik_stages_prompt.prompt, [name, default-password-change-field-password]]
+        - !Find [authentik_stages_prompt.prompt, [name, default-password-change-field-password-repeat]]
+        - !KeyOf erstwechsel-feld
+      validation_policies:
+        - !Find [authentik_policies_password.passwordpolicy, [name, default-password-change-password-policy]]
+  - model: authentik_flows.flowstagebinding
+    id: erstwechsel-bindung-formular
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage: !KeyOf erstwechsel-formular
+      order: 40
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_flows.flowstagebinding
+    id: erstwechsel-bindung-schreiben
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage: !Find [authentik_stages_user_write.userwritestage, [name, default-password-change-write]]
+      order: 41
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf erstwechsel-bindung-formular
+      policy: !KeyOf erstwechsel-noetig
+      order: 0
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf erstwechsel-bindung-schreiben
+      policy: !KeyOf erstwechsel-noetig
+      order: 0
+
+  # Grafana
+  - model: authentik_providers_oauth2.oauth2provider
+    id: grafana-provider
+    identifiers:
+      name: Grafana
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      client_type: confidential
+      # seit 2026 ohne Vorgabe: ohne diese Liste weist authentik jede Anmeldung ab
+      grant_types: [authorization_code, refresh_token]
+      client_id: grafana
+      client_secret: !Env GRAFANA_OIDC_GEHEIMNIS
+      redirect_uris:
+        - matching_mode: strict
+          url: https://grafana.oepnv.net/login/generic_oauth
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      sub_mode: user_username
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-email]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+  - model: authentik_core.application
+    id: grafana
+    identifiers:
+      slug: grafana
+    attrs:
+      name: Grafana
+      provider: !KeyOf grafana-provider
+      meta_launch_url: https://grafana.oepnv.net
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf grafana
+      group: !KeyOf admins
+      order: 0
+
+  # Grafana steht zusätzlich hinter forward_auth, damit ohne Sitzung nichts von Grafana zu sehen ist (auch nicht
+  # /api/health oder die Anmeldeseite). Die Anwendung erscheint nicht in der Liste (blank://blank).
+  - model: authentik_providers_proxy.proxyprovider
+    id: grafana-zugang-provider
+    identifiers:
+      name: Grafana Zugang
+    attrs:
+      mode: forward_single
+      external_host: https://grafana.oepnv.net
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      access_token_validity: hours=12
+  - model: authentik_core.application
+    id: grafana-zugang
+    identifiers:
+      slug: grafana-zugang
+    attrs:
+      name: Grafana Zugang
+      provider: !KeyOf grafana-zugang-provider
+      meta_launch_url: blank://blank
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf grafana-zugang
+      group: !KeyOf admins
+      order: 0
+
+  # Prometheus und next hinter forward_auth
+  - model: authentik_providers_proxy.proxyprovider
+    id: prometheus-provider
+    identifiers:
+      name: Prometheus
+    attrs:
+      mode: forward_single
+      external_host: https://prometheus.oepnv.net
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      access_token_validity: hours=12
+  - model: authentik_core.application
+    id: prometheus
+    identifiers:
+      slug: prometheus
+    attrs:
+      name: Prometheus
+      provider: !KeyOf prometheus-provider
+      meta_launch_url: https://prometheus.oepnv.net
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf prometheus
+      group: !KeyOf admins
+      order: 0
+
+  - model: authentik_providers_proxy.proxyprovider
+    id: next-provider
+    identifiers:
+      name: next
+    attrs:
+      mode: forward_single
+      external_host: https://next.oepnv.net
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      access_token_validity: hours=12
+  - model: authentik_core.application
+    id: next
+    identifiers:
+      slug: next
+    attrs:
+      name: next.oepnv.net
+      provider: !KeyOf next-provider
+      meta_launch_url: https://next.oepnv.net
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf next
+      group: !KeyOf admins
+      order: 0
+
+  # Eingebauter Outpost: beantwortet die forward_auth-Anfragen des Caddy und leitet zur Anmeldung um
+  - model: authentik_outposts.outpost
+    identifiers:
+      managed: goauthentik.io/outposts/embedded
+    attrs:
+      providers:
+        - !KeyOf grafana-zugang-provider
+        - !KeyOf prometheus-provider
+        - !KeyOf next-provider
+      config:
+        authentik_host: https://auth.oepnv.net
+        authentik_host_insecure: false
+        authentik_host_browser: ""
+        log_level: info
+        object_naming_template: ak-outpost-%(name)s
+        refresh_interval: minutes=5

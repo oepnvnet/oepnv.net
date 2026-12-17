@@ -119,6 +119,7 @@ func (a *Auskunft) reiseAuftragFuer(von, nach string, vonH, bisH int, art string
 		}
 	}
 	if laufend >= a.e.ReiseZeitenAuftraege {
+		metrikReiseAbgewiesen.Inc()
 		return nil, ErrAusgelastet
 	}
 	s.n++

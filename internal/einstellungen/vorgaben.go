@@ -148,11 +148,14 @@ func Vorgaben() Einstellungen {
 			VollstandAbstand: Dauer(time.Hour),
 			ZstdStufe:        3,
 
-			NachverdichtenStufe:   19,
-			NachverdichtenUhrzeit: "02:30",
-			GleicheInhalteEinmal:  true, // Fahrpläne ohne ETag kamen täglich vollständig neu (07.10.2026: 663 MB regional_gtfs)
-			ZustandPfad:           "/daten/zustand",
-			ZustandSichern:        Dauer(5 * time.Minute), // 154 MB bei 48 h Aufbewahrung: jede Minute wären 220 GB am Tag; ein Absturz verliert höchstens fünf Minuten Gedächtnis (Folge: doppelt abgelegte Antworten)
+			NachverdichtenStufe:             19,
+			NachverdichtenUhrzeit:           "02:30",
+			NachverdichtenMindestensProzent: 10,
+			NachverdichtenProbeMiB:          2,
+			NachtlaufHoechstens:             Dauer(90 * time.Minute),
+			GleicheInhalteEinmal:            true, // Fahrpläne ohne ETag kamen täglich vollständig neu (07.10.2026: 663 MB regional_gtfs)
+			ZustandPfad:                     "/daten/zustand",
+			ZustandSichern:                  Dauer(5 * time.Minute), // 154 MB bei 48 h Aufbewahrung: jede Minute wären 220 GB am Tag; ein Absturz verliert höchstens fünf Minuten Gedächtnis (Folge: doppelt abgelegte Antworten)
 			// IRIS legt je Bahnhof und Stunde einen Eintrag an (3,2 Mio. nach 8 Tagen, 648 MB, jede Minute vollständig geschrieben)
 			ZustandBehalten:     Dauer(48 * time.Hour),
 			InhaltNachTagen:     2,
@@ -288,10 +291,16 @@ func Vorgaben() Einstellungen {
 			ReiseZeitenMaxTage:      28,
 			ReiseZeitenMinTage:      10,
 			ReiseZeitenGleichzeitig: 2, // zwei Tage zugleich: je Tag rund 0,5 GB Verbindungen (Lübeck → München, 10.10.2026)
-			ReiseZeitenStand:        2, // 10.10.2026: 2 = Halte und Fahrten fremder Quellen aus der Fassung des Tages (vorher ab 10.10. 12:34 UTC falsch für 06./07.10.)
+			ReiseZeitenStand:        3, // 17.12.2026: 3 = Abschnitte, Riss und ohne_echtzeit je Fahrt; 2 = Halte und Fahrten fremder Quellen aus der Fassung des Tages
 			ReiseZeitenAufbewahrung: Dauer(90 * 24 * time.Hour),
 			ReiseZeitenNachtStunde:  5, // nach dem Abschluss des Vortags und dem nächtlichen Antwort-Abgleich
 			ReiseZeitenSpeicher:     2000,
+			ReiseEinzelnSpeicherMB:  32,
+			CacheLaufend:            Dauer(5 * time.Second),
+			CacheLaufendVeraltet:    Dauer(30 * time.Second),
+			CacheAbgeschlossen:      Dauer(24 * time.Hour),
+			CacheAbgeschlossenAlt:   Dauer(7 * 24 * time.Hour),
+			AntwortenGepacktMB:      64,
 			ReiseZeitenAuftraege:    6,
 			ReiseZeitenFrist:        Dauer(30 * time.Minute),
 			ReiseZeitenNachlauf:     Dauer(15 * time.Minute),
@@ -322,12 +331,10 @@ func Vorgaben() Einstellungen {
 			KarteFenster:            Dauer(30 * time.Minute),
 			KarteAbspielenSchritt:   Dauer(15 * time.Minute),
 			KarteAbspielenTakt:      Dauer(2500 * time.Millisecond),
-			KarteMaxObjekte:         30000,
-			KarteZwischenspeicher:   32,
+			KarteMaxObjekte:         5000,
+			KarteZwischenspeicherMB: 256,
 			KarteRechenkerne:        4,
 			KarteRandProzent:        50,
-			KarteCacheFrisch:        Dauer(30 * time.Second),
-			KarteCacheAlt:           Dauer(10 * time.Minute),
 			Vorladen:                true,
 			VorladenTage:            7,
 			TagDateienTage:          35,
@@ -336,6 +343,8 @@ func Vorgaben() Einstellungen {
 			TagDateienMaxAbweichend: 1000, // 11.10.2026: je Ladung desselben Fahrplans 4 von 2,9 Mio. Fahrten mit anderen Sollzeiten
 			StartseiteTakt:          Dauer(time.Minute),
 			LiveTakt:                Dauer(2 * time.Second),
+			DatenstandTakt:          Dauer(time.Minute),
+			LiveRuhe:                Dauer(time.Minute),     // die Seite fragt alle 3 s, solange sie offen ist
 			LiveFenster:             Dauer(3 * time.Minute), // die Quellen liefern in Paketen (DELFI alle 2 Minuten): ein längeres Fenster glättet
 			StartseiteTage:          7,
 			StartseiteToleranz:      Dauer(5 * time.Minute),
@@ -658,11 +667,12 @@ func Vorgaben() Einstellungen {
 			PivotDimensionen: []string{"tag", "monat", "kalenderwoche", "wochentag", "werktag", "tagesart", "feiertag", "ferien", "wetter", "wetter_ereignis", "stunde", "tageszeit", "uhrzeit",
 				"gattung", "bereich", "verkehrsmittel", "bundesland", "landkreis", "gemeinde", "betreiber", "linie", "zugnummer", "richtung", "bahnhof",
 				"lage", "status", "verspaetungsklasse", "vorlaufklasse", "echtzeit", "echtzeitquelle"},
-			PivotMaxZeilen:    200_000,
-			ParallelJeAnfrage: 4,
-			Warten:            Dauer(10 * time.Second),
-			Verdichten:        true,
-			PerspectiveURL:    "https://cdn.jsdelivr.net/npm/@perspective-dev/{paket}@5.5.1",
+			PivotMaxZeilen:           200_000,
+			ParallelJeAnfrage:        4,
+			Warten:                   Dauer(10 * time.Second),
+			Verdichten:               true,
+			VerdichtenZusammenfassen: 2,
+			PerspectiveURL:           "https://cdn.jsdelivr.net/npm/@perspective-dev/{paket}@5.5.1",
 
 			AnsichtGutAb:                   92,
 			AnsichtMittelAb:                85,
@@ -682,9 +692,8 @@ func Vorgaben() Einstellungen {
 			SeoMotto:                       "Lass die Daten sprechen.",
 			TeilenTextMax:                  140,
 			TeilenMaxLaenge:                4000,
+			SitemapOrte:                    100,
 			TeilenBilder:                   300,
-			TeilenCacheFrisch:              Dauer(5 * time.Minute),
-			TeilenCacheAlt:                 Dauer(24 * time.Hour),
 			TeilenOrtDimensionen:           []string{"bahnhof", "gemeinde", "linie", "zugnummer"},
 			AnsichtLadeProtokollAbMs:       400,
 			AnsichtLadeProtokollNachlaufMs: 1200,

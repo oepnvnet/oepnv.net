@@ -13,6 +13,7 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
 | Zugangsdaten | nur in `deploy/.env` (Rechte 600) und im Passwortmanager des Betreibers, nie im Git |
 | Aktualisieren | auf dem Server in `deploy/` `sudo bash aktualisieren.sh` (siehe „Ausrollen und Wächter“) |
 | Oberfläche | `<Daten>/oberflaeche/aktuell`, geholt von `deploy/oberflaeche.sh` (siehe „Oberfläche“) |
+| Eingang, Anmeldung, Überwachung | eigene Compose-Projekte `/opt/oepnv-proxy`, `/opt/oepnv-anmeldung`, `/opt/oepnv-monitoring`, `/opt/oepnv-next`, `/opt/oepnv-status` (siehe „Eingang und interne Namen“ und folgende); Firewall und Härtung unter „Härtung der VM“ |
 
 ## Einrichtung auf einem neuen Server
 
@@ -80,11 +81,25 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
     (`trace_log`) ab; `protokolle.xml` hält `query_log` und `part_log` 7 Tage und misst `metric_log` nur alle 10 Sekunden.
     Ändert sich die Konfiguration eines Systemprotokolls, benennt ClickHouse die alte Tabelle in `…_0` um und legt eine
     neue an; die alte danach mit `DROP TABLE system.<name>_0 SYNC` entfernen.
-- Der Sammler packt live mit `rohspeicher.zstd_stufe` (Vorgabe 3) und verdichtet
-  jede Nacht um `rohspeicher.nachverdichten_uhrzeit` (UTC) alle Segmente der
-  Vortage auf `rohspeicher.nachverdichten_stufe` (Vorgabe 19). Das neue Segment
-  wird Datensatz für Datensatz gegen das alte geprüft, erst dann ersetzt es das
-  alte. Je Datensatz bleibt die kleinere Fassung.
+- Der Sammler packt live mit `rohspeicher.zstd_stufe` (Vorgabe 3). Jede Nacht um `rohspeicher.nachverdichten_uhrzeit`
+  (UTC) läuft der nächtliche Lauf, Segment für Segment auf einem Kern: inhaltsgleiche Ablage der ZIP-Quellen,
+  Antwort-Abgleich der großen Echtzeit-Quellen, dann Nachverdichten der übrigen Segmente der Vortage auf
+  `rohspeicher.nachverdichten_stufe` (Vorgabe 19).
+- Nachverdichten nur mit Gewinn: Vor jedem Segment packt der Lauf eine Probe von `rohspeicher.nachverdichten_probe_mib`
+  (2 MiB, aus bis zu 64 Stellen der Datei) mit der Zielstufe. Spart sie weniger als
+  `rohspeicher.nachverdichten_mindestens_prozent` (Vorgabe 10), bleibt das Segment, wie es aufgezeichnet wurde: es
+  bekommt nur den Kopf eines nachverdichteten Segments (`FSRV0001`, gleiches Rahmenformat) und gilt als erledigt
+  (Log „Segment bleibt wie aufgezeichnet, die Probe spart zu wenig“ mit `probe_prozent`). Sonst entsteht das neue
+  Segment, wird Datensatz für Datensatz gegen das alte geprüft und ersetzt es erst dann; je Datensatz bleibt die
+  kleinere Fassung. `0` packt jedes Segment neu; der Befehl `nachverdichten` packt immer neu.
+  Gemessen an den Segmenten vom 16.12.2026 (Probe gegen ganzes Segment, Stufe 19): iris 6,7 % gegen 6,4 %, gbfs_de
+  4,7 % gegen 4,8 %, callabike 6,8 % gegen 6,0 %, autobahn 11,0 % gegen 11,0 %, fasta 17,0 % gegen 17,0 %. Mit der
+  Vorgabe bleiben iris, gbfs_de und callabike, wie sie sind; das Nachverdichten fiel damit von 86 min auf rund 5 min
+  (Sammler-Log 16.12.2026: iris 71 min, gbfs_de 9 min), die Platte wächst um rund 53 MB am Tag mehr. Stufe 9 statt 19
+  spart deutlich weniger (autobahn 3,4 statt 11 %, fasta 6,7 statt 17 %), deshalb kein Mittelweg über die Stufe.
+- Der Lauf endet spätestens nach `rohspeicher.nachtlauf_hoechstens` (Vorgabe 1h30m, `0` ohne Grenze). Das Segment in
+  Arbeit bleibt dann unverändert, die übrigen folgen in der nächsten Nacht (Log „Nächtlicher Lauf nach
+  rohspeicher.nachtlauf_hoechstens beendet“, Metrik `nachtlauf_abgebrochen`). Ältere Segmente kommen je Quelle zuerst.
 - Zip-Quellen (`kompression = "keine"`) werden live unverändert abgelegt. Mit
   `inhalt_abgleich = true` (Vorgabe für alle Zip-Quellen) legt der Sammler beim
   nächtlichen Lauf jedes Segment ab `rohspeicher.inhalt_nach_tagen` (2) Tagen
@@ -109,6 +124,8 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
   Antwort-Abgleich abgelegt und geprüft“. Gemessen 09.10.2026 an 40 DELFI-Antworten: 45,0 MB → 8,8 MB (Stufe 12).
   Jede Antwort wird vor dem Ersetzen gegen das Original geprüft; ältere, schon nachverdichtete Segmente wandelt
   der Lauf mit um. Von Hand: `docker compose run --rm sammler antwort-ablegen -quelle delfi_original_rt -tag 2026-10-08`.
+  Eine leere Antwort oder eine Antwort nach einer leeren packt der Lauf ohne Bezug (zstd bricht mit `--patch-from`
+  bei einer leeren Datei ab).
 - Lesen braucht das Programm nicht, aber den Inhalt der vorigen Antwort: Segmente im Antwort-Abgleich werden wie
   alle Segmente von Anfang an gelesen; je Strom hält der Leser eine Antwort (DELFI rund 50 MB). Zwischendateien
   liegen unter `rohspeicher.antwort_arbeit_pfad` (`/arbeit`, tmpfs, Größe `FS_ANTWORT_ARBEIT`).
@@ -120,6 +137,429 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
 - Die Zustandsdatei unter `rohspeicher.zustand_pfad` merkt sich ETags und den
   letzten Erfolg je Strom. Nach einem Neustart wartet jede Quelle bis zum Ende
   ihres laufenden Intervalls.
+
+## Metriken
+
+Sammler (`status.adresse`, Vorgabe Port 8080), Verarbeiter (`verarbeiter.adresse`, 8081) und Auskunft
+(`auskunft.adresse`, 8082) liefern unter `/metrics` Werte im Format von Prometheus. Die Dienste `gleise` und
+`strassen` haben keinen Port und keine Metriken. Alle Namen beginnen mit `fahrtenschreiber_`, Zähler enden auf
+`_gesamt` (die Länder-Sperre auf `_total`), Zeitpunkte sind Unix-Sekunden: das Alter steht in PromQL als
+`time() - fahrtenschreiber_letzter_erfolg_sekunden`.
+
+Labels haben feste Wertemengen. `quelle` ist der Name einer Quelle aus der Konfiguration, nie eine Adresse, ein Strom
+oder ein Bahnhof. `route` ist das Muster im ServeMux (`GET /karte/tafel`, `GET /ort/{name}`), jede Adresse ohne
+eigenes Muster zählt als `unbekannt` (Pfade mit einem Teil wie `/wp-login.php` fallen unter
+`GET /{datei}` der Oberfläche, Klasse 4xx). `abfrage` ist der feste Name einer Stelle im Code, die ClickHouse fragt (Liste
+unten). Die Reihen einer Quelle, Route oder Abfrage werden beim ersten Gebrauch einmal aufgelöst; danach kostet eine
+Messung eine atomare Operation, auch je Abruf und je Datensatz.
+
+Histogramme mit Grenzen (in Sekunden oder Bytes):
+
+| Histogramm | Grenzen |
+|---|---|
+| `http_anfrage_sekunden` | 0,001 0,0025 0,005 0,01 0,025 0,05 0,1 0,25 0,5 1 2,5 5 10 20 (gemessen: Mittel 5 ms, 95 % unter 44 ms, Ausreißer bis 17 s) |
+| `http_antwort_bytes` | 256 1 KiB 4 KiB 16 KiB 64 KiB 256 KiB 1 MiB 4 MiB |
+| `clickhouse_abfrage_sekunden` | 0,001 0,0025 0,005 0,01 0,025 0,05 0,1 0,25 1 5 30 |
+| `clickhouse_einfuegen_sekunden` | 0,005 0,01 0,025 0,05 0,1 0,25 0,5 1 2,5 10 30 |
+| `abruf_dauer_sekunden` | 0,01 0,025 0,05 0,1 0,25 0,5 1 2,5 5 10 30 60 |
+| `takt_verspaetung_sekunden` | 0,001 0,01 0,1 0,5 1 5 15 30 60 120 300 |
+| `tag_laden_sekunden` | 0,5 1 2,5 5 10 30 60 120 300 600 |
+| `zustand_sichern_sekunden` | 0,01 0,05 0,1 0,25 0,5 1 2,5 5 10 30 |
+
+### Sammler
+
+| Name (ohne `fahrtenschreiber_`) | Labels | Bedeutung |
+|---|---|---|
+| `abrufe_gesamt` | quelle, ergebnis (erfolg, fehler) | gespeicherte Datensätze je Ergebnis |
+| `bytes_roh_gesamt` | quelle | Bytes der Antworten vor Abgleich und Kompression |
+| `bytes_gespeichert_gesamt` | quelle | Bytes im Rohspeicher |
+| `letzter_erfolg_sekunden` | quelle | Zeitpunkt des letzten erfolgreichen Abrufs |
+| `luecke_offen` | quelle | 1, solange eine Lücke offen ist |
+| `restbudget` | quelle | verbleibende Abrufe des UTC-Tages (nur Quellen mit Budget) |
+| `speicher_belegt_prozent` | | Belegung des Datenträgers mit dem Rohspeicher |
+| `abruf_dauer_sekunden` | quelle | Dauer jedes HTTP-Versuchs, Wiederholungen einzeln |
+| `abruf_ergebnisse_gesamt` | quelle, ergebnis | HTTP-Versuche je Ergebnis: ok, unveraendert (304 oder gleicher Inhalt), http_4xx, http_429, http_5xx, netz, zu_gross, ungueltig |
+| `schutzschalter_offen` | quelle | 1, solange die Quelle nach `schutzschalter_nach` Fehlschlägen pausiert |
+| `pause_bis_sekunden` | quelle | Ende der laufenden oder letzten Pause (Schutzschalter, 429, Tagesbudget); offen, solange größer als `time()` |
+| `fehler_in_folge` | quelle | Fehlschläge in Folge seit dem letzten Erfolg |
+| `takt_verspaetung_sekunden` | quelle | so viel später als geplant begann ein Takt; wächst, wenn ein Takt länger als sein Intervall braucht |
+| `takt_offen` | quelle | Abrufe des laufenden Takts, die noch ausstehen |
+| `zustand_datei_bytes` | | Größe von `abruf.json` nach dem letzten Sichern |
+| `zustand_datei_eintraege` | | Ströme in `abruf.json` |
+| `zustand_sichern_sekunden` | | Dauer des Sicherns von `abruf.json` |
+| `nachtlauf_laeuft` | | 1, solange der nächtliche Lauf arbeitet |
+| `nachtlauf_dauer_sekunden` | | Dauer des letzten nächtlichen Laufs |
+| `nachtlauf_ende_sekunden` | | Zeitpunkt seines Endes |
+| `nachtlauf_abgebrochen` | | 1, wenn der letzte Lauf an `rohspeicher.nachtlauf_hoechstens` endete |
+| `nachtlauf_segmente_gesamt` | quelle, art, ergebnis | Segmente je Art (inhalt, antwort, nachverdichten) und Ergebnis (abgelegt, belassen, fehler, abgebrochen) |
+| `nachtlauf_arbeit_sekunden_gesamt` | quelle, art | Arbeitszeit je Quelle; der Lauf nutzt einen Kern, also etwa CPU-Sekunden |
+| `nachtlauf_bytes_gespart_gesamt` | quelle, art | auf der Platte gesparte Bytes |
+
+Fehlersuche: `status.profil = true` (oder `FS__STATUS__PROFIL=true` in `.env`) schaltet `/debug/pprof/` auf der
+Statusadresse des Sammlers ein, die Compose nur an `127.0.0.1` veröffentlicht (`FS_STATUS`). Vorgabe aus. Profile
+holen: `curl -s -o cpu.pb.gz "127.0.0.1:8080/debug/pprof/profile?seconds=30"` (etwa während des nächtlichen
+Nachverdichtens) und `curl -s -o heap.pb.gz 127.0.0.1:8080/debug/pprof/heap`, auswerten mit `go tool pprof -top cpu.pb.gz`.
+
+### Verarbeiter
+
+| Name | Labels | Bedeutung |
+|---|---|---|
+| `verarbeitet_datensaetze` | quelle | verarbeitete Datensätze seit dem Start |
+| `verarbeitet_quarantaene` | quelle | Datensätze in der Quarantäne seit dem Start |
+| `verarbeitet_letzte_zeit_sekunden` | quelle | Zeit des zuletzt verarbeiteten Datensatzes; `time() - x` ist der Rückstand in Sekunden |
+| `verarbeitet_fehler` | quelle | 1, solange die Verarbeitung der Quelle gestört ist |
+| `verarbeitet_zeilen_gesamt` | quelle, tabelle | nach ClickHouse geschriebene Zeilen |
+| `verarbeitet_uebersprungen_gesamt` | quelle | beim Fortsetzen übersprungene, schon verarbeitete Datensätze |
+| `verarbeitet_rueckstand_bytes` | quelle | ungelesene Bytes im aktuellen Segment beim letzten Sichern (das Segment kennt keine Zahl der Datensätze; ältere Tage zeigt `verarbeitet_letzte_zeit_sekunden`) |
+| `verarbeitet_fehler_gesamt` | quelle, art | Fehler je Art: parser (Quarantäne), beschaedigt (Quarantäne), schreiben (Einfügen gescheitert, Durchlauf beginnt neu), durchlauf (anderer Abbruch) |
+
+Dazu die Werte des ClickHouse-Zugriffs (unten) und die Go-Laufzeit (`go_*`).
+
+### Auskunft
+
+| Name | Labels | Bedeutung |
+|---|---|---|
+| `http_anfrage_sekunden` | route, klasse (1xx bis 5xx) | Dauer einer Anfrage an internem und öffentlichem Port |
+| `http_antwort_bytes` | route | Größe der Antwort, nach gzip |
+| `http_laufend` | | Anfragen in Arbeit |
+| `zwischenspeicher_zugriffe_gesamt` | speicher, ergebnis (treffer, fehlgriff) | Zugriffe je Zwischenspeicher: tage (Echtzeit eines Tages), karte (Kartenlagen), reise_zeiten (Ergebnisse je Paar und Tag), abfrage (Antworten des Abfrage-Editors und der Sichten) |
+| `tage_im_speicher` | | Tage mit Echtzeit im Arbeitsspeicher |
+| `tage_im_speicher_bytes` | | geschätzter Speicher dieser Tage (Änderungen, Listen, Verzeichnisse; ohne Fahrplan) |
+| `tag_laden_sekunden` | art (datei, clickhouse) | Dauer des Ladens eines Tages |
+| `reise_zeiten_auftraege_laufend` | | laufende Rechnungen von `/reise/zeiten` (höchstens `reise_zeiten_auftraege`) |
+| `reise_zeiten_tage_laufend` | | Tage, die gerade gerechnet werden (höchstens `reise_zeiten_gleichzeitig`) |
+| `reise_zeiten_tage_wartend` | | Tage, die auf einen Platz zum Rechnen warten |
+| `reise_zeiten_abgewiesen_gesamt` | | Anfragen, die wegen `reise_zeiten_auftraege` abgewiesen wurden |
+| `daten_stand_sekunden` | quelle | Zeit des jüngsten verarbeiteten Datensatzes je Quelle, wie ClickHouse ihn kennt (`verarbeitung_stand.letzte_zeit`); die Auskunft liest ihn alle `auskunft.datenstand_takt` (Vorgabe 1 Minute, 0 schaltet ab), nie je Anfrage |
+| `sperre_abgewiesen_total` | land | von der Länder-Sperre abgewiesene Anfragen |
+| `sperre_netze` | land, familie | Netze je gesperrtem Land |
+
+Dazu die Werte des ClickHouse-Zugriffs und die Go-Laufzeit.
+
+### ClickHouse-Zugriff (Verarbeiter und Auskunft)
+
+| Name | Labels | Bedeutung |
+|---|---|---|
+| `clickhouse_abfrage_sekunden` | abfrage | Dauer einer Abfrage bis zum Ende ihrer Zeilen |
+| `clickhouse_abfrage_fehler_gesamt` | abfrage | fehlgeschlagene Abfragen; vom Aufrufer abgebrochene zählen nicht |
+| `clickhouse_zeilen_gelesen_gesamt` | abfrage | vom Server gelesene Zeilen (Fortschritt der Abfrage) |
+| `clickhouse_bytes_gelesen_gesamt` | abfrage | vom Server gelesene Bytes, unkomprimiert |
+| `clickhouse_einfuegen_sekunden` | tabelle | Dauer eines Bündels INSERT |
+| `clickhouse_einfuegen_zeilen_gesamt` | tabelle | geschriebene Zeilen |
+
+Jede Stelle, die ClickHouse fragt, braucht einen Namen: eine Paketvariable
+`var abfrageX = datenbank.Benenne("x")`, die beim Aufruf mitgeht (`ch.Zeilen(ctx, abfrageX, sql, …)`). Ohne Namen
+nimmt die Verbindung keine Anweisung an; der Test `TestAbfrageNamenFest` prüft im ganzen Code, dass `Benenne` nur
+feste Texte in Paketvariablen bekommt und kein Name doppelt vorkommt. Die Namen:
+
+- datenbank: `ankunft_lauf_stand`, `ankunft_partition`, `ankunft_tag_loeschen`, `ankunft_umbau`, `datenbank_anlegen`,
+  `datenstand`, `gtfs_inhalte`, `gtfs_versionen`, `leser_einrichten`, `loeschen`, `schema`, `verarbeitung_stand`,
+  `verdichten`, `verdichten_runde`, `verdichten_zusammenfassen`, `verdichtung_abweichend`, `verdichtung_bautabellen`,
+  `verdichtung_doppelte`, `verdichtung_stand`
+- Auskunft (rekonstruktion): `aufzeichnungsbeginn`, `baustellen`, `fahrplan_fahrten`, `fahrplan_fahrtinhalte`,
+  `fahrplan_haltestellen`, `fahrplan_kalender`, `fahrplan_kalender_ausnahmen`, `fahrplan_linien`, `fakten_stand`,
+  `fremde_fahrten`, `fremde_halte`, `fremde_linien`, `fremde_zeilen`, `gefragte_reisen`, `iris_gattungen`,
+  `juengste_aenderungen`, `lade_echtzeit`, `lade_fremd`, `lade_iris`, `lies_reisezeiten`, `live_echtzeit`,
+  `live_tabellen`, `meldungen`, `neueste_version`, `soll_fahrten`, `statistik_autobahn`, `statistik_echtzeit`,
+  `statistik_tabellen`, `tafel_gleise`, `tageszahlen`, `tageszahlen_gattungen`, `wetterwarnungen`
+- Abfrage-Editor und Sichten (abfrage): `abdeckung_ankunft`, `abdeckung_echtzeit`, `anlagen_aus`, `anlagen_ausfaelle`,
+  `anlagen_ausfall_grund`, `anlagen_beginn`, `anlagen_bestand`, `anlagen_meldungen_am`, `anlagen_stammdaten`,
+  `anlagen_verlauf`, `bahnhoefe_im_netz`, `bahnhof_lage`, `bahnsteige_am`, `editor_datenstand`, `editor_frage`,
+  `editor_werte`, `editor_zusatz`, `entstehung`, `erkunden_karte`, `erkunden_kennzahlen`, `erkunden_pivot`,
+  `erkunden_rangliste`, `erkunden_verlauf`, `evas_fuer`, `gleiswechsel_je_bahnhof`, `gleiswechsel_je_stunde`,
+  `lade_fertig`, `lade_verlaufpunkte`, `leih_bestand`, `linien_liste`, `linienverlauf`, `netz_werte`, `nutzung_je_tag`,
+  `nutzung_rangliste`, `nutzung_suchen`, `nutzung_verteilt`, `orte_gemeinden`, `orte_standort`, `plan_netz`,
+  `plan_version`, `puffer_am`, `suche_orte`, `ursachen`, `verbindungen_plan`, `verbindungen_werte`, `wetter_zu`,
+  `zahlen_gattungen`, `zahlen_stufen`, `zahlen_tag`, `zahlen_verlauf`, `zusaetze`, `zusammenhang_land`,
+  `zusammenhang_warnung`, `zusammenhang_woche`
+- Befehle: `messbericht`, `gleise_haltestellen`, `gleise_linien`, `linien_ohne_gleis` (ohne `/metrics`)
+
+### Zahl der Reihen
+
+Ein Histogramm kostet je Labelwert seine Grenzen plus drei Reihen (`+Inf`, `_sum`, `_count`). Gerechnet mit
+25 Quellen (`deploy/fahrtenschreiber.beispiel.toml`), etwa 70 Routen und gut 100 Abfragenamen; Reihen entstehen erst
+beim ersten Gebrauch.
+
+| Dienst | üblich | höchstens | größte Posten |
+|---|---|---|---|
+| Sammler | 1 200 | 1 400 | `abruf_dauer_sekunden` und `takt_verspaetung_sekunden` je 15 bzw. 14 × Quellen, `nachtlauf_*` rund 5 × Quellen |
+| Verarbeiter | 900 | 1 000 | `clickhouse_einfuegen_*` je Tabelle (rund 30 × 15), `verarbeitet_zeilen_gesamt` (Quelle × Tabelle, rund 100) |
+| Auskunft | 4 300 | 7 500 | `http_anfrage_sekunden` (Route × Klasse × 17), `clickhouse_abfrage_*` (Abfrage × 17), `http_antwort_bytes` (Route × 11) |
+
+Neue Quellen, Routen oder Abfragestellen erhöhen die Zahl entsprechend; Pfade, Bahnhöfe, Ströme und Eingaben
+der Besucher nie.
+
+## Eingang und interne Namen
+
+Alle Namen unter oepnv.net zeigen auf einen vorgeschalteten NetBird-Proxy. Er beendet TLS und reicht die Anfragen über
+das VPN an Port 8083 der VM; `oepnv-proxy-eingang.service` lenkt sie auf den Caddy in `/opt/oepnv-proxy`
+(`deploy/proxy`). Der Caddy verteilt nach Namen; jeder Name, der in der Caddyfile nicht steht, geht an die öffentliche
+Seite (Auskunft, Port 8083).
+
+| Name | Ziel | Zugang |
+|---|---|---|
+| auth.oepnv.net | authentik (`/opt/oepnv-anmeldung`) | öffentlich, ist die Anmeldung |
+| next.oepnv.net | neue Oberfläche (`/opt/oepnv-next`) | nur mit Sitzung |
+| grafana.oepnv.net | Grafana (`/opt/oepnv-monitoring`) | nur mit Sitzung, dann Anmeldung per OIDC |
+| prometheus.oepnv.net | Prometheus (`/opt/oepnv-monitoring`) | nur mit Sitzung |
+| status.oepnv.net | Statusseite (`/opt/oepnv-status`); `/eingang-pruefen` nennt dem Aufrufer seine Adresse, wie sie beim Eingang ankommt | öffentlich |
+
+Die Dienste hängen am Netz des Eingangs (`oepnv-proxy_default`, 172.31.90.0/24) mit festen Adressen ab 172.31.90.10
+und Namen (`oepnv-anmeldung`, `oepnv-prometheus`, `oepnv-grafana`, `oepnv-next`); der Container des Eingangs bleibt
+dabei unverändert. Die Kennzahlen des Eingangs liegen auf Port 2020 (`metrics` in der Caddyfile), erreichbar nur aus
+den Docker-Netzen.
+
+Wege ändern: `deploy/proxy/Caddyfile` bearbeiten, dann auf dem Rechner mit dem Repo
+
+```bash
+bash deploy/anmeldung/eingang-neu-laden.sh
+```
+
+Das Skript prüft, dass https://oepnv.net/ vorher mit 200 antwortet, prüft die neue Datei mit `caddy validate` im
+Container, sichert die laufende als `/opt/oepnv-proxy/Caddyfile.vorher`, schreibt die neue in die bestehende Datei
+(der Container bindet die Datei selbst ein und sähe eine ersetzte nicht) und lädt mit `caddy reload` neu. Danach prüft
+es https://oepnv.net/ und, dass https://status.oepnv.net/eingang-pruefen die öffentliche Adresse der VM als Besucher
+nennt (sonst ginge `X-Forwarded-For` verloren). Misslingt eine Prüfung, schreibt es die gesicherte Datei zurück und lädt erneut. Die letzten zehn
+Stände liegen als `Caddyfile.<Zeitstempel>` daneben. Den Container des Eingangs nie neu starten oder neu erstellen und
+`oepnv-proxy-eingang` nicht anfassen: beides trennt laufende Verbindungen.
+
+## Anmeldung (authentik)
+
+authentik 2026.11 unter auth.oepnv.net, Compose-Projekt `/opt/oepnv-anmeldung` (`deploy/anmeldung`): Server, Worker
+und PostgreSQL 16, seit 2025.10 ohne Redis. Daten unter `/daten/oepnv/anmeldung` (`postgres`, `daten`, `sicherung`).
+
+| Merkmal | Wert |
+|---|---|
+| Grenzen | Server 640 MB/1 Kern, Worker 512 MB/1 Kern, PostgreSQL 256 MB/0,5 Kern; Wurzel nur lesbar, alle Fähigkeiten entzogen; Protokolle 3 × 10 MB je Container |
+| Einrichtung | Blueprint `deploy/anmeldung/blueprints/oepnv.yaml`; der Worker wendet ihn beim Start und bei jeder Änderung an |
+| Benutzer | `akadmin` (Notfall), `linus`; Gruppe „oepnv Admins“ (Administratoren von authentik und Grafana) |
+| Anwendungen | Grafana (OIDC), Grafana Zugang, Prometheus und next (Proxy-Provider, forward_auth im Eingang über den eingebauten Outpost); Zugang nur für „oepnv Admins“ |
+| Zugangsdaten | `/opt/oepnv-anmeldung/.env` (Rechte 600); Vorlage `.env.beispiel` nennt die Einträge im Passwortmanager |
+| Mail | nicht eingerichtet: kein Zurücksetzen des Kennworts per Mail, keine Einladungen. Ein vergessenes Kennwort setzt ein Administrator in der Oberfläche (Verzeichnis > Benutzer) |
+
+Hinter zwei Proxys: authentik vertraut nur dem Eingang (`AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS` 172.31.90.0/24) und
+übernimmt von ihm Host, `X-Forwarded-Proto` und `X-Forwarded-For`, die der Eingang vom NetBird-Proxy unverändert
+weiterreicht. So zeigen alle Weiterleitungen auf `https://auth.oepnv.net`, und die Ereignisse nennen die Adresse des
+Besuchers.
+
+Neue Benutzer müssen ihr Kennwort bei der ersten Anmeldung ändern, wenn sie das Attribut `passwort_aendern: true`
+tragen: der Ablauf `default-authentication-flow` zeigt dann nach der Kennwortabfrage das Formular
+`oepnv-passwort-erstwechsel`, das neue Kennwort schreibt `default-password-change-write`, und ein verstecktes Feld
+setzt das Attribut zurück. `linus` bekommt das Attribut beim Anlegen. Der Blueprint legt `linus` nur einmal an
+(`state: created`) und überschreibt sein Kennwort danach nie.
+
+Ein weiterer Name hinter der Anmeldung: im Blueprint einen Proxy-Provider (`mode: forward_single`, `external_host`),
+eine Anwendung mit Bindung an „oepnv Admins“ und den Provider beim eingebauten Outpost eintragen; in der Caddyfile den
+Block wie bei Prometheus (`route { import anmeldung; reverse_proxy … }`).
+
+```bash
+bash deploy/anmeldung/ausrollen.sh                       # Dateien kopieren, Abbilder nach Digest, starten, prüfen
+ssh oepnv sudo bash /opt/oepnv-anmeldung/zurueck.sh      # Stand vor dem letzten Ausrollen
+```
+
+`ausrollen.sh` sichert vor jeder Änderung die Datenbank nach `sicherung/vor-ausrollen.sql.gz` und die Dateien nach
+`/opt/oepnv-anmeldung/vorher`; es endet mit Fehler, wenn Server, Worker oder Datenbank nicht gesund werden oder
+authentik dem Eingang nicht antwortet. `zurueck.sh` stellt die Dateien wieder her und spielt die Datenbank nur ein,
+wenn das letzte Ausrollen das Abbild gewechselt hat (eine neue Fassung baut die Datenbank um). Neue Fassung: Tag und
+Digest in `compose.yml` ändern (`docker buildx imagetools inspect ghcr.io/goauthentik/server:<Fassung>`).
+
+## next.oepnv.net
+
+Vorläufig, bis der zweite Stapel läuft: Compose-Projekt `/opt/oepnv-next` (`deploy/next`) mit einem Caddy (128 MB,
+0,5 Kern, Wurzel nur lesbar). Er liefert die neue Oberfläche aus `/daten/oepnv/next/oberflaeche/aktuell` und reicht
+die Datenwege an den öffentlichen Port der laufenden Auskunft (`auskunft:8083` im Netz `deploy_default`), dasselbe
+Ziel wie der allgemeine Weg im Eingang. `X-Forwarded-For` und `X-Real-Ip` gehen unverändert durch; Zählung und
+Länder-Sperre der Auskunft sehen den Besucher wie auf oepnv.net. Besuche auf next zählen deshalb in der Statistik der
+öffentlichen Seite mit.
+
+- Datenwege: allein in `deploy/next/Caddyfile` (`@daten`), abgeleitet aus `DATEN` in `vite.config.js` der Oberfläche
+  und den öffentlichen Routen der Auskunft. Jeder andere Weg bekommt `index.html` (die Oberfläche liest den Weg selbst).
+- Zwischenspeicher: Dateien unter `/assets/` `public, max-age=31536000, immutable`, alles andere `no-cache`.
+- Oberfläche: der Timer `oepnv-next-oberflaeche` startet alle 5 Minuten `/opt/oepnv-next/oberflaeche.sh`. Es fragt
+  GitHub nach dem neuesten Release von oepnvnet/frontend und lädt nur bei einem neuen. `frontend.tar.gz` wird neben
+  den aktuellen Stand entpackt, die Platzhalter `%%…%%` in `index.html` gesetzt (Adresse https://next.oepnv.net),
+  dann zeigt `aktuell` in einem Schritt auf den neuen Stand. Der vorige Stand bleibt liegen.
+
+```bash
+bash deploy/next/ausrollen.sh                      # Dateien, Timer, Oberfläche, Container, Prüfung
+ssh oepnv sudo bash /opt/oepnv-next/zurueck.sh     # Container und Caddyfile vor dem letzten Ausrollen
+ssh oepnv journalctl -u oepnv-next-oberflaeche     # was der Timer geholt hat
+```
+
+Sobald der zweite Stapel läuft, zeigt der Block `@next` in `deploy/proxy/Caddyfile` statt auf `oepnv-next:8080` auf
+dessen Auskunft, die den Ordner der Oberfläche selbst ausliefert; danach `/opt/oepnv-next` mit
+`docker compose down` abbauen und den Timer abschalten (`systemctl disable --now oepnv-next-oberflaeche.timer`).
+
+## Überwachung
+
+Compose-Projekt `/opt/oepnv-monitoring` (`deploy/monitoring`), Daten unter `/daten/oepnv/monitoring`.
+
+| Dienst | Aufgabe | Grenze | Weg |
+|---|---|---|---|
+| Prometheus 3.17 | sammelt alle 15 s | 1 GB, 1 Kern | Netze `deploy_default`, `oepnv-zweit`, Eingang (172.31.90.11) |
+| Grafana 13.4 | Dashboards | 384 MB, 1 Kern | Eingang (172.31.90.12) |
+| node_exporter | Werte der VM | 128 MB, 0,25 Kern | Netz des Hosts, hört nur auf 172.31.91.1:9100 |
+| cAdvisor | Werte je Container | 128 MB, 0,25 Kern | eigenes Netz |
+| Blackbox-Exporter 0.30 | ruft alle 30 s https://oepnv.net/ von außen ab (Job `seite`, für die Statusseite) | 32 MB, 0,1 Kern | eigenes Netz, ins Internet |
+
+Was Prometheus liest (`deploy/monitoring/prometheus/prometheus.yml`):
+
+- Sammler, Verarbeiter und Auskunft beider Stapel über die Netze der Stapel unter den Namen ihrer Container, mit dem
+  Label `stack` (`live` für `deploy`, `zweit` für `oepnv-zweit`). Der laufende Stapel meldet nur die älteren
+  Kennzahlen; Tafeln mit den neuen Namen bleiben bei `live` leer.
+- ClickHouse des zweiten Stapels über seinen eingebauten Endpunkt (Port 9363), nur die Werte des Dashboards. Der
+  laufende ClickHouse fehlt: sein eingebauter Endpunkt verlangt eine Änderung an seiner Konfiguration, und der einzige
+  nur lesende Benutzer (`editor`) darf die Systemtabellen nicht lesen. Seine Rechenzeit, seinen Speicher und seine
+  Plattenzugriffe zeigt cAdvisor, die Dauer der Abfragen die Go-Dienste.
+- Eingang (Caddy, Port 2020), VM, Container; von authentik, Prometheus und Grafana nur je ein paar Werte (zusammen
+  sparen die Filter rund 6 500 Reihen).
+
+Dashboards (Startseite ist „VM“): Aufzeichnung je Quelle, Verarbeitung, Öffentliche Seite,
+ClickHouse, VM, Eingang. Sie stehen als JSON in `deploy/monitoring/grafana/dashboards` und lassen sich in Grafana nicht
+speichern: ändern im Repo, dann ausrollen. Bei den Dashboards der Stapel wählt „Stapel“ zwischen live und zweit.
+
+Anmeldung: grafana.oepnv.net steht hinter forward_auth wie Prometheus, ohne Sitzung kommt nichts von Grafana an.
+Danach meldet Grafana selbst per OIDC bei authentik an (`generic_oauth`, kein Anmeldeformular, keine Basic-Auth, kein
+anonymer Zugang). Mitglieder von „oepnv Admins“ werden Grafana-Administratoren, alle anderen kommen nicht hinein.
+Benutzer ohne Mailadresse in authentik bekommen in Grafana `<Name>@auth.oepnv.net`. Der lokale `admin` (Kennwort in
+`.env`) ist nur für den Notfall:
+`docker compose exec grafana grafana cli admin reset-admin-password …` setzt es neu.
+
+Abstand und Aufbewahrung: Prometheus liest alle 15 s, so oft wie cAdvisor die Container misst; kurze Spitzen der
+Auskunft und des Sammlers bleiben so sichtbar, und die Rechenzeit dafür ist kaum messbar (siehe Kosten). Gemessen am
+17.12.2026: 5 600 gespeicherte Reihen (VM 1 800, Container 1 250, Eingang 700, zweiter Stapel ohne Auskunft 700,
+laufender Stapel 230), 375 Proben je Sekunde. Der erste Block (04:35 bis 06:00 UTC) belegt 4,1 MB für 1,85 Mio.
+Proben, 2,2 Byte je Probe samt Index: heute rund 75 MB am Tag. Mit der Auskunft des zweiten Stapels (üblich 4 300
+Reihen) werden es rund 10 000 Reihen und 130 MB am Tag. Prometheus behält 90 Tage, damit der Vergleich der Stapel und
+die Entwicklung über Monate in Grafana bleiben, und höchstens 12 GB, so viel wie 90 Tage bei 130 MB am Tag
+(`PROMETHEUS_AUFBEWAHRUNG`, `PROMETHEUS_HOECHSTENS` in `.env`). Was zuerst erreicht ist, gilt: wächst die Zahl der
+Reihen, kürzt die Grenze die Zeit, statt die Platte zu füllen.
+
+Kosten am 17.12.2026 (cAdvisor, Mittel über 10 Minuten): Überwachung 0,02 Kerne und 315 MB (Grafana 214, Prometheus
+67, cAdvisor 23, node_exporter 11), authentik 0,03 Kerne und 527 MB, next 11 MB. cAdvisor allein kostet 0,3 % eines
+Kerns, der Blackbox-Exporter 0,03 % und 10 MB.
+
+```bash
+bash deploy/monitoring/ausrollen.sh                        # Dateien, Abbilder, starten, alle Ziele prüfen
+ssh oepnv sudo bash /opt/oepnv-monitoring/zurueck.sh       # Stand vor dem letzten Ausrollen, Messwerte bleiben
+```
+
+`ausrollen.sh` endet mit Fehler, wenn Prometheus oder Grafana nicht gesund werden oder Prometheus ein Ziel außerhalb
+des zweiten Stapels nicht erreicht; fehlende Ziele des zweiten Stapels nennt es nur. Ordner, die in Container
+eingebunden sind (`prometheus`, `grafana`, bei authentik `blueprints`), leeren und füllen die Skripte nur: ein ersetzter
+Ordner bliebe im laufenden Container der alte. Deshalb bindet `compose.yml` immer nur ganze Ordner ein.
+
+## Statusseite
+
+status.oepnv.net zeigt öffentlich und ohne Anmeldung, ob die Seite antwortet, ob die Quellen ankommen, ob die
+Verarbeitung nachkommt und ob die Zahlen aktuell sind, dazu je Teil 90 Tage als Reihe von Tagen und die Störungen,
+die sich aus den Messwerten ergeben. Niemand schreibt Störungstexte; keine Mails, keine Push-Meldungen.
+
+| Merkmal | Wert |
+|---|---|
+| Code | Dienst `cmd/statusseite`, Logik `internal/statusseite`, Seite (Svelte mit `@oepnvnet/style`) `internal/statusseite/seite` |
+| Compose-Projekt | `/opt/oepnv-status` (`deploy/status`), Container `oepnv-status-status-1`, 172.31.90.14 im Netz des Eingangs, Name `oepnv-status`, kein Port auf der VM |
+| Abbild | gebaut auf der VM aus dem eingecheckten Stand (`oepnv-status:<Commit>`), in `.env` über seine ID (`STATUS_ABBILD=sha256:…`); Grundabbilder im Dockerfile über den Digest |
+| Grenzen | 64 MB, 0,25 Kern, 64 Prozesse, `GOMEMLIMIT` 48 MiB; Wurzel nur lesbar, alle Fähigkeiten entzogen, no-new-privileges, Protokolle 3 × 10 MB |
+| Abhängig von | nur Prometheus (`oepnv-prometheus:9090`); fällt die öffentliche Seite aus, zeigt sie das |
+| Stapel | `STATUS_STAPEL` in `/opt/oepnv-status/.env` (Vorgabe `live`): das Label `stack` des Stapels hinter oepnv.net |
+| Kosten (17.12.2026) | 0,0008 Kerne, 6 MiB; Abfragen an Prometheus je 30 s zusammen 45 ms, Verlauf je 5 min 12 ms |
+
+```bash
+bash deploy/status/ausrollen.sh                       # Stand HEAD bauen (ein Kern, 2 GB), starten, prüfen; sonst zurück
+ssh oepnv sudo bash /opt/oepnv-status/zurueck.sh      # Abbild und compose.yml vor dem letzten Ausrollen
+```
+
+Seite und Schnittstelle: `GET /` liefert die Seite mit dem Stand als JSON im HTML (kein zweiter Abruf, kein
+Flackern), `GET /status.json` denselben Stand, beide `Cache-Control: public, max-age=30` mit ETag. Der Dienst fragt
+Prometheus selbst alle 30 Sekunden (Zustand) und alle 5 Minuten (Verlauf der letzten halben Stunde); Besucher lösen
+keine Abfrage aus. Beim Start liest er 90 Tage in Stücken von 10 Tagen. Die Antwort nennt nur Zustände, Zeiten und die
+Namen der Quellen, wie Besucher sie kennen („Echtzeit VBB“, Liste in `internal/statusseite/quellen.go`), keine Dienste,
+Adressen, Kennzahlen oder etwas über Besucher; der Dienst schreibt kein Zugriffsprotokoll.
+
+Was als gestört gilt (`internal/statusseite/bewertung.go`):
+
+| Teil | gut | gestört | ausgefallen |
+|---|---|---|---|
+| Seite | Abruf von https://oepnv.net/ (Blackbox, alle 30 s) gelingt | | in 5 Minuten misslingt mehr als jeder fünfte Abruf; ohne Blackbox-Werte zählt `up` der Auskunft |
+| Aufzeichnung | jede Quelle kam innerhalb ihrer Grenze | einige Quellen nicht | alle nicht, oder der Sammler ist für Prometheus nicht erreichbar |
+| Verarbeitung | Rückstand (letzter Abruf minus zuletzt verarbeiteter Datensatz) unter 15 Minuten | bei einigen Quellen mehr, oder `verarbeitet_fehler` | bei allen, oder der Verarbeiter ist nicht erreichbar |
+| Auswertung | was die Auskunft in ClickHouse sieht (`daten_stand_sekunden`), liegt höchstens 20 Minuten hinter dem letzten Abruf | bei einigen Quellen mehr | bei allen |
+
+Die Grenze einer Quelle folgt aus ihrem üblichen Abstand: der Median ihres Alters über 7 Tage ist etwa der halbe
+Abstand, sechsmal der Median (drei ausgefallene Abrufe, wie `status.gesund_nach_intervallen`) gilt als gestört,
+mindestens 10 Minuten; Quellen, die seltener als stündlich kommen, frühestens nach 26 Stunden. Der letzte Abruf ist
+der jüngere von `letzter_erfolg_sekunden` (Sammler) und `verarbeitet_letzte_zeit_sekunden`, denn der Sammler kennt nach
+einem Neustart Quellen erst nach ihrem nächsten Abruf. Ein Teil, den der Stapel nie meldet, fehlt auf der Seite: die
+Auswertung erscheint erst mit einer Auskunft ab 0.3.7 (beim laufenden Stapel also nach dem Wechsel).
+
+Verlauf und Störungen: eine Probe je 5 Minuten. Ein Tag (Europe/Berlin) ist schlecht ab 15 Minuten Ausfall, zäh bei
+jeder anderen Störung, ohne Probe leer. Eine Störung reicht von der ersten gestörten Probe bis zur ersten guten;
+Proben ohne Messwerte unterbrechen sie nicht. Die Seite zeigt gute Tage grau, gestörte farbig, Tage ohne Messung als
+niedrigen Strich (`Tagesreihe` in oepnvnet/style). Messwerte gibt es seit dem 17.12.2026 (Beginn der Überwachung);
+Prometheus behält 90 Tage, so weit reicht auch der Verlauf.
+
+Fällt Prometheus aus, zeigt die Seite nach 3 Minuten „Gerade keine Messwerte“ und die Zeit der letzten Messung. Zum
+Ausprobieren auf dem Rechner: Tunnel `ssh -L 19090:172.31.90.11:9090 oepnv`, dann in `internal/statusseite/seite`
+`npm run build` und `STATUS_PROMETHEUS=http://127.0.0.1:19090 STATUS_SEITE=dist STATUS_ADRESSE=127.0.0.1:8095 go run ../../../cmd/statusseite`.
+
+Beim Wechsel von oepnv.net auf den zweiten Stapel: in `/opt/oepnv-status/.env` `STATUS_STAPEL=zweit` setzen und
+`docker compose -f /opt/oepnv-status/compose.yml up -d` (der Verlauf davor bleibt der des laufenden Stapels).
+
+## Härtung der VM
+
+Stand 17.12.2026. Dateien unter `deploy/vm`.
+
+Firewall (`oepnv-sperre`, systemd-Unit `oepnv-sperre.service`, startet nach Docker und NetBird und mit Docker neu):
+
+- Docker veröffentlicht 8083 (öffentlicher Port der laufenden Auskunft, `FS_AUSKUNFT_OEFFENTLICH=0.0.0.0:8083`) und
+  8090 (Eingang) auf allen Adressen der VM. Nach den Regeln von Docker waren sie für das private Netz der VM (eth0,
+  10.60.0.0/24) offen; aus jedem Docker-Netz über die Adressen der VM erreichbar (geprüft), an der Länder-Sperre vorbei
+  und mit selbst gesetztem `X-Forwarded-For`. Eine Regel in `DOCKER-USER` verwirft jetzt neue Verbindungen, die Docker auf diese Ports umlenkt
+  und die nicht aus `wt0` kommen. Der Weg der Besucher (Umlenkung aus `wt0` auf den Eingang) und der Notweg
+  (`systemctl stop oepnv-proxy-eingang`: `wt0` direkt auf 8083) bleiben offen, ebenso `127.0.0.1:8083` und
+  `127.0.0.1:8090` auf der VM (docker-proxy) und Verbindungen innerhalb eines Docker-Netzes (Eingang zu `auskunft:8083`).
+  Kein Container wurde dafür neu erstellt.
+- Auf eth0 nimmt die VM neue TCP-Verbindungen nur für SSH an (vorher offen: LLMNR 5355, node_exporter auf
+  172.31.91.1:9100 für Nachbarn im Netz); UDP 5355 ist zu. Anderes UDP bleibt offen, NetBird braucht es.
+- Einrichten oder ändern: `bash deploy/vm/sperre-anwenden.sh`. Es prüft vorher https://oepnv.net/ und dass die
+  Prüfung aus einem Docker-Netz 8083 erreicht, stellt einen Zeitgeber, der die Regeln nach 60 Sekunden wieder
+  herausnimmt, setzt sie, prüft https://oepnv.net/, den Prüfweg auf status.oepnv.net und dass 8083 und 8090 aus einem
+  Docker-Netz nicht mehr antworten, und schaltet erst dann die Unit ein und den Zeitgeber ab. Den Zeitgeber selbst
+  am 17.12.2026 einmal ablaufen lassen: nach 10 Sekunden waren die Regeln weg. Zurück von Hand:
+  `sudo systemctl disable --now oepnv-sperre`; Zähler: `sudo oepnv-sperre zeige`.
+- Nicht geprüft: dass die Regeln einen Neustart von Docker überstehen (`PartOf=docker.service` setzt sie neu; Docker
+  neu zu starten hieße, den laufenden Stapel anzuhalten).
+
+Container (Stand je Compose-Projekt; ✓ erfüllt):
+
+| Projekt | Wurzel nur lesbar | Fähigkeiten | no-new-privileges | Abbild mit Digest | Protokolle | Grenzen |
+|---|---|---|---|---|---|---|
+| oepnv-proxy (Caddy) | ✓ | ✓ (nur NET_BIND_SERVICE) | ab nächstem Erstellen | ab nächstem Erstellen | Vorgabe des Daemons 5 × 50 MB, ab nächstem Erstellen 3 × 10 MB | ✓ |
+| oepnv-anmeldung | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| oepnv-monitoring | ✓ | ✓ (cAdvisor seit 17.12. nur SYSLOG und DAC_READ_SEARCH) | ✓ (cAdvisor seit 17.12.) | ✓ | ✓ | ✓ |
+| oepnv-next | ✓ | ✓ (nur NET_BIND_SERVICE) | ✓ seit 17.12. | ✓ | ✓ | ✓ |
+| oepnv-zweit | ✓ | ✓ | ✓ | ClickHouse ✓; die Go-Dienste als `oepnv-zweit:aktuell` (auf der VM gebaut, Stand in `/opt/oepnv-zweit/stand`, #61) | ✓ | ✓ |
+| oepnv-status | ✓ | ✓ | ✓ | ✓ (Abbild-ID) | ✓ | ✓ |
+| beszel-agent (`/opt/beszel-agent`, `deploy/beszel`) | ✓ seit 17.12. | ✓ seit 17.12. | ✓ seit 17.12. | ✓ seit 17.12. | ✓ seit 17.12. | 64 MB, 0,25 Kern seit 17.12. |
+| deploy (laufender Stapel) | – | – | – | ClickHouse nur `25.8`, Go-Dienste `fahrtenschreiber:lokal` | Vorgabe des Daemons | ✓ |
+
+Der Eingang läuft weiter mit dem Container vom 16.12.2026 (er wird nie neu erstellt, sonst reißen Verbindungen ab);
+`deploy/proxy/compose.yml` und `deploy/proxy/cache/compose.yml` tragen Digest, no-new-privileges, Protokollgrenze und
+`127.0.0.1:8090` und gelten beim Wechsel auf den Eingang mit Zwischenspeicher. Der laufende Stapel bleibt unverändert;
+der zweite Stapel, der ihn beim Wechsel ersetzt, erfüllt alles bis auf das Abbild über den Digest.
+
+Weiteres auf der VM:
+
+| Punkt | Stand |
+|---|---|
+| Lauschende Ports | auf allen Adressen nur SSH (22), docker-proxy 8083 und 8090 (Firewall oben), LLMNR 5355 (Firewall oben); NetBird auf seiner Adresse im VPN; alles andere auf 127.0.0.1 oder dem Gateway eines Docker-Netzes |
+| SSH | von außen Port 2240 (Weiterleitung auf 22 der VM), nur Schlüssel; seit 17.12. ohne X11-Weiterleitung, höchstens 3 Versuche, 30 s bis zur Anmeldung (`deploy/vm/sshd-oepnv.conf` als `/etc/ssh/sshd_config.d/oepnv.conf`). root darf sich mit Schlüssel anmelden (#58) |
+| Updates | `unattended-upgrades` spielt die Sicherheitsupdates von Debian täglich ein, ohne Neustart; Docker kommt aus dem Repo von Docker und wird nicht automatisch erneuert (ein Update startete alle Container neu, #60) |
+| Neustart | ein neuer Kern wartet (`/var/run/reboot-required`); ein Neustart hält alle Stapel an und braucht ein Fenster (#59) |
+| Protokolle | Docker `json-file`, Vorgabe 5 × 50 MB je Container, die eigenen Projekte 3 × 10 oder 20 MB; Container-Protokolle zusammen 9 MB; Journal höchstens 500 MB (`deploy/vm/journald-oepnv.conf`) |
+| Platte | `/` 48 % von 32 GB, `/daten` 34 % von 500 GB |
+| Aufgeräumt | Build-Cache älter als 7 Tage (435 MB), ein verwaistes Volume mit dem Fingerabdruck eines früheren Beszel-Agents (gesichert in `/root/archiv`). Behalten: die Rückweg-Abbilder des laufenden Stapels (`fahrtenschreiber:vor-*`), die drei jüngsten `oepnv-zweit:*`, die Abbilder für den Eingang mit Zwischenspeicher, die angehaltenen BuildKit-Container `oepnv-zweit-bau` und `oepnv-status-bau` (die Ausrollen-Skripte starten sie zum Bauen) |
 
 ## Verarbeitung in ClickHouse
 
@@ -236,12 +676,109 @@ und rückblickend bestmöglich.
   Beginn des Ladens. Beendete Anfragen stehen als Info „Kartenanfrage beendet“ im Log.
 - Profiler nur am internen Port: `curl -o cpu.prof "127.0.0.1:8082/debug/pprof/profile?seconds=60"`,
   auswerten mit `go tool pprof -top cpu.prof`; Speicher unter `/debug/pprof/heap`.
-- Speicher: `FS_AUSKUNFT_SPEICHER` und `FS_AUSKUNFT_GOMEMLIMIT` (oepnv.net: 16g und 14GiB). Mit
-  DELFI-Original als Fahrplan und drei Tagen Echtzeit belegt die Auskunft rund 3,7 GiB (07.10.2026, nach
-  geteilten Fahrtinhalten und `auskunft.speicher_zurueckgeben`; vorher 6,6 GiB).
+- Speicher (seit Version 0.3.24): Jeder Zwischenspeicher hat eine Grenze und meldet seine Größe unter
+  `fahrtenschreiber_zwischenspeicher_bytes{speicher}`:
+
+  | Speicher | Grenze |
+  |---|---|
+  | Echtzeit der Tage (`tage`) | `tage_im_speicher` Tage und `echtzeit_max_aenderungen` Änderungen |
+  | Kartenlagen (`karte`) | `karte_zwischenspeicher_mb` (256 MB; eine Lage für ganz Deutschland mit allen Verkehrsmitteln rund 80 MB) |
+  | Reisen abgeschlossener Tage (`reise_einzeln`) | `reise_einzeln_speicher_mb` (32 MB) |
+  | gepackte Antworten (`gepackt`) | `antworten_gepackt_mb` (64 MB) |
+  | Antworten der Abfragen (`abfrage`) | `editor.zwischenspeicher_max_mb` |
+  | Reisezeiten (`reise_zeiten`) | `reise_zeiten_speicher` Ergebnisse |
+  | aktive Fahrten je Tag | 40 Tage (je rund 3,7 MB) |
+
+  Kleiner geworden: Wege der Gleis- und Straßendatei bleiben kodiert im Speicher (375 → 121 MiB, gemessen mit den
+  Dateien vom 13.12.2026), Texte des Fahrplans liegen in großen Blöcken (nach dem Laden aus ClickHouse 1,3 statt
+  10,7 Mio. Objekte, 112 MiB weniger), Fahrten nach trip_id in einer Liste statt einer Map (100 → 14 MiB).
+- Speicherbereinigung: `GOGC` bleibt bei 100, `GOMEMLIMIT` steht auf dem lebenden Heap mal rund 1,3. Gemessen am
+  17.12.2026 mit dem Programm und aufgenommenen Daten (Fahrplan, 20 Tage Echtzeit, Anfragen an Tafel, Karte und Reise
+  im Wechsel, Windows-PC, Werte des Prozesses):
+
+  | Programm und Einstellung | Speicher nach dem Laden | unter Last | Rechenzeit |
+  |---|---|---|---|
+  | vor diesen Änderungen, `GOGC=100`, `GOMEMLIMIT=12500MiB` (wie auf der VM) | 2,74 GiB | 7,85 GiB, bleibt | 146 s |
+  | neu, `GOGC=100`, `GOMEMLIMIT=12500MiB` | 2,75 GiB | 5,13 GiB | 151 s |
+  | neu, `GOGC=50` | 2,71 GiB | 4,17 GiB | 177 s |
+  | neu, `GOGC=25` | 2,46 GiB | 3,36 GiB | 187 s |
+  | neu, `GOGC=100`, `GOMEMLIMIT=3500MiB` | 2,75 GiB | 3,43 GiB | 154 s |
+
+  Für oepnv.net mit 31 Tagen: `FS_AUSKUNFT_GOMEMLIMIT=4800MiB` und `FS_AUSKUNFT_SPEICHER=6g` (die Vorgaben in
+  `compose.yml`) statt 12,5 GiB und 16g. Geschätzt, nicht gemessen: 31 statt 20 Tage legen rund 0,7 GB zu (rund
+  60 MB je Tag), dazu Gleis- und Straßenwege (121 MiB) und die Zwischenspeicher bis zu ihren Grenzen; der lebende
+  Heap liegt dann bei rund 3,7 GB. Steigt er über `GOMEMLIMIT`, räumt Go häufiger auf (höchstens die Hälfte der
+  Rechenzeit), bis `FS_AUSKUNFT_SPEICHER` erreicht ist; der Wächter meldet vorher 85 % der Grenze.
 - Prüfung der Suche nur am internen Port: `/debug/fahrt?tag=2026-10-06&linie=ICE%2018&halt=Hamburg` zeigt je
   Halt Soll, Ist und „bedient“, wie die Suche sie sieht; `/debug/zugang?ort=Hamburg%20Hbf` die Halte, mit
   denen Start oder Ziel beginnen, samt Fußwegen.
+
+### Neustart und Aktualisieren ohne Unterbrechung
+
+- Ablauf beim Start: Fahrplan (aus der Fahrplandatei, sonst aus ClickHouse), dann die Echtzeit der Tage für „jetzt“
+  (heute, kurz nach Mitternacht auch gestern; offene Tage kommen immer aus ClickHouse, rund 15 s für einen ganzen
+  Tag), danach im Hintergrund die abgeschlossenen Tage aus den Tagesdateien.
+- `GET /bereit` (interner und öffentlicher Port) antwortet erst mit 200, wenn Fahrplan und die Tage für „jetzt“ im
+  Speicher liegen; vorher 503 mit `fehlt` (etwa `["Echtzeit 2026-12-17"]`), immer mit `Cache-Control: no-store`.
+  `/health` bleibt die Prüfung, ob der Dienst lebt (200, sobald der Fahrplan da ist).
+- Neue Fassung ohne Unterbrechung für Besucher:
+  1. Die neue Auskunft als zweiten Container neben der alten starten, mit demselben Ordner `auskunft.tag_dateien`
+     (sie liest Fahrplan und Tagesdateien von dort; beide schreiben Dateien nur über eine Zwischendatei und
+     Umbenennen, gleichzeitiges Schreiben ist so unschädlich). Speicher: während des Wechsels laufen beide.
+  2. Warten, bis `curl -fs http://<neu>:8083/bereit` 200 liefert.
+  3. Im Eingangsproxy beide Ziele eintragen, die alte zuerst, mit Prüfung über `/bereit`, etwa in Caddy:
+     ```
+     reverse_proxy auskunft-alt:8083 auskunft-neu:8083 {
+         lb_policy first
+         lb_try_duration 10s
+         health_uri /bereit
+         health_interval 2s
+         header_up X-Forwarded-For {header.X-Forwarded-For}
+     }
+     ```
+  4. Die alte Auskunft beenden (`docker stop` schickt SIGTERM; laufende Anfragen enden innerhalb von
+     `status.abschaltfrist`). Neue Verbindungen gehen sofort an die neue, abgewiesene Versuche wiederholt der Proxy
+     innerhalb von `lb_try_duration`.
+  5. Später das Ziel im Proxy auf die neue allein stellen. Rückweg: die alte wieder starten, sie wird nach
+     `/bereit` von selbst wieder Ziel.
+  Laufende Rechnungen von `/reise/zeiten` in der alten Auskunft gehen dabei verloren; die Seite fragt neu und die
+  neue Auskunft rechnet sie (fertige Ergebnisse liegen in ClickHouse).
+
+### Eingang mit Zwischenspeicher (vorbereitet, nicht in Betrieb)
+
+`deploy/proxy/cache/` enthält einen Eingang, der die Antworten der öffentlichen Seite nach ihren Köpfen
+zwischenspeichert (siehe „Zwischenspeicher und Köpfe“): nginx 1.29 statt Caddy, über den Digest festgelegt, dazu der
+`nginx-prometheus-exporter` für Zähler. Er übernimmt alles aus `deploy/proxy/Caddyfile`: dieselben Namen (auth, next
+mit Anmeldung über authentik, grafana/prometheus/status als Platzhalter, Bluesky unter oepnv.net, alles andere die
+öffentliche Seite), dieselbe feste Adresse und dieselben Netze, `X-Forwarded-For` unverändert.
+
+- Zwischenspeicher: nur für die öffentliche Seite, Schlüssel ohne Namen (alle Namen zeigen dieselbe Seite), höchstens
+  2 GB auf einem Volume und 32 MB Schlüssel; veraltete Einträge prüft nginx mit `If-None-Match` (die Auskunft antwortet
+  304) und liefert währenddessen den alten Stand (`stale-while-revalidate`, `proxy_cache_background_update`); gleiche
+  Anfragen zugleich gehen nur einmal an die Auskunft (`proxy_cache_lock`). Die Kopfzeile `X-Cache` zeigt HIT, MISS,
+  STALE, UPDATING oder REVALIDATED.
+- Geprüft am 17.12.2026 mit einem Stub, der die Köpfe der Auskunft sendet (`internal/frische`): Treffer innerhalb von
+  max-age, veraltete Antwort in 3 ms mit Erneuern im Hintergrund, getrennte Formen je `Accept-Encoding` (gzip, zstd,
+  ungepackt) mit eigenen ETags, 304 bei bekanntem ETag, `private` und Fehler nicht gespeichert, `X-Forwarded-For`
+  unverändert, Namen, Anmeldung (302 zur Anmeldung ohne Sitzung, mit Sitzung Benutzer an next), Bluesky nur unter
+  oepnv.net. 3 GB in 60 s durch den Zwischenspeicher: kein abgebrochener Abruf, nginx 27 MiB.
+- Zähler: statt `caddy_http_*` liefert der `zaehler` `nginx_*` (Verbindungen, Anfragen) auf Port 9113; Dauer und Größe
+  je Route meldet die Auskunft selbst. Prometheus muss das Ziel umstellen.
+- Wechsel (nur auf Ansage, mit einem Rückweg, der von selbst greift): Dateien nach `/opt/oepnv-proxy` neben die
+  bisherigen legen, `docker compose -f cache/compose.yml config` prüfen, dann in einem Schritt umschalten und prüfen:
+  ```bash
+  cd /opt/oepnv-proxy
+  docker compose down && docker compose -f cache/compose.yml up -d
+  ok=; for i in $(seq 1 30); do
+    c=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: oepnv.net' 172.31.90.2/robots.txt)
+    [ "$c" = 200 ] && ok=1 && break; sleep 1
+  done
+  [ -n "$ok" ] || { docker compose -f cache/compose.yml down; docker compose up -d; }
+  ```
+  Danach prüfen: `curl -sI -H 'Host: oepnv.net' 172.31.90.2/karte/konfig | grep -i 'x-cache\|cache-control'` (zweimal:
+  MISS, dann HIT), `X-Forwarded-For` in den Zählern der Auskunft, Anmeldung auf next. Zurück: `docker compose -f
+  cache/compose.yml down && docker compose up -d`. Die festen Verbindungen des vorgeschalteten Proxys bleiben beim
+  Wechsel des Containers nicht bestehen; der Wechsel trennt laufende Abrufe einmal.
 
 ### Reisezeiten (Sicht „Reise“, seit 10.10.2026)
 
@@ -249,6 +786,18 @@ und rückblickend bestmöglich.
   NDJSON (Schritte, zuletzt `ergebnis` oder `fehler`). Je Abfahrtszeit im Raster (`auskunft.reise_zeiten_raster_min`)
   und abgeschlossenem Tag: Plan suchen, ihn mit `Reisender.fahre` in Wirklichkeit fahren, bei einem Riss die
   nächstbeste Verbindung nach Ist-Zeiten.
+- Jede Fahrt (`ergebnis.abfahrten[].fahrten[]`) nennt die Fahrten ihres Plans als `abschnitte`
+  (`linie`, `von`, `nach` mit dem Namen der Station, `soll_ab`, `soll_an`, `ist_ab`, `ist_an` als `HH:MM`, `ausfall`),
+  ohne Fußwege. `ist_*` sind `null` ohne Echtzeit oder bei Ausfall; sie stehen auch für Abschnitte nach einem Riss,
+  die der Reisende nicht mehr fuhr, damit die Seite je Abschnitt zählen kann, wie oft er zu spät kam. Mit
+  `gerissen` nennt `riss` den Halt, an dem der Plan riss: den geplanten Ausstieg der zuletzt gefahrenen Fahrt
+  (gleich `abschnitte[k].nach`), ohne gefahrene Fahrt den Einstieg der ersten.
+- Fuhr der Reisende (nach Plan oder nach dem Riss) mit einem Verkehrsmittel ohne Echtzeit, ist der Ausgang
+  unbekannt: `ohne_echtzeit: true` und `ist_min: null`. Vorher stand dort das Soll dieser Fahrt, und die Reise zählte
+  als pünktlich. `ist_min: null` ohne `ohne_echtzeit` heißt weiter: nicht angekommen. Gemessen auf der Aufnahme
+  13.11. bis 15.12.2026 (7 bis 9 Uhr, 18 Tage): Kassel Hbf → Göttingen 129 von 144 Fahrten ohne Echtzeit (RE98 und
+  RT5 bis Wilhelmshöhe; Tage vor dem Fahrplanwechsel am 13.12. haben kaum passende Echtzeit, Issue #19), Berlin Hbf →
+  Potsdam Hbf 13 von 144.
 - Jede Rechnung läuft als Auftrag unabhängig von der Verbindung (höchstens `auskunft.reise_zeiten_auftraege`
   zugleich, längstens `auskunft.reise_zeiten_frist`); gleiche Anfragen teilen sich einen. Mit `fortschritt=1`
   antwortet die Auskunft in Abschnitten von `auskunft.reise_zeiten_abschnitt` (Vorgabe 2 s) und schließt mit
@@ -284,15 +833,61 @@ und rückblickend bestmöglich.
   12.10.2026, siehe „Fahrten ohne Sollzeiten“). Sind es mehr als `tag_dateien_max_abweichend` (1000), kommt der
   Tag aus ClickHouse. Dateien, die `tag_dateien_tage` (35) zurückliegen, löscht die Auskunft.
   **Nach einer Änderung am Laden der Echtzeit `auskunft.tag_dateien_stand` erhöhen.**
+- Fahrplandatei (seit Version 0.3.15): Neben den Tagesdateien liegt der fertig vorbereitete Fahrplan
+  (`fahrplan-<auskunft.fahrplan_quelle>.fsplan`, Sollzeiten ersetzt, Gattungen aus IRIS, Linien ohne Gleis als Bus).
+  Beim Start fragt die Auskunft ClickHouse nur nach der neuesten Version; passt die Datei dazu, liest sie den
+  Fahrplan von dort. Gemessen am 17.12.2026 mit dem DELFI-Fahrplan (3,64 Mio. Fahrten, 40 Mio. Halte): Datei 185 MB,
+  aus ClickHouse 17 bis 20 s (darin eine Abfrage über 4,6 GiB), aus der Datei 2,2 s, danach 1,5 s für die Fußwege. Die Datei gilt nicht mehr bei
+  einer neuen Version, anderer Quelle oder anderen Einstellungen der Vorbereitung (`sollzeiten_*`,
+  `echtzeit_zuordnung`-Regeln, `linien_ohne_gleis`, `iris_gattungen*`); dann lädt die Auskunft aus ClickHouse und
+  schreibt die Datei neu. Logs: „Fahrplan aus der Fahrplandatei gelesen“, „Fahrplandatei geschrieben“, „Fahrplandatei
+  passt nicht“. Die Gattungen aus IRIS und die Typen aus der Streckendatei sind so alt wie die Datei, wie bei einer
+  Auskunft, die seit dem Laden der Version läuft. Von Hand erneuern: Datei löschen und die Auskunft neu starten.
+
+## Zwischenspeicher und Köpfe
+
+Seit Version 0.3.21 setzt eine gemeinsame Schicht (`internal/frische`) für jede Antwort der Auskunft
+`Cache-Control`, einen starken `ETag`, beantwortet `If-None-Match` mit 304 und packt Text ab 1 KiB mit zstd oder gzip
+(nach `Accept-Encoding`, mit `Vary: Accept-Encoding`; jede gepackte Form hat ihren eigenen ETag mit `-zs` bzw. `-gz`).
+Jede Route nennt bei der Anmeldung ihre Klasse; ohne Klasse lässt sie sich nicht anmelden, und
+`TestAuskunftNurMitKlassen` findet jede Stelle, die die Schicht umgeht. Fehler (4xx, 5xx) und Weiterleitungen tragen
+immer `no-store`. Antworten auf POST bekommen keinen ETag.
+
+| Klasse | Cache-Control (Vorgaben) | Routen |
+|---|---|---|
+| abgeschlossen | `public, max-age=86400, stale-while-revalidate=604800` (`auskunft.cache_abgeschlossen`, `cache_abgeschlossen_veraltet`) | Klasse „nach Tag“ über abgeschlossene Tage |
+| nach Tag | wie „laufend“, über abgeschlossene Tage wie „abgeschlossen“ | `/karte/tafel` (Fenster vor gestern), `/reise/einzeln` (Vortag bis Ende von `max_reisedauer` vor gestern), `/karte/lage`, `/karte/halt`, `/karte/baustellen`, `/karte/baustelle` (Fenster samt `verspaetung_puffer` vor gestern), `/karte/anschluesse` (`bis` vor gestern), `/karte/prognosen`, `/muster/zahlen`, `/muster/zusammenhang` (`tag` abgeschlossen bzw. fest), `/vorschau.png`, `/teilen/{z}/vorschau.png` (Zeitraum vor heute) |
+| laufend | `public, max-age=5, stale-while-revalidate=30` (`auskunft.cache_laufend`, `cache_laufend_veraltet`) | `/start/zahlen`, `/start/live`, `/karte/konfig`, `/karte/warnungen` |
+| Minute | `public, max-age=60, stale-while-revalidate=60` | `/erkunden/…`, `/muster/…` (POST), `/editor/…`, `/muster/nutzung`, `/muster/anlagen/uebersicht`, `/muster/anlagen/meldungen` |
+| Stunde | `public, max-age=3600, stale-while-revalidate=3600` | `/reise/zeiten` (Ergebnis bis gestern), `/karte/namen`, `/karte/strecken-odbl.json.gz`, `/teilen/{z}`, `/robots.txt`, `/sitemap.xml` |
+| Datei | `public, max-age=31536000, immutable` | `/assets/…` (Hash im Namen) |
+| Seite | `no-cache` (jedes Mal fragen, unverändert 304) | `/`, `/ort/…`, `/verbindung`, `/zahlen`, Dateien der obersten Ebene, Weiterleitungen alter Adressen |
+| privat | `private, no-store` | `POST /statistik/ereignis` |
+| nie | `no-store` | `/reise/zeiten?fortschritt=1` (Abschnitte), `/bereit`, `/health`, `/metrics`, `/reise`, `/debug/…`, `/fakten/neu`, unbekannte Adressen |
+
+- ETag abgeschlossener Tage ohne Rechnung: Tafel, Reise und Karte über abgeschlossene Tage bilden ihren ETag aus
+  Fassung des Programms, Fahrplan und Stand der Tagesdateien (`tag_dateien_stand`, Echtzeitplan, Raster) und der
+  Anfrage. Kennt der Browser oder der Proxy diesen Stand, antwortet die Auskunft 304, bevor sie etwas rechnet. Andere
+  Antworten bekommen einen ETag aus ihrem Inhalt (xxhash).
+- Gepackte Antworten mit festem ETag bleiben bis `auskunft.antworten_gepackt_mb` (64 MB) im Speicher (Zähler
+  `fahrtenschreiber_zwischenspeicher_*{speicher="gepackt"}`), damit dieselbe große Antwort nicht jedes Mal neu gepackt
+  wird.
+- Die Länder-Sperre antwortet mit 403 und `no-store`; ein Zwischenspeicher davor kann gesperrten Besuchern aber schon
+  gespeicherte öffentliche Antworten geben (alle Antworten außer „privat“ sind für alle gleich).
 
 ## Zahlen live
 
 - Die Sicht „Zahlen“ aktualisiert sich selbst, solange sie offen und sichtbar ist:
   - **Livezahlen** alle `editor.ansicht_zahlen_live_ms` (3000; 0 schaltet ab): Datenpunkte, Rate je Sekunde, Größe der
     Datenbank, Änderungen je Echtzeitquelle und die Tabellen. Quelle ist `GET /start/live`; der Dienst misst höchstens
-    alle `auskunft.live_takt` (2 s, `system.parts` und ein Zähler je Quelle, einige Millisekunden) und rechnet die Rate
-    aus den Messungen der letzten `auskunft.live_fenster` (3 Minuten). Die Quellen liefern in Paketen (DELFI alle 2
-    Minuten), ein langes Fenster glättet. Der Zähler läuft zwischen den Messungen mit der Rate weiter und springt nie zurück.
+    alle `auskunft.live_takt` (2 s, `system.parts` und ein Zähler je Quelle, einige Millisekunden), gleich wie viele
+    Besucher fragen, und rechnet die Rate aus den Messungen der letzten `auskunft.live_fenster` (3 Minuten). Die Quellen
+    liefern in Paketen (DELFI alle 2 Minuten), ein langes Fenster glättet. Der Zähler läuft zwischen den Messungen mit
+    der Rate weiter und springt nie zurück.
+  - Seit Version 0.3.19 misst der Takt nur, solange in den letzten `auskunft.live_ruhe` (Vorgabe 1 Minute) jemand
+    `/start/live` gefragt hat; sonst einmal je `live_fenster`, damit die Rate für den nächsten Besucher einen Bezug hat.
+    Vorher maß er rund um die Uhr: 1.080 Abfragepaare je Stunde, 2.057 s ClickHouse in 7 Tagen. Die Antwort trägt
+    die Klasse „laufend“ (siehe „Zwischenspeicher und Köpfe“), ein Zwischenspeicher davor beantwortet die übrigen Abrufe.
   - **Alle Abschnitte** alle `editor.ansicht_zahlen_auffrischen_s` (60; 0 schaltet ab) im Hintergrund, ohne Ladeanzeige und
     ohne neue Wachstumsanimation; nicht, solange ein Element des Inhalts den Fokus hat. Die Güte der Prognosen bleibt stehen.
 
@@ -387,15 +982,28 @@ und rückblickend bestmöglich.
   `editor.quellcode_url` (Link „Quellcode“ in der Kopfzeile, neben dem Hinweis „Betrieben mit oepnv.net“; bei einer veränderten Fassung auf deren Quellcode setzen),
   dazu Open Graph, Twitter-Karte und strukturierte Daten (schema.org `WebApplication`). Vorschaubild der Startseite:
   `/vorschau.png` (der Tag, den die Anwendung beim Öffnen zeigt, für ganz Deutschland).
-- `/robots.txt` erlaubt alles und nennt `/sitemap.xml`; die Sitemap nennt die Startseite unter `seo_adresse`.
+- Je Seite (seit Version 0.3.25): `%%TITEL%%`, `%%BESCHREIBUNG%%`, `%%KANON%%` und `%%BILD%%` setzt die Auskunft für
+  jede Anfrage nach der Adresse. Der Kanon ist `seo_adresse` plus die Adresse in der Form der Oberfläche
+  (`src/lib/weg.svelte.js`): nur die Parameter, die die Seite kennt, mit gültigen Werten, ohne Vorgaben, in fester
+  Reihenfolge. Titel: Startseite mit `tag` „Pünktlichkeit am 16. Dezember 2026“; `/ort/<Name>` „<Name>: wie pünktlich
+  Bus und Bahn fahren“ (mit `tag` „… am <Tag> fuhren“) und als Beschreibung der Satz des Teilen-Bilds, wenn er in
+  300 ms vorliegt; `/verbindung?von=A&nach=B` „Von A nach B: wann am besten losfahren“; `/zahlen`, `/lage`,
+  `/erkunden`, `/abfrage` feste Titel. Bilder: `/vorschau.png?tag=…` für die Startseite, `/vorschau/ort/<Name>.png?tag=…`
+  für einen Ort (die Gemeinde, ohne Halte dort der Bahnhof dieses Namens), sonst das Bild der Startseite.
+- `/robots.txt` erlaubt alles und nennt `/sitemap.xml`; die Sitemap nennt unter `seo_adresse` die Seiten `/`, `/verbindung`,
+  `/zahlen`, `/lage`, `/erkunden`, `/abfrage` und `/ort/<Name>` für die `editor.sitemap_orte` (100) Gemeinden mit den
+  meisten Halten am Vortag.
 - Teilen: Der Link `/teilen/{z}` trägt die Ansicht (Tage `v` und `b`, Toleranz `t`, Filter `f`) und einen eigenen Text
   (Feld `n`) als base64url-JSON, höchstens `teilen_max_laenge` Zeichen. Die Seite dahinter nennt Titel, Beschreibung und
   `og:image` (`/teilen/{z}/vorschau.png`), steht auf `noindex` und leitet Menschen sofort weiter: mit genau einem
-  Bahnhof oder einer Gemeinde als Filter nach `/ort/<Name>`, sonst auf `/`; ein einzelner Tag kommt als `?tag=` mit.
+  Bahnhof oder einer Gemeinde als Filter nach `/ort/<Name>`, ohne Filter auf `/` (ein einzelner Tag kommt in beiden als
+  `?tag=` mit), mit anderen Filtern oder einem Zeitraum nach `/erkunden?von=…&bis=…&<dimension>=…&nicht_<dimension>=…`
+  (seit Version 0.3.25; Form der Adressen wie in der Oberfläche).
   Ein kaputter Link führt auf `/`.
 - Vorschaubilder: 1200 × 630 PNG, gezeichnet in Go (`abfrage/teilbild.go`, Schrift Archivo unter SIL OFL in
-  `abfrage/schrift/`). Im Speicher bis zu `teilen_bilder` Bilder; Zwischenspeichern für Browser und Netzwerke
-  `teilen_cache_frisch` (Zeitraum bis heute) bzw. `teilen_cache_alt`. Der eigene Text wird von Steuerzeichen befreit,
+  `abfrage/schrift/`). Im Speicher bis zu `teilen_bilder` Bilder; im Speicher bleiben Bilder mit dem laufenden Tag
+  5 Minuten, sonst 24 Stunden; die Köpfe für Browser und Netzwerke setzt die Klasse der Route (siehe „Zwischenspeicher
+  und Köpfe“). Der eigene Text wird von Steuerzeichen befreit,
   auf `teilen_text_max` Zeichen gekürzt und als Zitat gesetzt; Zahlen und Karte kommen immer aus der Aufzeichnung.
 - Prüfen, wie Netzwerke den Link sehen: `curl -s https://oepnv.net/teilen/{z} | grep og:` und das Bild direkt öffnen.
 - Ergebnisse je Strecke und Tag liegen in `reise_zeiten` (rund 8 KB je Strecke und Tag), gefragte Strecken in
@@ -418,12 +1026,29 @@ und rückblickend bestmöglich.
 - Gleise aus `iris_plan` und `iris_aenderung` über Zugnummer und Soll-Minute (Ankunft und Abfahrt getrennt);
   an Halten ohne IRIS bleibt die Spalte leer. Doppelte Züge (gleiche Minute, Linie, Richtung) erscheinen einmal.
 - Die Seite frischt „jetzt“ alle `editor.ansicht_tafel_auffrischen_s` Sekunden auf.
+- Musterindex (seit Version 0.3.17): Tafel, Karte und Verbindungssuche gehen nicht mehr alle Fahrten des Tages
+  durch. Nach dem Laden des Fahrplans ordnet die Auskunft die Fahrten nach ihrem Haltemuster (Folge der Halte) und
+  nach erster Abfahrt und merkt sich je Bahnhof die Muster, die ihn bedienen; ob eine Fahrt an einem Tag verkehrt,
+  sagt eine Bitliste je Tag. Die Tafel fragt so nur die Fahrten, die den Bahnhof im Fenster bedienen können, die Karte
+  nur die Fahrten im Zeitfenster (ohne Echtzeit nur mit ihren Sollzeiten, mit Echtzeit um `verspaetung_puffer`
+  erweitert). Gemessen am 17.12.2026 mit dem Fahrplan `bf24126e783ea339` (294.000 Muster): Tafel mit der Echtzeit
+  des 15.12. 323–340 ms → 0,9–3,2 ms, Kartenlage für ganz Deutschland 830 → 766 ms. Speicher: 50 MiB für den Index, 0,43 MiB je Tag;
+  gebaut in rund 1,3 s neben den Fußwegen. Antworten mit und ohne Index sind gleich (3.606 Tafeln, Kartenlagen,
+  Fahrten an Halten und Reisen auf aufgenommenen Daten, `TestAufnahmeMusterIndexGleich`).
+- Verbindungssuche (seit Version 0.3.20): Auch die Suche nimmt ihre Fahrten aus dem Musterindex. Der Korridor
+  (`auskunft.korridor_faktor`) wird je Muster statt je Fahrt geprüft und für dasselbe Paar von Start und Ziel nur
+  einmal gebaut; Halte weit nördlich oder südlich fallen ohne die volle Rechnung heraus. Gemessen am 17.12.2026 auf
+  aufgenommenen Daten (Kassel Hbf → Göttingen, 15.12. 8 Uhr, mit Echtzeit): 1,08 s → 0,14 s je Reise, gleiche Antworten für 40 Reisen
+  (`TestAufnahmeReisenGleich`).
+- Ein Tag, der nicht im Speicher liegt, kommt aus seiner Tagesdatei (0,2 bis 0,7 s) und nur ohne Datei aus ClickHouse
+  (rund 15 s); Tagesdateien bleiben `auskunft.tag_dateien_tage` (35) Tage liegen. Länger dauert eine Reise nur für
+  Tage, die älter sind oder nie abgeschlossen im Speicher lagen.
 
 ### Weitere Auswertungen (seit 10.10.2026)
 
 | Weg | Was | Einstellungen |
 |---|---|---|
-| `GET /reise/einzeln?von=&nach=&ab=` | eine Abfahrt nachfahren (V2), wie das interne `/reise`; je Fahrt Linie, Zugnummer (`nummer`), Richtung, Betreiber, Ausfall und alle Halte von Einstieg bis Ausstieg (`halte`: `soll_an`, `soll_ab`, `ist_an`, `ist_ab`, `geschaetzt`, `ausgelassen`, `gleis`, `gleis_ist`; Ist ist alles, was je über die Fahrt bekannt wurde; Gleise aus IRIS über Zugnummer und Soll-Minute wie bei der Bahntafel, `gleis_ist` nur bei einem Gleiswechsel) | wie `/reise` |
+| `GET /reise/einzeln?von=&nach=&ab=` | eine Abfahrt nachfahren (V2), wie das interne `/reise`; Reisen über abgeschlossene Tage (Vortag bis Ende von `max_reisedauer` vor gestern) kommen beim zweiten Mal aus einem Zwischenspeicher von `auskunft.reise_einzeln_speicher_mb` (Vorgabe 32 MB); je Fahrt Linie, Zugnummer (`nummer`), Richtung, Betreiber, Ausfall und alle Halte von Einstieg bis Ausstieg (`halte`: `soll_an`, `soll_ab`, `ist_an`, `ist_ab`, `geschaetzt`, `ausgelassen`, `gleis`, `gleis_ist`; Ist ist alles, was je über die Fahrt bekannt wurde; Gleise aus IRIS über Zugnummer und Soll-Minute wie bei der Bahntafel, `gleis_ist` nur bei einem Gleiswechsel) | wie `/reise` |
 | `GET /karte/anschluesse?bahnhof=` | Anschlusssicherheit je Linienpaar (V3) | `auskunft.anschluss_*` |
 | `GET /karte/prognosen` | Güte der Prognosen je Quelle und Gattung (A2) | `auskunft.prognose_*` |
 | `POST /muster/linienverlauf` | Verspätung entlang der Linie (A1) | `editor.linienverlauf_*` |
@@ -571,10 +1196,10 @@ aus dem Ordner `auskunft.oberflaeche_ordner` (Vorgabe `/oberflaeche/aktuell`), a
 
 | Adresse | Antwort |
 |---|---|
-| `/`, `/ort/<Name>`, `/verbindung`, `/zahlen` | `index.html` mit gesetzten Platzhaltern, `Cache-Control: no-cache`; was gewählt ist, steht hinter dem Fragezeichen |
+| `/`, `/ort/<Name>`, `/verbindung`, `/zahlen`, `/lage`, `/erkunden`, `/abfrage` | `index.html` mit gesetzten Platzhaltern, `Cache-Control: no-cache`; was gewählt ist, steht hinter dem Fragezeichen |
 | `/assets/…` | Dateien mit Hash im Namen, `Cache-Control: public, max-age=31536000, immutable` |
 | `/favicon.svg` und andere Dateien der obersten Ebene | unverändert, `Cache-Control: no-cache` |
-| `/editor`, `/erkunden`, `/karte` (302), `/entwurf/…` (301) | Weiterleitung auf `/`; `/karte/…` bleiben Schnittstellen |
+| `/editor`, `/karte` (302), `/entwurf/…` (301) | Weiterleitung auf `/`; `/karte/…` und `/erkunden/…` bleiben Schnittstellen |
 
 - Die Daten kommen aus den Schnittstellen unter `/start/`, `/erkunden/`, `/muster/`, `/karte/`, `/reise/`, `/editor/` und
   `/teilen/`. Die Oberfläche meidet `/reise`, das am internen Port die Reise als JSON liefert.
@@ -644,7 +1269,7 @@ Danach `http://127.0.0.1:18082/` öffnen.
 | Pfad | Liefert |
 |---|---|
 | `/karte/konfig` | Grundkarte, Bibliothek, Zoomstufen, Zeitfenster, Verkehrsmittel |
-| `/karte/lage?zeit&wissen=ist\|stand&verkehr&rahmen` | Halte und Abschnitte als GeoJSON |
+| `/karte/lage?zeit&wissen=ist\|stand&verkehr&rahmen` | `summe` (Ankünfte, Ausfälle, Ankünfte mit Echtzeit, mittlere Verspätung in min, Halte, Abschnitte) über den ganzen Rahmen; nur mit `rahmen` dazu Halte und Abschnitte darin als GeoJSON, je höchstens `karte_max_objekte` (5000), die mit den meisten Fahrten zuerst. Ohne `rahmen` gilt ganz Deutschland und die Antwort enthält nur die Summe (seit Version 0.3.24; vorher 11,8 MB GeoJSON) |
 | `/karte/halt?id&zeit&wissen&verkehr` | Fahrten eines Halts im Zeitfenster, mit Durchfahrten (`durchfahrt: true`), höchstens `karte_halt_max_fahrten` |
 | `/karte/baustellen?zeit&rahmen&linien=0\|1` | Autobahn-Ereignisse im Stand des Zeitpunkts, aus `autobahn_ereignis` |
 | `/karte/baustelle?id&zeit` | ein Autobahn-Ereignis mit Beschreibung und Linie |
@@ -652,17 +1277,16 @@ Danach `http://127.0.0.1:18082/` öffnen.
 
 - Antworten der Karte gehen kompakt und, wenn der Browser es annimmt, gzip-gepackt raus.
   `/karte/lage` nutzt kurze Schlüssel ohne Namen (Legende in `/karte/konfig` unter
-  `schluessel`); Namen liefert `/karte/namen?ids=…` beim Klick.
+  `schluessel`); Namen liefert `/karte/namen?ids=…` beim Klick. Abschnitte nennen die Zahl der durchfahrenen Bahnhöfe
+  (`u`), ihre Kennungen nicht mehr (früher `p`).
 - Tages-Speicher: Die Auskunft hält höchstens `tage_im_speicher` Tage und
   `echtzeit_max_aenderungen` Änderungen (Vorgabe 100 Mio., rund 16 Byte je Änderung);
   darüber weicht der am längsten ungenutzte Tag. Die Karte lädt nur Tage, deren
-  Fahrten das Zeitfenster erreichen. Speicher des Dienstes: `FS_AUSKUNFT_SPEICHER`
-  und `FS_AUSKUNFT_GOMEMLIMIT` (auf der VM 16g und 14GiB).
+  Fahrten das Zeitfenster erreichen. Speicher des Dienstes: siehe „Auskunft“, Punkt Speicher.
 - Geschwindigkeit: Eine Kartenlage rechnet auf `karte_rechenkerne` Kernen (compose
   gibt `auskunft` 4 Kerne, `FS_AUSKUNFT_CPUS`). `vorladen` holt beim Start die Tage,
-  die die Karte für „jetzt“ braucht. Der Browser darf Lagen `karte_cache_frisch`
-  (30 s) bzw. bei Zeitpunkten älter als `verspaetung_puffer` `karte_cache_alt`
-  (10 min) wiederverwenden. Die Seite lädt einen Rand von `karte_rand_prozent`
+  die die Karte für „jetzt“ braucht. Lagen gelten wie Daten von heute, bis ihr Zeitfenster samt
+  `verspaetung_puffer` vor gestern liegt; dann wie abgeschlossene Tage (siehe „Zwischenspeicher und Köpfe“). Die Seite lädt einen Rand von `karte_rand_prozent`
   (50 %) je Seite und in der Übersicht ganz Deutschland; beim Verschieben fragt sie
   erst außerhalb davon neu.
 - Autobahn-Ereignisse folgen dem Zeitregler, denn sie kommen aus der Aufzeichnung
@@ -749,10 +1373,19 @@ Bestenlisten je Dimension (`editor.erkunden_dimensionen`). Klick auf einen Wert 
 schließt er aus; der Zustand steht in der Adresse. Reiter „Karte“ (Bahnhöfe, Farbe nach Kennzahl) und
 „Pivot“ (Perspective, `editor.perspective_url`). Entwurf: `docs/superpowers/specs/2026-10-07-erkunden-design.md`.
 
+„Heute“ als die letzten 24 Stunden (seit Version 0.3.26): `POST /erkunden/pivot`, `/erkunden/orte` und
+`/erkunden/abfrage` nehmen `stunden` (1 bis 48, `stunden_max` in `GET /erkunden/verzeichnis`). Dann gelten `von` und
+`bis` nicht; gezählt wird jeder Halt, dessen Betriebstag und Stunde der Sollzeit (Ortszeit) ab dem Beginn der Stunde
+`stunden - 1` Stunden vor der laufenden bis zur laufenden Stunde liegen, aus einer Tabelle mit der Spalte `stunde`
+(`ankunft_linie`, sonst `ankunft`; `ankunft_bahnhof` hat keine Stunde). Der Verlauf kommt dann je Stunde
+(`JJJJ-MM-TT HH`). Fahrten nach Mitternacht zählen mit dem Betriebstag des Vortags und ihrer Uhrzeit, wie überall in
+den Fakten; im Fenster fehlen darum die Fahrten des Vortags zwischen 0 und 4 Uhr, die zum Betriebstag davor gehören.
+Antworten mit `stunden` gelten eine Minute (`Cache-Control: public, max-age=60`).
+
 | Teil | Wo |
 |---|---|
 | Schnittstelle | `GET /erkunden/verzeichnis`, `POST /erkunden/abfrage` (Kacheln, Verlauf, Listen), `POST /erkunden/karte`, `POST /erkunden/pivot` (CSV) |
-| Verdichtung | `ankunft_linie` (je Tag, Stunde, Linie, Bundesland, Echtzeitquelle), `ankunft_bahnhof` (je Tag, Bahnhof, Linie) und `ankunft_tag` (eine Zeile je Tag mit den einzeln gezählten Fahrten); der Faktenschreiber baut einen Tag nach jeder Runde neu (`editor.verdichten`) und holt fehlende Tage nach. Beim Nachholen entstehen nur die Tabellen, die für den Tag noch keine Zeilen haben (so füllt sich eine neu hinzugekommene Tabelle für alle alten Tage, ohne die anderen noch einmal zu bauen) |
+| Verdichtung | `ankunft_linie` (je Tag, Stunde, Linie, Bundesland, Echtzeitquelle), `ankunft_bahnhof` (je Tag, Bahnhof, Linie) und `ankunft_tag` (eine Zeile je Tag mit den einzeln gezählten Fahrten); der Faktenschreiber rechnet nach jeder Runde nur deren neue Zeilen ein (`editor.verdichten`, Ablauf unter „Verdichtung je Runde“) |
 | Tabellenwahl | je Teilabfrage die kleinste Tabelle mit allen Spalten (`spalten` je Dimension, `ausdruck_verdichtet` je Kennzahl im Verzeichnis), sonst `ankunft` |
 | Grenzen | wie der Editor (Benutzer `editor`), dazu `editor.parallel_je_anfrage`, `editor.warten`, `editor.liste_max`, `editor.karte_max_bahnhoefe`, `editor.pivot_max_zeilen` |
 
@@ -760,8 +1393,39 @@ schließt er aus; der Zustand steht in der Adresse. Reiter „Karte“ (Bahnhöf
   `ankunft_bahnhof`): volle Anfrage mit 9 Listen 0,3–0,4 s, Karte 0,08 s, Pivot 0,05 s.
 - Die Verteilung `verteilung` zählt gefahrene Halte mit Echtzeit je angefangener Verspätungsminute (0 bis 60,
   61 = mehr): Pünktlichkeit für jede Toleranz bis 60 min exakt; der 90-%-Wert hat Minutengenauigkeit.
-- Neu verdichten eines Tages: Zeilen des Tages in `ankunft_linie` und `ankunft_bahnhof` löschen; die nächste
-  Runde holt ihn nach.
+- Neu verdichten eines Tages: Zeilen des Tages in `ankunft_linie`, `ankunft_bahnhof` oder `ankunft_tag` löschen
+  (`ALTER TABLE … DROP PARTITION 'JJJJ-MM-TT'`) und die Auskunft neu starten; der Abgleich beim Start baut ihn neu.
+
+### Verdichtung je Runde
+
+Der Faktenschreiber schreibt alle 10 Minuten (`editor.schreibtakt`) die Fahrten nach `ankunft`, die inzwischen vorbei
+sind; jede Fahrt genau einmal, alle ihre Halte in einer Runde, alle Zeilen einer Runde mit demselben `geschrieben`.
+
+- Nach jeder Runde mit neuen Zeilen rechnet er nur diese Zeilen in die drei verdichteten Tabellen ein: je Tabelle ein
+  `INSERT … SELECT … FROM ankunft WHERE tag = … AND geschrieben = …` (Abfrage `verdichten_runde`). Ein offener Tag hat
+  so je Schlüssel mehrere Zeilen mit Teilsummen; alle Leser summieren (`sum`, `sumForEach`), die Antworten sind
+  dieselben wie mit einer Zeile je Schlüssel. Wer Zeilen zählt oder mittelt, gruppiert vorher nach den Schlüsseln
+  (`datenbank.VerdichtungsGruppen`).
+- Danach prüft er den Tag (`verdichtung_stand`): Die Summe von `halte` jeder verdichteten Tabelle muss gleich der Zahl
+  der Zeilen in `ankunft` sein. Weicht sie ab (Runde zwischen `ankunft` und Verdichtung abgebrochen, Neustart, neue
+  Tabelle), baut er die Tabelle für den Tag aus `ankunft FINAL` neu wie früher (Bautabelle, `REPLACE PARTITION`). Hat
+  `ankunft` doppelte Zeilen (eine abgebrochene Runde schrieb Fahrten, die die nächste noch einmal schrieb), legt
+  `OPTIMIZE TABLE ankunft PARTITION … FINAL` sie vorher zusammen (Log „doppelte Zeilen in ankunft zusammengelegt“).
+- Zusammenfassen: Hat eine Tabelle für den Tag `editor.verdichten_zusammenfassen`-mal (Vorgabe 2) so viele Zeilen wie
+  nach dem letzten Zusammenfassen, legt er sie zu einer Zeile je Schlüssel zusammen (aus der Tabelle selbst, nicht aus
+  `ankunft`; Abfrage `verdichten_zusammenfassen`, Tausch der Partition). Ebenso, sobald der Tag abgeschlossen ist, und
+  in der ersten Runde eines Tages nach dem Start. Ein abgeschlossener Tag hat damit genau die Zeilen des Neuaufbaus.
+- Beim Start gleicht er einmal alle Tage ab (`verdichtung_abweichend`, eine Abfrage über alle Tage, rund 0,5 s bei
+  73 Tagen) und baut nur abweichende neu. Das ist auch der Umzug einer bestehenden Datenbank: Tabellen und Spalten
+  bleiben gleich, eine Datenbank mit vollständig gebauten Tagen passt schon. Bricht eine Runde ab, prüft die nächste
+  den Tag zuerst.
+- `fakten-neu` löscht einen Tag auch aus den verdichteten Tabellen; die folgenden Runden rechnen ihn neu ein.
+- Messung mit den 269 Runden des 15.12.2026 (16,5 Mio. Zeilen in `ankunft`, Kopie vom Live-Stand, lokales
+  ClickHouse 25.8 mit 4 Kernen): Neuaufbau je Runde 3.422 s ClickHouse-Zeit, 378 Mio. geschriebene Zeilen
+  (64,8 GiB), je Runde im Median 12,8 s; je Runde einrechnen 153 s, 33,9 Mio. Zeilen (6,1 GiB), Median 0,22 s, dazu
+  43 s Merges im Hintergrund. Die Tabellen des abgeschlossenen Tages gleichen dem Neuaufbau Zeile für Zeile.
+- Erste Runde mit Zeilen nach einem Start oder Fehler: Sie prüft gegen `count() FINAL` (rund 0,5 s für einen Tag), denn
+  eine abgebrochene Runde kann Fahrten geschrieben haben, die die nächste noch einmal schreibt.
 - Die CSP der öffentlichen Seiten erlaubt `cdn.jsdelivr.net`, `blob:` und `'wasm-unsafe-eval'` für Perspective.
 
 ### Fahrten ohne Sollzeiten
@@ -863,6 +1527,155 @@ Vorschläge, Treffer-Halte, Richtungen und Verläufe sind bei Gleichstand fest g
 
 Offen: Die Zuordnung fremder Echtzeit schwankt zwischen zwei Ladevorgängen um einige Dutzend Fahrten
 (VBB am 06.10.: 62.848 oder 62.852 von rund 63.000).
+
+## Zweiter Stapel
+
+Ein zweiter Stapel läuft auf derselben VM neben dem laufenden, mit eigenem Image, eigener ClickHouse, eigenen
+Ordnern und eigenen Grenzen. Er dient dem Probebetrieb neuer Stände und dem Vergleich mit dem laufenden Stapel;
+`next.oepnv.net` zeigt auf ihn. Er ändert nichts am laufenden Stapel und liest von ihm nur die aufgezeichneten
+Rohdaten. Dateien: `deploy/zweit/`.
+
+| Merkmal | Wert |
+|---|---|
+| Compose-Projekt | `oepnv-zweit`, Container `oepnv-zweit-<dienst>-1`, Netz `oepnv-zweit` |
+| Code | `/opt/oepnv-zweit/repo` (Checkout, von `ausrollen.sh` auf den gewünschten Stand gebracht) |
+| Zugangsdaten | `/opt/oepnv-zweit/.env` (Rechte 600): `CLICKHOUSE_PASSWORT`, `CLICKHOUSE_EDITOR_PASSWORT`; Vorlage `env.vorlage` |
+| Daten | `/daten/oepnv/zweit/`: `clickhouse/`, `daten/` (Rohspeicher des eigenen Sammlers), `tage/`, `oberflaeche/` |
+| Gelesen, nur lesend | `/daten/fahrtenschreiber/daten/roh`, `woerterbuecher/`, `gleise/` des laufenden Stapels |
+| Image | `oepnv-zweit:<Commit>`, in Betrieb `oepnv-zweit:aktuell`, der Stand davor `oepnv-zweit:vorher` |
+| ClickHouse | gleiche Hauptversion wie der laufende Stapel, über den Digest festgelegt; Prometheus-Endpunkt eingebaut |
+| Meldungen | keine: `benachrichtigung.ziele` leer, keine SMTP-Zugangsdaten, kein Wächter |
+
+Ports, alle nur auf 127.0.0.1:
+
+| Dienst | Port | Inhalt |
+|---|---|---|
+| sammler | 18190 | Statusseite, `/health`, `/metrics` |
+| verarbeiter | 18191 | `/health`, `/metrics` |
+| auskunft | 18192 | API, `/health`, `/metrics`, `/debug/pprof/` |
+| auskunft öffentlich | 18193 | Oberfläche und ihre Schnittstellen; im Netz `oepnv-zweit` unter `auskunft:8083` |
+| clickhouse | 19100 | natives Protokoll |
+| clickhouse | 19363 | `/metrics` (Prometheus) |
+
+### Quellen: selbst abrufen oder aus der Aufzeichnung
+
+Der Verarbeiter des zweiten Stapels liest den Rohspeicher des laufenden Stapels (Wiedergabe). Er verarbeitet jede
+Quelle, deren Ordner dort liegt, ob sie in `deploy/zweit/fahrtenschreiber.toml` aktiv ist oder nicht; ein Anbieter
+bekommt dadurch keinen einzigen Abruf mehr. `aktiv` gilt nur für den eigenen Sammler. Er ruft nur Quellen ab, deren
+Anbieter einen zweiten Abrufer ausdrücklich zulassen (ohne Schlüssel, ohne genannte Grenze, große öffentliche Stelle,
+klare Bedingungen): `callabike`, `callabike_stammdaten` (MobiData BW), `dwd_warnungen` (DWD), `openstation_netex`,
+`openstation_siri` (DB InfraGO über die Mobilithek). Er schreibt in einen eigenen Rohspeicher, den niemand verarbeitet;
+der Vergleich zählt seine Antworten gegen die des laufenden Stapels. Er meldet sich als `oepnv.net-zweit/0.1`.
+
+Alle anderen Quellen spielt der Stapel ab: Schlüssel und Kontingente (DB API Marketplace), Grenzen je Adresse
+(VBB: 7 Abrufe je Minute), kleine oder private Anbieter (MOTIS-Spiegel, gtfs.de, Verbünde, connect-info.net),
+inoffizielle Schnittstellen (IRIS) und Anbieter ohne Bedingungen (Autobahn, NINA, GBFS-Betreiber). Die Auskunft fragt
+weder Photon noch NINA (beide Adressen zeigen auf eine tote Adresse im Container) und sperrt keine Länder (Listen von
+ipdeny.com); `gleise` und `strassen` laufen nicht, die Auskunft liest deren Streckendateien vom laufenden Stapel.
+
+Ungetestet bleiben dadurch im neuen Sammler: IRIS-Planer, GBFS-Verzeichnis, GTFS-RT mit nächtlichem
+Antwort-Abgleich, Zugänge mit Schlüssel, ZIP-Ablage (`inhalt-ablegen`), Kontingente und 429-Pausen.
+
+### Grenzen
+
+Bemessen nach dem freien Speicher der VM (rund 12 bis 16 GiB von 27 GiB), nicht nach den Grenzen des laufenden
+Stapels, deren Summe schon über dem Speicher der VM liegt. Jeder Dienst hat `cpu_shares` 256 (der laufende Stapel
+1024: bei Knappheit bekommt er die CPU zuerst) und `oom_score_adj` 500 (bei Speichermangel beendet der Kernel
+zuerst Dienste dieses Stapels). Alle Dienste laufen mit nur lesbarem Wurzeldateisystem, ohne Capabilities, mit
+`no-new-privileges` und Log-Rotation (3 × 20 MB); ClickHouse läuft als Benutzer 101 ohne Startskript-Rechte.
+
+| Dienst | CPU | Speicher | `GOMEMLIMIT` | Gemessen |
+|---|---|---|---|---|
+| clickhouse | 2 | 2 GiB (`max_server_memory_usage` 1,5 GiB, kleine Caches, 4 Hintergrundplätze) | | 0,5 bis 0,9 GiB; beim Aufholen bis 1,6 Kerne |
+| sammler | 0,5 | 1,5 GiB | 1200 MiB | rund 20 MiB, beim täglichen Abruf der NeTEx-Datei kurz 1,1 GiB |
+| verarbeiter | 2 | 3 GiB | 2400 MiB | rund 1 GiB und unter 5 % CPU; beim Aufholen (4 GiB, 3 bis 4 Kerne) 3 bis 3,5 GiB |
+| auskunft | 2 | 4 GiB | 3200 MiB | 3,1 bis 3,4 GiB mit vier Tagen im Speicher; Fahrplan in 30 s geladen |
+
+Die Werte stehen als Vorgaben in `compose.yml` und lassen sich über die Umgebung ändern
+(`ZWEIT_<DIENST>_CPUS`, `_SPEICHER`, `_GOMEMLIMIT`). Gebaut wird in einem eigenen BuildKit (`oepnv-zweit-bau`) mit
+2 Kernen und 3 GiB, der nach dem Bauen ruht.
+
+### Einrichten, ausrollen, zurück
+
+Einmal einrichten:
+
+```bash
+# vom Rechner des Betreibers: Zugangsdaten aus dem Passwortmanager auf die VM
+vw exec --stdin-file deploy/zweit/env.vorlage -- ssh oepnv "sudo install -d -m 755 /opt/oepnv-zweit && sudo install -m 600 /dev/stdin /opt/oepnv-zweit/.env"
+# auf der VM
+sudo git clone https://github.com/oepnvnet/server.git /opt/oepnv-zweit/repo
+cd /opt/oepnv-zweit && sudo ZWEIT_START=clickhouse bash repo/deploy/zweit/ausrollen.sh main
+# Beginn der Verarbeitung je Quelle festlegen (siehe „Geschichte“), dann alles starten
+cd repo/deploy/zweit && sudo bash -c '. ./lib.sh; for q in $(ls /daten/fahrtenschreiber/daten/roh); do
+  dc run --rm --no-deps -T verarbeiter neuaufbau -konfig /konfig/fahrtenschreiber.toml -quelle $q -von 2026-12-13; done'
+sudo ZWEIT_START="clickhouse sammler verarbeiter" bash ausrollen.sh main   # die Auskunft erst, wenn er aufgeholt hat
+sudo bash ausrollen.sh main
+```
+
+| Zweck | Befehl (auf der VM) |
+|---|---|
+| Stand ausrollen | `sudo bash /opt/oepnv-zweit/repo/deploy/zweit/ausrollen.sh [main\|v0.3.8\|<Commit>]` |
+| Zurück zum vorigen Stand | `sudo bash /opt/oepnv-zweit/repo/deploy/zweit/zurueck.sh` |
+| Verlauf der Stände | `cat /opt/oepnv-zweit/ausrollen.log` |
+| Vergleich eines Tages | `sudo bash /opt/oepnv-zweit/repo/deploy/zweit/vergleich.sh 2026-12-18` |
+| Kosten für den laufenden Stapel | `bash deploy/zweit/messen.sh aufzeichnen <Datei>`, danach `… auswerten <Datei> <von> <bis>` |
+| Logs | `sudo docker logs --tail 50 oepnv-zweit-<dienst>-1` |
+
+`ausrollen.sh` holt den Stand, baut das Image, holt die Oberfläche (`oberflaeche.sh` mit `OBERFLAECHE_ZIEL`), startet
+alle Dienste neu, die vom Stand abweichen, und prüft, dass jeder Go-Dienst das neue Image nutzt und gesund antwortet
+(ClickHouse über ihren Healthcheck, der Verarbeiter darf 503 melden, solange er aufholt). Schlägt das fehl, endet es mit
+Fehler und nennt `zurueck.sh`; das vorige Image bleibt als `oepnv-zweit:vorher`. `zurueck.sh` setzt Image und Dateien
+auf diesen Stand und prüft ebenso. Ein Stand, der beim Start das Schema umbaut, braucht für den Rückweg zusätzlich die
+Daten von vorher.
+
+### Geschichte
+
+Die ClickHouse des zweiten Stapels beginnt leer. Die Geschichte kommt aus den Rohdaten, nicht aus der laufenden
+ClickHouse: Der Rohspeicher ist die Quelle der Wahrheit, und der Neuaufbau prüft dabei die Verarbeitung des neuen
+Stands. `neuaufbau -quelle <q> -von <Tag>` setzt auf einer leeren Datenbank nur den Stand der Quelle; der Verarbeiter
+beginnt dort. GTFS-Quellen müssen an dem Tag beginnen, an dem ihr Fahrplan zuletzt neu kam (ein unveränderter Abruf
+legt nur einen Verweis ab):
+`SELECT quelle, strom, max(abgerufen) FROM gtfs_version FINAL GROUP BY quelle, strom` auf der laufenden ClickHouse.
+
+Gemessen am 17.12.2026: 4,3 Tage Aufzeichnung (13.12. 00:00 bis 17.12. 06:42 UTC) in 1 h 40 min mit 3 bis 4 Kernen
+für den Verarbeiter, also rund 23 Minuten je Tag. Den Takt gibt `delfi_original_rt` vor: ein Strom, tagsüber rund eine
+Stunde Aufzeichnung je Minute; mehr Kerne helfen darüber hinaus kaum. Danach schreibt die Auskunft die Fakten, einen Tag
+je Runde in rund 3 Minuten. Die ganze Geschichte seit dem 06.10.2026 (rund 72 Tage, `regional_gtfs` muss dort beginnen,
+weil der Fahrplan der MVG seitdem unverändert ist) braucht damit rund 28 Stunden Verarbeitung und rund 4 Stunden Fakten.
+Für den Probebetrieb begann jede Quelle am 13.12.2026: dem Fahrplanwechsel und dem Tag des aktuellen DELFI-Fahrplans.
+
+Während des Aufholens stieg die Antwortzeit von `/health` der laufenden Auskunft im Median von 97 auf 100 bis 103 ms,
+im 95. Perzentil von 106 auf 104 bis 115 ms; `/start/zahlen` blieb bei 1 bis 2 ms, die Datenplatte war zu 1 bis 17 %
+beschäftigt, frei blieben mindestens 8,6 GiB. Mit 4 Kernen für den Verarbeiter stieg das 95. Perzentil auf 110 ms; der
+Neuaufbau läuft deshalb mit höchstens 3 Kernen.
+
+Was nur in der laufenden ClickHouse steht (Besucherzahlen `nutzung`, `reise_anfrage`, `reise_zeiten`), kommt beim
+Umschalten Tabelle für Tabelle mit `INSERT INTO … SELECT * FROM remote('clickhouse:9000', fahrtenschreiber.<tabelle>,
+'fahrtenschreiber', '<Kennwort>') SETTINGS max_threads = 2, max_memory_usage = 2000000000` herüber (die ClickHouse des
+zweiten Stapels muss dafür im Netz des laufenden Stapels erreichbar sein).
+
+### Vergleich
+
+`vergleich.sh <Tag>` vergleicht einen UTC-Tag in drei Teilen und gibt je Teil „gleich / verschieden“ aus, darunter
+jede Abweichung; Einzelheiten liegen in `/opt/oepnv-zweit/vergleich/<Tag>/`.
+
+- Tabellen: Zeilen und Prüfsumme je Tabelle und Quelle über die Spalten, die beide Seiten haben, ohne Einfügezeiten.
+  Änderungsprotokolle zählen die Zeilen aus den Abrufen des Tages, Tabellen mit Endstand den Stand je Schlüssel am
+  Tagesende (`argMax` nach `abgerufen`, unabhängig vom Zusammenführen), die Fakten den Tag nach `FINAL`, GTFS jede
+  Version, die der zweite Stapel kennt. Nicht verglichen: `verarbeitung_stand`, `nutzung`, `reise_*`,
+  `gtfs_fahrtinhalt` (über den Inhalts-Hash in `gtfs_fahrt` erfasst).
+- Anfragen: die Antworten beider Auskünfte auf die Anfragen in `vergleich-anfragen.txt`, auf den Tag festgelegt;
+  JSON sortiert und ohne Laufzeitfelder (`millisekunden`, `alter_s` und ähnliche), Listen ohne feste Reihenfolge
+  (GeoJSON-Objekte, `wacklig`, #27) sortiert, Text wie CSV Zeile für Zeile.
+- GTFS-Versionen: Der zweite Stapel vergibt für denselben Abruf eine andere Version, wenn er ein schon nachts neu
+  abgelegtes ZIP liest (#39). Der Vergleich ordnet Versionen über Quelle, Strom und Abrufzeit zu und übersetzt
+  `version` und `fahrplan` des zweiten Stapels in die Werte des laufenden.
+- Roh: Antworten der selbst abgerufenen Quellen in beiden Rohspeichern; gleich heißt höchstens 2 % Unterschied.
+
+Lesende Abfragen an die laufende ClickHouse mit `readonly`, `max_threads` 2 und 2 GB Speicher, nacheinander.
+`VERGLEICH_TABELLEN="ankunft iris_plan"` beschränkt den Teil Tabellen. `VERGLEICH_STOERUNG=1` verändert jede dritte Anfrage an den zweiten Stapel und muss „verschieden“ melden. Ein Tag zählt
+für den Vergleich nur, wenn der Stand des zweiten Stapels an ihm gleich blieb (`ausrollen.log`) und beide Verarbeiter
+ihn ganz verarbeitet haben.
 
 ## Rückweg
 

@@ -35,6 +35,35 @@ type Sammler struct {
 	reg       *prometheus.Registry
 	melder    status.Melder
 	client    *abruf.Client
+
+	zustandBytes     prometheus.Gauge
+	zustandEintraege prometheus.Gauge
+	zustandDauer     prometheus.Observer
+	nacht            *nachtMetriken
+}
+
+// sichereZustand schreibt das Gedächtnis des Abrufs und hält Größe und Dauer in den Metriken fest.
+func (s *Sammler) sichereZustand() error {
+	beginn := time.Now()
+	z := s.client.Zustand()
+	if err := abruf.SichereZustand(s.zustandDatei(), z); err != nil {
+		return err
+	}
+	s.zustandDauer.Observe(time.Since(beginn).Seconds())
+	s.zustandEintraege.Set(float64(len(z)))
+	if info, err := os.Stat(s.zustandDatei()); err == nil {
+		s.zustandBytes.Set(float64(info.Size()))
+	}
+	return nil
+}
+
+func (s *Sammler) registriereZustandMetriken() {
+	zb := prometheus.NewGauge(prometheus.GaugeOpts{Name: "fahrtenschreiber_zustand_datei_bytes", Help: "Größe der Zustandsdatei abruf.json nach dem letzten Sichern"})
+	ze := prometheus.NewGauge(prometheus.GaugeOpts{Name: "fahrtenschreiber_zustand_datei_eintraege", Help: "Ströme in der Zustandsdatei nach dem letzten Sichern"})
+	zd := prometheus.NewHistogram(prometheus.HistogramOpts{Name: "fahrtenschreiber_zustand_sichern_sekunden", Help: "Dauer des Sicherns der Zustandsdatei",
+		Buckets: []float64{0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30}})
+	s.reg.MustRegister(zb, ze, zd)
+	s.zustandBytes, s.zustandEintraege, s.zustandDauer = zb, ze, zd
 }
 
 // beschneide entfernt Einträge, deren letzter Versuch vor vor liegt (rohspeicher.zustand_behalten).
@@ -66,6 +95,8 @@ func Baue(e einstellungen.Einstellungen, getenv func(string) string, log *slog.L
 		return nil, err
 	}
 	s := &Sammler{e: e, log: log, reg: prometheus.NewRegistry(), melder: melder, client: client}
+	s.registriereZustandMetriken()
+	s.nacht = neueNachtMetriken(s.reg)
 	zst, err := abruf.LadeZustand(s.zustandDatei())
 	if err != nil {
 		return nil, err
@@ -113,6 +144,7 @@ func Baue(e einstellungen.Einstellungen, getenv func(string) string, log *slog.L
 	}
 	s.zustand = status.NeuerZustand(time.Now().UTC(), intervalle, s.meldeImHintergrund, e.Benachrichtigung.Wiederholsperre.D(), s.reg)
 	s.planer = planer.Neu(client, s.zustand, planer.EchteUhr{}, log)
+	s.planer.SetzeMetriken(planer.NeueMetriken(s.reg))
 	if e.Rohspeicher.GleicheInhalteEinmal {
 		s.planer.SetzeInhaltsvergleich(client.GleicherInhalt)
 	}
@@ -137,7 +169,7 @@ func (s *Sammler) Lauf(ctx context.Context) error {
 		return fmt.Errorf("Statusseite kann %s nicht belegen: %w. status.adresse ändern oder den anderen Dienst auf diesem Port beenden.", s.e.Status.Adresse, err)
 	}
 	srv := &http.Server{
-		Handler:           status.Handler(s.zustand, s.e.Status.GesundNachIntervallen, func() time.Time { return time.Now().UTC() }, s.reg),
+		Handler:           status.Handler(s.zustand, s.e.Status.GesundNachIntervallen, func() time.Time { return time.Now().UTC() }, s.reg, s.e.Status.Profil),
 		ReadHeaderTimeout: s.e.Status.KopfFrist.D(),
 	}
 	go func() {
@@ -157,7 +189,7 @@ func (s *Sammler) Lauf(ctx context.Context) error {
 	_ = srv.Shutdown(abschalt)
 	var fehler []error
 	s.client.BeschneideZustand(time.Now().UTC().Add(-s.e.Rohspeicher.ZustandBehalten.D()))
-	if err := abruf.SichereZustand(s.zustandDatei(), s.client.Zustand()); err != nil {
+	if err := s.sichereZustand(); err != nil {
 		fehler = append(fehler, err)
 	}
 	for _, sch := range s.schreiber {
@@ -180,7 +212,7 @@ func (s *Sammler) sichereZustandLaufend(ctx context.Context) {
 			return
 		case <-t.C:
 			s.client.BeschneideZustand(time.Now().UTC().Add(-s.e.Rohspeicher.ZustandBehalten.D()))
-			if err := abruf.SichereZustand(s.zustandDatei(), s.client.Zustand()); err != nil {
+			if err := s.sichereZustand(); err != nil {
 				s.log.Error("Zustand des Abrufs ließ sich nicht sichern", "fehler", err)
 			}
 		}
@@ -206,15 +238,42 @@ func (s *Sammler) nachverdichter(ctx context.Context) {
 	}
 }
 
+// verdichteAlle ist der nächtliche Lauf: inhaltsgleiche Ablage, Antwort-Abgleich, Nachverdichten, Segment für
+// Segment auf einem Kern. Er endet spätestens nach rohspeicher.nachtlauf_hoechstens; das Segment in Arbeit bleibt
+// dann unverändert, die übrigen folgen in der nächsten Nacht.
 func (s *Sammler) verdichteAlle(ctx context.Context) {
+	beginn := time.Now()
+	if d := s.e.Rohspeicher.NachtlaufHoechstens.D(); d > 0 {
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeout(ctx, d)
+		defer stop()
+	}
+	s.nacht.laeuft.Set(1)
 	heute := time.Now().UTC().Format(time.DateOnly)
 	s.legeInhaltAb(ctx)
 	s.legeAntwortenAb(ctx, heute)
+	s.nachverdichte(ctx, heute)
+	abgebrochen := errors.Is(ctx.Err(), context.DeadlineExceeded)
+	s.nacht.laeuft.Set(0)
+	s.nacht.dauer.Set(time.Since(beginn).Seconds())
+	s.nacht.ende.Set(float64(time.Now().Unix()))
+	s.nacht.abgebrochen.Set(map[bool]float64{true: 1}[abgebrochen])
+	if abgebrochen {
+		s.log.Warn("Nächtlicher Lauf nach rohspeicher.nachtlauf_hoechstens beendet; die übrigen Segmente folgen in der nächsten Nacht. Bleibt das so, die Grenze anheben oder rohspeicher.nachverdichten_mindestens_prozent erhöhen.",
+			"sekunden", int(time.Since(beginn).Seconds()))
+	} else {
+		s.log.Info("Nächtlicher Lauf beendet", "sekunden", int(time.Since(beginn).Seconds()))
+	}
+}
+
+// nachverdichte packt die abgeschlossenen Segmente der Quellen mit zstd-Kompression neu, wenn eine Probe genug spart.
+func (s *Sammler) nachverdichte(ctx context.Context, heute string) {
 	for _, l := range s.laeufe {
 		if l.E.Kompression == "keine" || l.E.AntwortAbgleich {
 			continue
 		}
 		pfade, _ := filepath.Glob(filepath.Join(s.e.Rohspeicher.Pfad, l.Name, "*", "*.seg"))
+		sort.Strings(pfade)
 		for _, p := range pfade {
 			if ctx.Err() != nil {
 				return
@@ -224,16 +283,33 @@ func (s *Sammler) verdichteAlle(ctx context.Context) {
 			if err != nil || tagText >= heute {
 				continue
 			}
-			vorher, nachher, err := werkzeuge.VerdichteSegment(s.e.Rohspeicher, l.Name, tag)
+			beginn := time.Now()
+			n, err := werkzeuge.VerdichteSegment(ctx, s.e.Rohspeicher, l.Name, tag, true)
 			switch {
 			case errors.Is(err, rohspeicher.ErrSchonVerdichtet):
 			case err != nil:
+				s.nacht.segment(l.Name, artNachverdichten, s.fehlerArt(ctx), time.Since(beginn), 0, 0)
 				s.log.Error("Nachverdichten fehlgeschlagen, das Segment bleibt unverändert", "quelle", l.Name, "tag", tagText, "fehler", err)
+			case n.Belassen:
+				s.nacht.segment(l.Name, artNachverdichten, ergebnisBelassen, time.Since(beginn), n.Vorher, n.Nachher)
+				s.log.Info("Segment bleibt wie aufgezeichnet, die Probe spart zu wenig", "quelle", l.Name, "tag", tagText,
+					"probe_prozent", fmt.Sprintf("%.1f", 100*n.Probe), "mindestens_prozent", s.e.Rohspeicher.NachverdichtenMindestensProzent,
+					"sekunden", time.Since(beginn).Seconds())
 			default:
-				s.log.Info("Segment nachverdichtet", "quelle", l.Name, "tag", tagText, "vorher_bytes", vorher, "nachher_bytes", nachher)
+				s.nacht.segment(l.Name, artNachverdichten, ergebnisAbgelegt, time.Since(beginn), n.Vorher, n.Nachher)
+				s.log.Info("Segment nachverdichtet", "quelle", l.Name, "tag", tagText, "vorher_bytes", n.Vorher, "nachher_bytes", n.Nachher,
+					"probe_prozent", fmt.Sprintf("%.1f", 100*n.Probe), "sekunden", int(time.Since(beginn).Seconds()))
 			}
 		}
 	}
+}
+
+// fehlerArt unterscheidet einen Fehler vom Ende durch rohspeicher.nachtlauf_hoechstens.
+func (s *Sammler) fehlerArt(ctx context.Context) string {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return ergebnisAbgebrochen
+	}
+	return ergebnisFehler
 }
 
 // legeAntwortenAb legt die abgeschlossenen Segmente der Quellen mit antwort_abgleich im Antwort-Abgleich ab, auch
@@ -259,8 +335,10 @@ func (s *Sammler) legeAntwortenAb(ctx context.Context, heute string) {
 			switch {
 			case errors.Is(err, rohspeicher.ErrSchonAntwortAbgleich):
 			case err != nil:
+				s.nacht.segment(l.Name, artAntwort, s.fehlerArt(ctx), time.Since(beginn), 0, 0)
 				s.log.Error("Antwort-Abgleich fehlgeschlagen, das Segment bleibt unverändert", "quelle", l.Name, "tag", tagText, "fehler", err)
 			default:
+				s.nacht.segment(l.Name, artAntwort, ergebnisAbgelegt, time.Since(beginn), vorher, nachher)
 				s.log.Info("Segment im Antwort-Abgleich abgelegt und geprüft", "quelle", l.Name, "tag", tagText, "vorher_bytes", vorher, "nachher_bytes", nachher,
 					"sekunden", int(time.Since(beginn).Seconds()))
 			}
@@ -292,8 +370,10 @@ func (s *Sammler) legeInhaltAb(ctx context.Context) {
 			switch {
 			case errors.Is(err, rohspeicher.ErrSchonAbgelegt):
 			case err != nil:
+				s.nacht.segment(l.Name, artInhalt, ergebnisFehler, time.Since(beginn), 0, 0)
 				s.log.Error("Inhaltsgleiche Ablage fehlgeschlagen, das Segment bleibt unverändert", "quelle", l.Name, "tag", tagText, "fehler", err)
 			default:
+				s.nacht.segment(l.Name, artInhalt, ergebnisAbgelegt, time.Since(beginn), vorher, nachher)
 				s.log.Info("Segment inhaltsgleich abgelegt und geprüft", "quelle", l.Name, "tag", tagText, "vorher_bytes", vorher, "nachher_bytes", nachher,
 					"sekunden", int(time.Since(beginn).Seconds()))
 			}

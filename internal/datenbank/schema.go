@@ -14,7 +14,8 @@ var schemaSQL string
 // Anweisungen liefert die Anweisungen des Schemas in Reihenfolge.
 func Anweisungen() []string {
 	var a []string
-	for _, teil := range strings.Split(schemaSQL, ";\n") {
+	// ohne \r: ein Checkout mit CRLF (core.autocrlf unter Windows) trennte sonst keine Anweisung (#24)
+	for _, teil := range strings.Split(strings.ReplaceAll(schemaSQL, "\r", ""), ";\n") {
 		var zeilen []string
 		for _, z := range strings.Split(teil, "\n") {
 			if t := strings.TrimSpace(z); t != "" && !strings.HasPrefix(t, "--") {
@@ -30,7 +31,7 @@ func Anweisungen() []string {
 
 // Spalten nennt je Tabelle die Spalten in der Reihenfolge, in der Parser ihre Werte liefern.
 var Spalten = map[string][]string{
-	"verarbeitung_stand":     {"quelle", "tag", "datensatz", "aktualisiert"},
+	"verarbeitung_stand":     {"quelle", "tag", "datensatz", "aktualisiert", "letzte_zeit"},
 	"quarantaene":            {"quelle", "tag", "datensatz", "strom", "zeit", "fehler", "erfasst"},
 	"betriebsereignis":       {"quelle", "zeit", "ereignis", "grund", "meldung"},
 	"gtfs_version":           {"quelle", "strom", "version", "abgerufen", "etag", "groesse"},
@@ -83,5 +84,5 @@ func (z Zeilen) Fuege(tabelle string, werte ...any) { z[tabelle] = append(z[tabe
 type Ziel interface {
 	Schreibe(ctx context.Context, tabelle string, zeilen [][]any) error
 	Stand(ctx context.Context, quelle string) (tag time.Time, datensatz uint64, gefunden bool, err error)
-	SetzeStand(ctx context.Context, quelle string, tag time.Time, datensatz uint64) error
+	SetzeStand(ctx context.Context, quelle string, tag time.Time, datensatz uint64, letzte time.Time) error
 }

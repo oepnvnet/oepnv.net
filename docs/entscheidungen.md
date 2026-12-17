@@ -3,6 +3,73 @@
 Fortlaufendes Protokoll der Entscheidungen des Maintainers, neueste oben. Jede
 Entscheidung nennt Datum, Frage, Wahl und Begründung.
 
+## 17.12.2026 · Statusseite und Härtung der VM
+
+Anlass: öffentliche Statusseite unter status.oepnv.net (Entscheidung von Linus: öffentlich, ohne Mail und Push) und
+Härtung der VM vor dem Wechsel auf den zweiten Stapel.
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E50 | Quelle der Statusseite | nur Prometheus, gelesen von einem eigenen Go-Dienst im Takt (30 s, Verlauf 5 min); Besucher lösen keine Abfrage aus | die Seite muss stehen, wenn oepnv.net ausfällt; Prometheus darf von außen nicht belastbar sein. Kosten: 0,0008 Kerne, 6 MiB, 45 ms Abfragezeit je 30 s |
+| E51 | Ob die Seite antwortet | Blackbox-Exporter ruft https://oepnv.net/ alle 30 s über den ganzen Weg der Besucher ab; Kennung mit „monitor“, zählt nicht als Besucher | `up` der Auskunft sagt nur, dass ihr interner Port antwortet, nicht ob ein Besucher die Seite bekommt |
+| E52 | Wann eine Quelle gestört ist | aus ihrem üblichen Abstand (sechsmal der Median des Alters über 7 Tage, mindestens 10 min, seltene Quellen 26 h) statt einer Liste je Quelle | die Abstände stehen in der Konfiguration des jeweiligen Stapels; aus den Messwerten gilt die Grenze für beide Stapel, ohne eine Datei des Stapels einzubinden |
+| E53 | Störungen | aus den Proben abgeleitet (erste gestörte bis erste gute), keine Texte von Hand | Linus: keine handgeschriebenen Störungstexte nötig |
+| E54 | Seite | Svelte mit `@oepnvnet/style` im Server-Repo neben dem Dienst, ein Abbild für beides | Seite und JSON ändern sich zusammen; kein Release des Frontends nötig, und die Seite hängt nicht an dessen Auslieferung |
+| E55 | Ports 8083 und 8090 | Firewall in `DOCKER-USER` (umgelenkte Verbindungen nur aus `wt0`) statt anderer Bindungen in Compose | eine andere Bindung hieße, die Container des Eingangs und der laufenden Auskunft neu zu erstellen; der Notweg über 8083 aus `wt0` bleibt so erhalten. Die Compose-Dateien des Eingangs binden 8090 künftig an 127.0.0.1 |
+| E56 | Eingang von außen | auf eth0 neue TCP-Verbindungen nur für SSH, UDP offen | nichts anderes muss von dort erreichbar sein; NetBird braucht UDP |
+| E57 | Wechsel mit Rückweg | jede Regel kommt mit einem Zeitgeber, der sie nach 60 s herausnimmt, wenn die Prüfung von außen nicht gelingt | Regeln am Weg der Besucher dürfen ihn nie länger als eine Minute stören, auch wenn die SSH-Verbindung abreißt |
+| E58 | Container des Eingangs | nicht neu erstellt; Digest, no-new-privileges und Protokollgrenze stehen in Compose und gelten beim Wechsel auf nginx | ein neuer Container trennt laufende Verbindungen des NetBird-Proxys |
+| E59 | root per SSH, Neustart, Docker-Updates | offen (#58, #59, #60) | brauchen Linus oder ein Fenster |
+## 17.12.2026 · Reise: Abschnitte und unbekannter Ausgang
+
+Anlass: Fahrten ohne Echtzeit zählten in `/reise/zeiten` als pünktlich, weil der Reisende dort das Soll erlebt. Auf
+der Aufnahme (13.11. bis 15.12.2026, 7 bis 9 Uhr) traf das Kassel Hbf → Göttingen bei 129 von 144 Fahrten.
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E48 | Ohne Echtzeit | eine Reise, in der ein gefahrenes Verkehrsmittel keine Echtzeit hatte, hat keinen Ausgang (`ist_min` null) und trägt `ohne_echtzeit`; sie zählt weder als pünktlich noch als nicht angekommen | ein Soll ist keine Beobachtung; eine Teilschätzung („mindestens so spät“) wäre für die Seite nicht von einer Messung zu unterscheiden |
+| E49 | Abschnitte | Fahrten des Plans mit Soll und Endstand der Echtzeit, auch nach einem Riss; Halte mit dem Namen der Station; `riss` ist der geplante Ausstieg der zuletzt gefahrenen Fahrt | die Seite zählt je Abschnitt und Umstieg über die Tage, dafür muss jede Fahrt dieselbe Kette zeigen, egal wo sie riss |
+
+## 17.12.2026 · Nächtlicher Lauf des Sammlers nach Gewinn
+
+Anlass: Baseline vom 17.12.2026. Der nächtliche Lauf hielt jede Nacht ab 02:30 UTC 1,5 bis 2,5 Stunden einen Kern voll;
+iris allein 71 min mit zstd-Stufe 19 für 6 % weniger Platz, gbfs_de 9 min für 5 %.
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E45 | Entscheidung je Segment | Probe von 2 MiB aus bis zu 64 Stellen mit der Zielstufe packen; unter `rohspeicher.nachverdichten_mindestens_prozent` (10) bleibt das Segment wie aufgezeichnet | Segmente vom 16.12.2026 auf einer Kopie: die Probe trifft die Ersparnis des ganzen Segments auf 0,8 Punkte (iris 6,7 gegen 6,4 %, gbfs_de 4,7 gegen 4,8 %, autobahn und fasta genau) und kostet für iris 13 s CPU; iris (71 min), gbfs_de (9 min) und callabike fallen weg, Nachverdichten rund 5 statt 86 min, 53 MB am Tag mehr auf der Platte. Stufe 9 spart viel weniger (autobahn 3,4 statt 11 %, fasta 6,7 statt 17 %), ein Mittelweg über die Stufe lohnt nicht |
+| E46 | Belassene Segmente | bekommen den Kopf `FSRV0001` (gleiches Rahmenformat), kein zweites Mal prüfen | sonst prüfte jede Nacht alle alten Segmente wieder |
+| E47 | Grenze | der ganze Lauf endet nach `rohspeicher.nachtlauf_hoechstens` (1h30m), das Segment in Arbeit bleibt unverändert; Metriken je Quelle | ein Lauf darf keinen Kern stundenlang unbemerkt halten; nebenläufig packen hätte mehr Kerne gekostet, die die Seite braucht |
+
+## 17.12.2026 · Verdichtung je Runde statt Neuaufbau
+
+Anlass: Baseline vom 17.12.2026. Der Faktenschreiber baute nach jeder Runde mit neuen Zeilen alle verdichteten Tabellen
+eines offenen Tages aus `ankunft FINAL` neu: 6.152 s ClickHouse-Zeit in 7 Tagen (mehr als alle Lesezugriffe), rund 90 %
+aller eingefügten Zeilen, auch für 13 neue Zeilen.
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E40 | Fortschreiben | je Runde ein `INSERT … SELECT` über die Zeilen mit `geschrieben` = Runde in die bestehenden Tabellen; Leser summieren Teilsummen | 15.12.2026, alle 269 Runden auf einer Kopie: Neuaufbau je Runde 3.422 s ClickHouse-Zeit und 378 Mio. geschriebene Zeilen, je Runde einrechnen 153 s und 34 Mio. (dazu 43 s Merges); Tabellen danach gleich |
+| E41 | Kein Materialized View | der Faktenschreiber rechnet selbst ein, nach dem Schreiben und dem Stand | ein View auf `ankunft` zählt jede wiederholte Runde (Abbruch zwischen `ankunft` und Stand) doppelt und sieht `DROP PARTITION` von `fakten-neu` nicht; so bleibt jeder Schritt prüfbar |
+| E42 | Richtigkeit | nach jeder Runde Summe von `halte` je Tabelle gegen `count()` des Tages in `ankunft`; bei Abweichung Neuaufbau aus `ankunft FINAL` (vorher `OPTIMIZE … FINAL`, wenn `ankunft` doppelte Zeilen hat); beim Start einmal über alle Tage | 15.12.2026 auf dem Live-Stand: keine doppelten Zeilen, jede Fahrt in genau einer Runde, Station bestimmt Name, Land, Kreis, Lage; die Prüfung kostet je Runde ein paar Millisekunden, über alle 73 Tage 0,5 s |
+| E43 | Zusammenfassen | aus der Tabelle selbst (nicht aus `ankunft`), sobald ein Tag `editor.verdichten_zusammenfassen` (2) mal so viele Zeilen hat wie nach dem letzten Mal (frühestens ab 10.000), bei Abschluss und in der ersten Runde nach dem Start | ohne Zusammenfassen hätte `ankunft_bahnhof` am 15.12. 15,2 Mio. statt 1,4 Mio. Zeilen; mit Faktor 2 lesen die Sichten für offene Tage höchstens doppelt so viele Zeilen, abgeschlossene Tage gleichen dem Neuaufbau |
+| E44 | Tabellen | Schema, Engine und Sortierung bleiben (MergeTree) | `SummingMergeTree` summiert Felder wie `verteilung` nicht (getestet mit 25.8), `SimpleAggregateFunction(sumForEach, …)` gibt es nicht; ohne Schemawechsel braucht eine bestehende Datenbank keinen Umzug |
+
+## 17.12.2026 · Auskunft schneller, kleiner und mit Zwischenspeichern
+
+Messung des Betriebs am 17.12.2026: Neustart 48 s, davon 23 s Fahrplan; Bahntafel 0,4 s je Bahnhof; Speicher bis
+7,45 GiB bei 3,2 GB lebenden Daten.
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E33 | Fahrplan nach dem Neustart | vorbereiteter Fahrplan als Datei neben den Tagesdateien, gültig je Version und Einstellungen der Vorbereitung; ClickHouse nur bei neuer Version | aus ClickHouse 17 bis 20 s und 4,6 GiB gelesen, aus der Datei 2,2 s; dasselbe Muster wie die Tagesdateien, keine neue Einstellung |
+| E34 | Fahrten an einem Bahnhof und im Zeitfenster | Index nach Haltemuster für den ganzen Fahrplan (Fahrten je Muster nach erster Abfahrt, Muster je Bahnhof) plus Bitliste je Tag, statt einer Liste je Tag und Halt | 294.000 Muster statt 40 Mio. Halte: 50 MiB für alle Tage; eine Liste je Halt und Tag hätte 16,5 Mio. Einträge je Tag gebraucht. Tafel 230 → 3 ms |
+| E35 | Verbindungssuche | Fahrten aus dem Musterindex, Korridor je Muster, Korridor für dasselbe Paar nur einmal gebaut; Antworten abgeschlossener Tage im Zwischenspeicher nach Bytes | gemessen 1,37 s → 0,16 s je Reise; 57 % der Zeit ging zuletzt in den Korridor, der für jede Neuplanung neu entstand |
+| E36 | Köpfe für Zwischenspeicher | eine Schicht für alle Routen (`internal/frische`): Klasse je Route bei der Anmeldung, ETag und 304, Packen; ETag abgeschlossener Tage aus dem Datenstand statt aus der Antwort | vorher setzten einzelne Routen eigene Köpfe, keine einen ETag, Muster und Erkunden packten nicht (erkunden/linien 359 KB); eine Pflicht bei der Anmeldung verhindert Routen ohne Köpfe; 304 ohne Rechnung kostet fast nichts |
+| E37 | Zwischenspeicher im Eingang | nginx 1.29 mit `proxy_cache` auf einem Volume statt Caddy mit cache-handler (Souin) | im Versuch am 17.12.2026 bestand nginx alle Prüfungen; Caddy 2.11 mit cache-handler 0.17 lieferte nach max-age nie den alten Stand (`stale-while-revalidate` mit jedem Speicher fehlgeschlagen) und braucht einen eigenen Build; nginx übernimmt Namen, Anmeldung über authentik und `X-Forwarded-For` unverändert. Cache auf der Platte, weil ein tmpfs beim schnellen Füllen über die Grenze lief und Antworten abbrach. Preis: die Zähler wechseln von `caddy_http_*` zu `nginx_*` |
+| E38 | Speicher der Auskunft | jeder Zwischenspeicher nach Bytes oder Tagen begrenzt (gemeinsamer `zwischenspeicher.Speicher`), `GOGC` 100 mit `GOMEMLIMIT` auf dem lebenden Heap mal 1,3 statt 12,5 GiB | gemessen: `GOGC` 50 oder 25 senken den Speicher auch, kosten aber 17 bzw. 23 % mehr Rechenzeit; `GOMEMLIMIT` 3500MiB bei 2,7 GB lebendem Heap hielt den Speicher bei 3,4 GiB ohne messbare Mehrkosten (154 statt 151 s). Die Kartenlagen nach Anzahl belegten bis 2,6 GB |
+| E39 | Kartenlage | ohne Rahmen nur eine Summe, Objekte nur im Rahmen, gerechnet nur für Fahrten, deren Haltemuster den Rahmen berührt; höchstens 5000 Objekte je Art | ganz Deutschland als GeoJSON waren 11,9 MB; die Seite „Lage“ braucht nur Summen und summierte bisher eine abgeschnittene Liste; Hamburg 25 ms statt 1,26 s |
+
 ## 17.12.2026 · Oberfläche als eigenes Projekt
 
 Entscheidung des Maintainers: Die eingebettete Oberfläche entfällt, die neue lebt in https://github.com/oepnvnet/frontend.

@@ -1,6 +1,7 @@
 package abfrage
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -8,11 +9,15 @@ import (
 	"html/template"
 	"math"
 	"net/http"
+	urlpkg "net/url"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/oepnvnet/server/internal/frische"
+	"github.com/oepnvnet/server/internal/oberflaeche"
 )
 
 // Teilen: Ein Link /teilen/{z} trägt eine Ansicht (Tage, Toleranz, Filter, als base64url-JSON) und einen eigenen Text
@@ -151,20 +156,19 @@ func (d *Dienst) teilKarte(ctx context.Context, t teilAnsicht) (teilKarte, error
 	if k.Ort == "" {
 		k.Ort = "ganz Deutschland"
 	}
+	// Frage und Orte belegen ihre Plätze (editor.gleichzeitig) selbst. In nebeneinander hielte jede Aufgabe schon
+	// einen Platz, und Frage, die nicht auf einen Platz wartet, scheiterte, sobald Orte die übrigen belegte (#45).
 	var a *Antwort
-	err := d.nebeneinander(ctx, []func(context.Context) error{
-		func(ctx context.Context) error {
-			var err error
-			a, err = d.Frage(ctx, Frage{Kennzahl: "puenktlichkeit", ToleranzMin: t.Tol, Von: t.Von, Bis: t.Bis, Filter: t.Filter})
-			return err
-		},
-		func(ctx context.Context) error {
-			var err error
-			k.Orte, err = d.Orte(ctx, Kartenfrage{Von: t.Von, Bis: t.Bis, ToleranzMin: t.Tol, Filter: rest})
-			return err
-		},
+	var fehlerFrage, fehlerOrte error
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		a, fehlerFrage = d.Frage(ctx, Frage{Kennzahl: "puenktlichkeit", ToleranzMin: t.Tol, Von: t.Von, Bis: t.Bis, Filter: t.Filter})
 	})
-	if err != nil {
+	wg.Go(func() {
+		k.Orte, fehlerOrte = d.Orte(ctx, Kartenfrage{Von: t.Von, Bis: t.Bis, ToleranzMin: t.Tol, Filter: rest})
+	})
+	wg.Wait()
+	if err := cmp.Or(fehlerFrage, fehlerOrte); err != nil {
 		return k, err
 	}
 	if a.Gesamt != nil && a.Gesamt.Wert != nil {
@@ -275,8 +279,8 @@ var teilSeite = template.Must(template.New("teilen").Parse(`<!doctype html>
 `))
 
 // teilenRouten: Seite und Vorschaubild eines Teilen-Links, Vorschaubild der Startseite, robots.txt und Sitemap.
-func (d *Dienst) teilenRouten(mux *http.ServeMux) {
-	mux.HandleFunc("GET /teilen/{z}", func(w http.ResponseWriter, r *http.Request) {
+func (d *Dienst) teilenRouten(mux *frische.Mux) {
+	mux.HandleFunc("GET /teilen/{z}", frische.Stunde, func(w http.ResponseWriter, r *http.Request) {
 		z := r.PathValue("z")
 		t, err := d.liesTeilen(z)
 		if err != nil {
@@ -292,30 +296,119 @@ func (d *Dienst) teilenRouten(mux *http.ServeMux) {
 			titel = fmt.Sprintf("%s: %s %% pünktlich · %s · %s", k.Ort, deutsch(*k.Wert, 1), k.Zeitraum, d.e.AnsichtName)
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "public, max-age=300")
 		teilSeite.Execute(w, map[string]string{
 			"Titel": titel, "Beschreibung": k.beschreibung(d.e.AnsichtName, d.e.SeoMotto), "Name": d.e.AnsichtName,
 			"Adresse": d.e.SeoAdresse + "/teilen/" + z, "Bild": d.e.SeoAdresse + "/teilen/" + z + "/vorschau.png",
 			"Ziel": t.Ziel,
 		})
 	})
-	mux.HandleFunc("GET /teilen/{z}/vorschau.png", func(w http.ResponseWriter, r *http.Request) {
+	// Vorschaubild einer Ortsseite der Oberfläche (/ort/<Name>): die Gemeinde, ohne Halte dort der Bahnhof dieses Namens
+	mux.HandleFunc("GET /vorschau/ort/{datei}", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
+		name, ok := strings.CutSuffix(r.PathValue("datei"), ".png")
+		if !ok || name == "" {
+			http.NotFound(w, r)
+			return
+		}
+		d.vorschauHTTP(w, r, d.ortZustand(r.Context(), name, r.URL.Query().Get("tag")))
+	})
+	mux.HandleFunc("GET /teilen/{z}/vorschau.png", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
 		d.vorschauHTTP(w, r, r.PathValue("z"))
 	})
 	// Vorschaubild der Startseite: der Tag, den die Anwendung beim Öffnen zeigt, für ganz Deutschland
-	mux.HandleFunc("GET /vorschau.png", func(w http.ResponseWriter, r *http.Request) {
-		d.vorschauHTTP(w, r, base64.RawURLEncoding.EncodeToString([]byte("{}")))
+	mux.HandleFunc("GET /vorschau.png", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
+		zustand := map[string]any{}
+		if tag := r.URL.Query().Get("tag"); istTag(tag) {
+			zustand["v"], zustand["b"] = tag, tag
+		}
+		b, _ := json.Marshal(zustand)
+		d.vorschauHTTP(w, r, base64.RawURLEncoding.EncodeToString(b))
 	})
-	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /robots.txt", frische.Stunde, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprintf(w, "User-agent: *\nAllow: /\n\nSitemap: %s/sitemap.xml\n", d.e.SeoAdresse)
 	})
-	mux.HandleFunc("GET /sitemap.xml", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /sitemap.xml", frische.Stunde, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/xml; charset=utf-8")
-		fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?>`+"\n"+`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`+"\n"+
-			"  <url><loc>%s/</loc><lastmod>%s</lastmod><changefreq>daily</changefreq></url>\n</urlset>\n",
-			template.HTMLEscapeString(d.e.SeoAdresse), d.jetzt().In(mustZone(d.e.Zeitzone)).Format(time.DateOnly))
+		heute := d.jetzt().In(mustZone(d.e.Zeitzone)).Format(time.DateOnly)
+		var b strings.Builder
+		b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` + "\n")
+		url := func(pfad, haeufig string) {
+			fmt.Fprintf(&b, "  <url><loc>%s</loc><lastmod>%s</lastmod><changefreq>%s</changefreq></url>\n",
+				template.HTMLEscapeString(d.e.SeoAdresse+pfad), heute, haeufig)
+		}
+		for _, pfad := range []string{"/", "/verbindung", "/zahlen", "/lage", "/erkunden", "/abfrage"} {
+			url(pfad, "daily")
+		}
+		for _, name := range d.sitemapOrte(r.Context()) {
+			url("/ort/"+urlpkg.PathEscape(name), "daily")
+		}
+		b.WriteString("</urlset>\n")
+		w.Write([]byte(b.String()))
 	})
+}
+
+func istTag(s string) bool {
+	_, err := time.Parse(time.DateOnly, s)
+	return err == nil
+}
+
+// ortZustand ist der Zustand eines Teilen-Links für einen Ort an einem Tag (leer: der Tag, den die Startseite zeigt):
+// die Gemeinde mit diesem Namen, ohne Halte dort der Bahnhof.
+func (d *Dienst) ortZustand(ctx context.Context, name, tag string) string {
+	zustand := func(dim string) string {
+		z := map[string]any{"f": []Filter{{Dimension: dim, Operator: "ist", Werte: []string{name}}}}
+		if istTag(tag) {
+			z["v"], z["b"] = tag, tag
+		}
+		b, _ := json.Marshal(z)
+		return base64.RawURLEncoding.EncodeToString(b)
+	}
+	if t, err := d.liesTeilen(zustand("gemeinde")); err == nil {
+		if k, err := d.teilKarte(ctx, t); err == nil && k.Anteil != "" {
+			return zustand("gemeinde")
+		}
+	}
+	return zustand("bahnhof")
+}
+
+// OrtSatz beschreibt einen Ort an einem Tag wie das Teilen-Bild („…, Köln: 93,4 % pünktlich …“); leer ohne Zahlen.
+func (d *Dienst) OrtSatz(ctx context.Context, name, tag string) string {
+	t, err := d.liesTeilen(d.ortZustand(ctx, name, tag))
+	if err != nil {
+		return ""
+	}
+	k, err := d.teilKarte(ctx, t)
+	if err != nil || k.Anteil == "" {
+		return ""
+	}
+	return k.beschreibung(d.e.AnsichtName, d.e.SeoMotto)
+}
+
+// Kenntnis sagt der Oberfläche, welche Dimensionen und Kennzahlen es gibt (für kanonische Adressen).
+func (d *Dienst) Kenntnis() oberflaeche.Kenntnis {
+	return oberflaeche.Kenntnis{
+		Dimension: func(s string) bool { _, ok := d.v.Dimension(s); return ok },
+		Kennzahl:  func(s string) bool { _, ok := d.v.Kennzahl(s); return ok },
+	}
+}
+
+// sitemapOrte nennt die Gemeinden mit den meisten Halten am Vortag, höchstens editor.sitemap_orte; ohne Daten keine.
+func (d *Dienst) sitemapOrte(ctx context.Context) []string {
+	if d.e.SitemapOrte <= 0 {
+		return nil
+	}
+	gestern := d.jetzt().In(mustZone(d.e.Zeitzone)).AddDate(0, 0, -1).Format(time.DateOnly)
+	orte, err := d.Orte(ctx, Kartenfrage{Von: gestern, Bis: gestern})
+	if err != nil {
+		return nil
+	}
+	var namen []string
+	for _, o := range orte {
+		if o.Name != "" && len(namen) < d.e.SitemapOrte {
+			namen = append(namen, o.Name)
+		}
+	}
+	return namen
 }
 
 func (d *Dienst) vorschauHTTP(w http.ResponseWriter, r *http.Request, z string) {
@@ -326,9 +419,12 @@ func (d *Dienst) vorschauHTTP(w http.ResponseWriter, r *http.Request, z string) 
 	}
 	// ohne eigenen Zeitraum im Link hängt das Bild am Tag, den die Anwendung gerade zeigt
 	schluessel := z + "|" + t.Von + "|" + t.Bis
-	alter := d.e.TeilenCacheAlt.D()
-	if t.Bis >= d.jetzt().In(mustZone(d.e.Zeitzone)).Format(time.DateOnly) {
-		alter = d.e.TeilenCacheFrisch.D()
+	// Bilder abgeschlossener Zeiträume ändern sich nicht mehr; mit dem laufenden Tag gelten sie bis zum nächsten Bild
+	laufend := t.Bis >= d.jetzt().In(mustZone(d.e.Zeitzone)).Format(time.DateOnly)
+	frische.Tag(w, !laufend)
+	alter := 24 * time.Hour
+	if laufend {
+		alter = 5 * time.Minute
 	}
 	b := d.teilBilder.hole(schluessel, d.jetzt())
 	if b == nil {
@@ -346,6 +442,5 @@ func (d *Dienst) vorschauHTTP(w http.ResponseWriter, r *http.Request, z string) 
 		d.teilBilder.lege(schluessel, b, d.jetzt().Add(alter), d.e.TeilenBilder)
 	}
 	w.Header().Set("Content-Type", "image/png")
-	w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d", int(alter.Seconds())))
 	w.Write(b)
 }

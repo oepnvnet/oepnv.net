@@ -1,11 +1,14 @@
 package abfrage
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/url"
 	"regexp"
 	"strconv"
 	"time"
+
+	"github.com/oepnvnet/server/internal/oberflaeche"
 )
 
 // Prüfung eines Teilen-Links: Der Zustand im Pfad ist fremde Eingabe. Weiter gehen nur Tage, Toleranz und gültige
@@ -83,17 +86,40 @@ func cleanShareFilters(raw json.RawMessage) []Filter {
 }
 
 // shareTarget ist die Seite der Oberfläche, in die ein Teilen-Link führt: ein einzelner Bahnhof oder eine einzelne
-// Gemeinde als einziger Filter zu /ort/<Name>, alles andere auf die Startseite. Ein einzelner Tag kommt als ?tag= mit.
+// Gemeinde als einziger Filter zu /ort/<Name>, ohne Filter auf die Startseite (ein einzelner Tag kommt in beiden als
+// ?tag= mit), alle anderen Filter und Zeiträume nach /erkunden. Die Adresse ist dieselbe, die die Oberfläche für diese
+// Ansicht schreibt (oberflaeche.Adresse).
 func shareTarget(s shareState) string {
-	ziel := "/"
+	einTag := s.Bis == "" || s.Bis == s.Von
+	tag := url.Values{}
+	if s.Von != "" && einTag {
+		tag.Set("tag", s.Von)
+	}
 	if len(s.Filter) == 1 {
 		f := s.Filter[0]
 		if (f.Dimension == "bahnhof" || f.Dimension == "gemeinde") && f.Operator == "ist" && len(f.Werte) == 1 && f.Werte[0] != "" {
-			ziel = "/ort/" + url.PathEscape(f.Werte[0])
+			return oberflaeche.Adresse("ort", f.Werte[0], tag)
 		}
 	}
-	if s.Von != "" && (s.Bis == "" || s.Bis == s.Von) {
-		ziel += "?" + url.Values{"tag": {s.Von}}.Encode()
+	if len(s.Filter) == 0 && einTag {
+		return oberflaeche.Adresse("ueberblick", "", tag)
 	}
-	return ziel
+	frage := url.Values{}
+	if s.Von != "" {
+		frage.Set("von", s.Von)
+		frage.Set("bis", cmp.Or(s.Bis, s.Von))
+	}
+	if s.Tol > 0 {
+		frage.Set("toleranz", strconv.Itoa(s.Tol))
+	}
+	for _, f := range s.Filter {
+		name := f.Dimension
+		if f.Operator == "ist_nicht" {
+			name = "nicht_" + name
+		}
+		for _, w := range f.Werte {
+			frage.Add(name, w)
+		}
+	}
+	return oberflaeche.Adresse("erkunden", "", frage)
 }

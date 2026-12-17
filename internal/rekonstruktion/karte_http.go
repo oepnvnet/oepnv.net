@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/oepnvnet/server/internal/frische"
 )
 
 var alleKlassen = []string{"zug", "sbahn", "stadtbahn", "bus", "faehre", "sonst"}
@@ -68,8 +70,8 @@ func (a *Auskunft) kartenFehler(w http.ResponseWriter, err error) {
 	}
 }
 
-func (a *Auskunft) kartenRouten(mux *http.ServeMux) {
-	mux.HandleFunc("GET /karte/konfig", func(w http.ResponseWriter, r *http.Request) {
+func (a *Auskunft) kartenRouten(mux *frische.Mux) {
+	mux.HandleFunc("GET /karte/konfig", frische.Laufend, func(w http.ResponseWriter, r *http.Request) {
 		schreibeKompakt(w, r, http.StatusOK, map[string]any{
 			"stile": a.kartenStile(), "stil_dunkel": a.e.KarteStilDunkel, "sprache": a.e.KarteSprache, "ortsnamen": a.e.KarteOrtsnamen, "bibliothek": a.e.KarteBibliothek, "bahn_bis_zoom": a.e.KarteBahnBisZoom, "strecken_bis_zoom": a.e.KarteStreckenBisZoom, "gleise_ab_zoom": a.e.KarteGleiseAbZoom, "strecken_odbl": a.e.KarteStreckenDatei != "",
 			"fenster_min": int(a.e.KarteFenster.D().Minutes()), "abspielen_schritt_min": a.e.KarteAbspielenSchritt.D().Minutes(),
@@ -79,7 +81,7 @@ func (a *Auskunft) kartenRouten(mux *http.ServeMux) {
 			"zeitzone": a.e.Zeitzone, "anschluss_verkehr": a.e.AnschlussVerkehr, "reise_von_stunde": a.e.ReiseZeitenVonStunde, "reise_bis_stunde": a.e.ReiseZeitenBisStunde,
 		})
 	})
-	mux.HandleFunc("GET /karte/lage", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /karte/lage", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		t, err := a.kartenZeit(q.Get("zeit"))
 		if err != nil {
@@ -91,30 +93,43 @@ func (a *Auskunft) kartenRouten(mux *http.ServeMux) {
 			a.kartenFehler(w, err)
 			return
 		}
+		if a.LageAbgeschlossen(t) { // nach verspaetung_puffer ist jede Fahrt um t vorbei
+			frische.Tag(w, true)
+			if v, ok := a.datenVersion(); ok && frische.Vorab(w, r, v) {
+				return
+			}
+		}
 		start := time.Now()
-		k, err := a.Kartenlage(r.Context(), t, q.Get("wissen") != "stand", verkehrAus(q.Get("verkehr")))
+		var nurRahmen *[4]float64
+		if q.Get("rahmen") != "" {
+			nurRahmen = &rahmen
+		}
+		k, err := a.KartenlageIm(r.Context(), t, q.Get("wissen") != "stand", verkehrAus(q.Get("verkehr")), nurRahmen)
 		if err != nil {
 			a.kartenFehler(w, err)
 			return
 		}
-		zoom, _ := strconv.ParseFloat(q.Get("zoom"), 64)
-		halte, kanten, nh, nk := k.GeoJSON(rahmen, a.e.KarteMaxObjekte, a.gleisStufe(zoom))
-		// Ältere Lagen ändern sich kaum noch (nach verspaetung_puffer ist jede Fahrt vorbei)
-		alter := a.e.KarteCacheFrisch.D()
-		if a.jetzt().Sub(t) > a.e.VerspaetungPuffer.D() {
-			alter = a.e.KarteCacheAlt.D()
+		// summe gilt für den ganzen Rahmen, auch über die Grenze der Objekte hinaus; Objekte nur mit Rahmen: ganz
+		// Deutschland als GeoJSON waren 11,8 MB (17.12.2026), die Seite braucht dort nur die Summe
+		summe := k.Summe(rahmen)
+		antwort := map[string]any{"zeit": t.In(a.zone).Format(time.RFC3339), "summe": summe, "halte_gesamt": summe.Halte,
+			"abschnitte_gesamt": summe.Abschnitte, "grenze": a.e.KarteMaxObjekte}
+		if q.Get("rahmen") != "" {
+			zoom, _ := strconv.ParseFloat(q.Get("zoom"), 64)
+			halte, kanten, nh, nk := k.GeoJSON(rahmen, a.e.KarteMaxObjekte, a.gleisStufe(zoom))
+			antwort["halte"], antwort["abschnitte"], antwort["halte_gesamt"], antwort["abschnitte_gesamt"] = halte, kanten, nh, nk
 		}
-		w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d", int(alter.Seconds())))
-		schreibeKompakt(w, r, http.StatusOK, map[string]any{"zeit": t.In(a.zone).Format(time.RFC3339), "halte": halte, "abschnitte": kanten,
-			"halte_gesamt": nh, "abschnitte_gesamt": nk, "grenze": a.e.KarteMaxObjekte, "millisekunden": time.Since(start).Milliseconds()})
+		antwort["millisekunden"] = time.Since(start).Milliseconds()
+		schreibeKompakt(w, r, http.StatusOK, antwort)
 	})
-	mux.HandleFunc("GET /karte/halt", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /karte/halt", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		t, err := a.kartenZeit(q.Get("zeit"))
 		if err != nil {
 			a.kartenFehler(w, err)
 			return
 		}
+		frische.Tag(w, a.LageAbgeschlossen(t))
 		name, liste, err := a.HaltFahrten(r.Context(), q.Get("id"), t, q.Get("wissen") != "stand", verkehrAus(q.Get("verkehr")))
 		if err != nil {
 			a.kartenFehler(w, err)
@@ -126,7 +141,7 @@ func (a *Auskunft) kartenRouten(mux *http.ServeMux) {
 		schreibeKompakt(w, r, http.StatusOK, map[string]any{"name": name, "fahrten": liste})
 	})
 	// Streckendatei unter ODbL: die abgeleitete Datenbank aus OpenStreetMap, wie es die Lizenz verlangt
-	mux.HandleFunc("GET /karte/strecken-odbl.json.gz", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /karte/strecken-odbl.json.gz", frische.Stunde, func(w http.ResponseWriter, r *http.Request) {
 		if a.e.KarteStreckenDatei == "" {
 			schreibeJSON(w, http.StatusNotFound, fehlerAntwort{"Die Karte nutzt keine Streckendatei (auskunft.karte_strecken_datei ist leer).", "nicht_gefunden"})
 			return
@@ -139,11 +154,10 @@ func (a *Auskunft) kartenRouten(mux *http.ServeMux) {
 		defer f.Close()
 		w.Header().Set("Content-Type", "application/gzip")
 		w.Header().Set("Content-Disposition", `attachment; filename="fahrtenschreiber-strecken-odbl.json.gz"`)
-		w.Header().Set("Cache-Control", "public, max-age=3600")
 		w.Header().Set("X-Lizenz", "ODbL 1.0; © OpenStreetMap-Mitwirkende; Haltestellen-Kennungen DELFI e.V. CC BY 4.0")
 		io.Copy(w, f)
 	})
-	mux.HandleFunc("GET /karte/namen", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /karte/namen", frische.Stunde, func(w http.ResponseWriter, r *http.Request) {
 		var ids []string
 		for _, id := range strings.Split(r.URL.Query().Get("ids"), ",") {
 			if id = strings.TrimSpace(id); id != "" {
@@ -157,7 +171,7 @@ func (a *Auskunft) kartenRouten(mux *http.ServeMux) {
 		}
 		schreibeKompakt(w, r, http.StatusOK, namen)
 	})
-	mux.HandleFunc("GET /karte/baustellen", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /karte/baustellen", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		t, err := a.kartenZeit(q.Get("zeit"))
 		if err != nil {
@@ -169,6 +183,7 @@ func (a *Auskunft) kartenRouten(mux *http.ServeMux) {
 			a.kartenFehler(w, err)
 			return
 		}
+		frische.Tag(w, a.LageAbgeschlossen(t))
 		bq, ok := a.q.(Baustellenquelle)
 		if !ok {
 			schreibeKompakt(w, r, http.StatusOK, map[string]any{"zeit": t.In(a.zone).Format(time.RFC3339), "baustellen": baustellenGeoJSON(nil, a.zone),
@@ -184,13 +199,14 @@ func (a *Auskunft) kartenRouten(mux *http.ServeMux) {
 		schreibeKompakt(w, r, http.StatusOK, map[string]any{"zeit": t.In(a.zone).Format(time.RFC3339), "baustellen": baustellenGeoJSON(liste, a.zone),
 			"anzahl": len(liste), "gesamt": n})
 	})
-	mux.HandleFunc("GET /karte/baustelle", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /karte/baustelle", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		t, err := a.kartenZeit(q.Get("zeit"))
 		if err != nil {
 			a.kartenFehler(w, err)
 			return
 		}
+		frische.Tag(w, a.LageAbgeschlossen(t))
 		bq, ok := a.q.(Baustellenquelle)
 		if q.Get("id") == "" || !ok {
 			a.kartenFehler(w, EingabeFehler{fmt.Errorf("Für die Einzelansicht fehlt die Kennung (id) oder diese Auskunft hat keinen Zugriff auf die Aufzeichnung der Autobahn-API.")})
@@ -208,7 +224,7 @@ func (a *Auskunft) kartenRouten(mux *http.ServeMux) {
 		}
 		schreibeKompakt(w, r, http.StatusOK, baustellenGeoJSON(liste, a.zone))
 	})
-	mux.HandleFunc("GET /karte/warnungen", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /karte/warnungen", frische.Laufend, func(w http.ResponseWriter, r *http.Request) {
 		st, err := a.nina.Stand(r.Context(), a.jetzt())
 		if err != nil {
 			schreibeJSON(w, http.StatusBadGateway, fehlerAntwort{err.Error() + " Die übrigen Ebenen der Karte funktionieren weiter; später erneut versuchen.", "nina"})

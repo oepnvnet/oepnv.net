@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -113,7 +115,7 @@ func TestKartenlageParallelGleichSeriell(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.karte.lagen = map[kartenSchluessel]*Kartenlage{} // Zwischenspeicher leeren
+	a.karte.lagen.Leere() // Zwischenspeicher leeren
 	a.e.KarteRechenkerne = 3
 	parallel, err := a.Kartenlage(context.Background(), zp, true, verkehrAus(""))
 	if err != nil || parallel == seriell {
@@ -134,25 +136,45 @@ func TestKartenlageParallelGleichSeriell(t *testing.T) {
 	}
 }
 
-func TestKarteCacheControl(t *testing.T) {
+// Lagen von heute gelten auskunft.cache_laufend, Lagen abgeschlossener Tage auskunft.cache_abgeschlossen und tragen einen
+// ETag aus dem Stand der Daten: ein zweiter Abruf mit If-None-Match bekommt 304, ohne dass die Lage gerechnet wird.
+func TestKarteCacheControlUndVorab(t *testing.T) {
 	a := testAuskunft(t)
+	a.e.CacheLaufend, a.e.CacheLaufendVeraltet = einstellungen.Dauer(7*time.Second), einstellungen.Dauer(9*time.Second)
+	a.e.CacheAbgeschlossen, a.e.CacheAbgeschlossenAlt = einstellungen.Dauer(time.Hour), einstellungen.Dauer(2*time.Hour)
 	srv := httptest.NewServer(a.Handler())
 	defer srv.Close()
 	jetzt := a.jetzt().In(a.zone)
-	hole := func(z time.Time) string {
-		r, err := srv.Client().Get(srv.URL + "/karte/lage?zeit=" + z.Format("2006-01-02T15:04"))
+	hole := func(z time.Time, etag string) *http.Response {
+		rq, _ := http.NewRequest("GET", srv.URL+"/karte/lage?zeit="+z.Format("2006-01-02T15:04"), nil)
+		if etag != "" {
+			rq.Header.Set("If-None-Match", etag)
+		}
+		r, err := srv.Client().Do(rq)
 		if err != nil {
 			t.Fatal(err)
 		}
 		r.Body.Close()
-		return r.Header.Get("Cache-Control")
+		return r
 	}
-	a.e.KarteCacheFrisch, a.e.KarteCacheAlt = einstellungen.Dauer(45*time.Second), einstellungen.Dauer(20*time.Minute)
-	if c := hole(jetzt); c != "public, max-age=45" {
-		t.Fatalf("frische Lage: %q", c)
+	if c := hole(jetzt, "").Header.Get("Cache-Control"); c != "public, max-age=7, stale-while-revalidate=9" {
+		t.Fatalf("Lage von heute: %q", c)
 	}
-	if c := hole(jetzt.Add(-a.e.VerspaetungPuffer.D() - time.Hour)); c != "public, max-age=1200" {
-		t.Fatalf("ältere Lage: %q", c)
+	alt := jetzt.Add(-3 * 24 * time.Hour)
+	r := hole(alt, "")
+	if c := r.Header.Get("Cache-Control"); c != "public, max-age=3600, stale-while-revalidate=7200" {
+		t.Fatalf("Lage eines abgeschlossenen Tags: %q", c)
+	}
+	etag := r.Header.Get("ETag")
+	if !strings.HasPrefix(etag, `"v`) {
+		t.Fatalf("ETag aus dem Stand der Daten erwartet: %q", etag)
+	}
+	a.karte.lagen.Leere()
+	if r = hole(alt, etag); r.StatusCode != http.StatusNotModified {
+		t.Fatalf("bekannter Stand: %d", r.StatusCode)
+	}
+	if a.karte.lagen.Laenge() != 0 {
+		t.Fatal("für 304 wurde die Lage gerechnet")
 	}
 }
 

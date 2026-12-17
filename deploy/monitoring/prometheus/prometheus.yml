@@ -1,0 +1,106 @@
+# Was Prometheus liest. Abstand und Aufbewahrung begründet docs/betrieb.md, Abschnitt „Überwachung“.
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # Go-Dienste und ClickHouse beider Stapel. stack unterscheidet den laufenden Stapel (live, Projekt deploy, Netz
+  # deploy_default) vom zweiten (zweit, Projekt oepnv-zweit, Netz oepnv-zweit); die Dashboards wählen danach. Ziele
+  # über die Namen der Container: die Dienstnamen gibt es in beiden Netzen. Der laufende Stapel meldet nur die älteren
+  # Kennzahlen; ein Ziel des zweiten Stapels, das gerade nicht läuft, steht unter Status > Targets als down.
+  - job_name: sammler
+    static_configs:
+      - targets: ["deploy-sammler-1:8080"]
+        labels: { stack: live }
+      - targets: ["oepnv-zweit-sammler-1:8080"]
+        labels: { stack: zweit }
+  - job_name: verarbeiter
+    static_configs:
+      - targets: ["deploy-verarbeiter-1:8081"]
+        labels: { stack: live }
+      - targets: ["oepnv-zweit-verarbeiter-1:8081"]
+        labels: { stack: zweit }
+  - job_name: auskunft
+    static_configs:
+      - targets: ["deploy-auskunft-1:8082"]
+        labels: { stack: live }
+      - targets: ["oepnv-zweit-auskunft-1:8082"]
+        labels: { stack: zweit }
+  # ClickHouse des zweiten Stapels über seinen eingebauten Endpunkt (der laufende hat keinen: ihn einzuschalten hieße,
+  # den laufenden Server umzustellen). Nur die Werte, die das Dashboard zeigt; der Endpunkt liefert rund 2 400 Reihen.
+  - job_name: clickhouse
+    static_configs:
+      - targets: ["oepnv-zweit-clickhouse-1:9363"]
+        labels: { stack: zweit }
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: "ClickHouseProfileEvents_(SelectQuery|InsertQuery|FailedQuery|SelectedRows|InsertedRows|MergedRows)|ClickHouseMetrics_(Query|Merge|MemoryTracking)|ClickHouseAsyncMetrics_(MaxPartCountForPartition|TotalBytesOfMergeTreeTables|TotalRowsOfMergeTreeTables)"
+        action: keep
+
+  # Eingang (Caddy): Kennzahlen auf Port 2020 der festen Adresse
+  - job_name: eingang
+    static_configs:
+      - targets: ["172.31.90.2:2020"]
+
+  # Öffentliche Seite von außen (Blackbox-Exporter): ob https://oepnv.net/ mit 200 antwortet. Für die Statusseite
+  # (deploy/status); alle 30 s, dort gilt die Seite als ausgefallen, wenn in 5 Minuten mehr als jede fünfte Prüfung
+  # misslingt.
+  - job_name: seite
+    scrape_interval: 30s
+    scrape_timeout: 15s
+    metrics_path: /probe
+    params:
+      module: [seite]
+    static_configs:
+      - targets: ["https://oepnv.net/"]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: "probe_success|probe_duration_seconds|probe_http_status_code"
+        action: keep
+
+  # VM: node_exporter im Netz des Hosts, hört auf dem Gateway des eigenen Netzes
+  - job_name: vm
+    static_configs:
+      - targets: ["172.31.91.1:9100"]
+
+  # Container: CPU, Speicher, Netz, Platte je Container
+  - job_name: container
+    static_configs:
+      - targets: ["cadvisor:8080"]
+    metric_relabel_configs:
+      # nur Container mit Namen (nicht die Zwischenstufen der cgroups)
+      - source_labels: [name]
+        regex: ""
+        action: drop
+
+  # Anmeldung, Prometheus und Grafana selbst: nur ob sie laufen und wie viel sie speichern. Ihre übrigen Kennzahlen
+  # (zusammen rund 6 500 Reihen, mehr als alle Go-Dienste) braucht kein Dashboard.
+  - job_name: anmeldung
+    static_configs:
+      - targets: ["oepnv-anmeldung:9300"]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: "authentik_outposts_connected|authentik_admin_workers"
+        action: keep
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: "prometheus_tsdb_(head_series|storage_blocks_bytes|wal_storage_size_bytes|head_samples_appended_total)|prometheus_target_scrapes_exceeded_sample_limit_total"
+        action: keep
+  - job_name: grafana
+    static_configs:
+      - targets: ["grafana:3000"]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: "grafana_build_info"
+        action: keep

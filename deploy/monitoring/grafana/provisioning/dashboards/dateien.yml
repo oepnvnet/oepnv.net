@@ -1,0 +1,12 @@
+# Dashboards aus dem Repo (deploy/monitoring/grafana/dashboards). Änderungen in Grafana gehen beim nächsten Ausrollen
+# verloren: Dashboard dort als JSON exportieren und im Repo ersetzen.
+apiVersion: 1
+providers:
+  - name: oepnv.net
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/oepnv-grafana/dashboards
+      foldersFromFilesStructure: false

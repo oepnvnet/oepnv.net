@@ -1,0 +1,33 @@
+# Beszel-Agent für den Hub auf mx.mailware.cc (Beszel 0.21.0); Protokoll fahrtenschreiber.bcsrv.de.
+# Auf der VM unter /opt/beszel-agent; .env daneben (Rechte 600) trägt TOKEN, den Universal-Token aus dem Hub.
+# Der Agent meldet sich selbst per WebSocket beim Hub; von außen muss ihn niemand erreichen.
+services:
+  beszel-agent:
+    image: henrygd/beszel-agent:0.21.0@sha256:f27b1aa2c68404bc5b9e1a2ab36653bd9b4ee14f6299862f09cd5051a4134767
+    container_name: beszel-agent
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /daten/.beszel:/extra-filesystems/daten:ro
+      - ./daten:/var/lib/beszel-agent   # Fingerabdruck für den Hub, muss Neuerstellungen überstehen
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HUB_URL: http://mx.mailware.cc:8090
+      LISTEN: 45876
+      # öffentlicher Schlüssel des Hubs, kein Geheimnis
+      KEY: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINfNThYjGUSkUvwOZkrI8lTN83hGSuCYlXqNJBNX9lPg"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 0.25
+    mem_limit: 64m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

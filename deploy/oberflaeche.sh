@@ -11,6 +11,7 @@
 # Einstellungen (Umgebung oder /etc/default/fahrtenschreiber-wachter, Vorlage wachter.beispiel):
 #   OBERFLAECHE_QUELLE    Adresse der Datei (Vorgabe: frontend.tar.gz aus dem neuesten Release von oepnvnet/frontend)
 #   OBERFLAECHE_BEHALTEN  so viele Stände bleiben liegen, der aktuelle eingeschlossen (Vorgabe 2)
+#   OBERFLAECHE_ZIEL      Ordner der Stände (Vorgabe ${FS_DATEN}/oberflaeche; der zweite Stapel setzt seinen eigenen)
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 # shellcheck disable=SC1091
@@ -22,7 +23,7 @@ cd "$(dirname "$(readlink -f "$0")")"
   echo "FEHLER: OBERFLAECHE_BEHALTEN steht auf \"$OBERFLAECHE_BEHALTEN\". Erlaubt ist eine ganze Zahl ab 1." >&2
   exit 1
 }
-ziel="$(env_wert FS_DATEN /srv/fahrtenschreiber/daten)/oberflaeche"
+ziel="${OBERFLAECHE_ZIEL:-$(env_wert FS_DATEN /srv/fahrtenschreiber/daten)/oberflaeche}"
 install -d -m 755 "$ziel"
 bisher="$(readlink "$ziel/aktuell" 2>/dev/null || echo keiner)"
 arbeit="$(mktemp -d "$ziel/.laden-XXXXXX")"

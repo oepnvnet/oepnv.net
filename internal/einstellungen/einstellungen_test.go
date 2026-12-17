@@ -470,8 +470,8 @@ func TestOrteEinstellungen(t *testing.T) {
 }
 
 func TestTeilenEinstellungen(t *testing.T) {
-	e, err := Lade(schreibeDatei(t, "[editor]\nseo_adresse = \"https://fahrtenschreiber.test\"\nteilen_text_max = 0\nteilen_cache_alt = \"1h\"\n"), nil)
-	if err != nil || e.Editor.SeoAdresse != "https://fahrtenschreiber.test" || e.Editor.TeilenTextMax != 0 || e.Editor.TeilenCacheAlt.D() != time.Hour {
+	e, err := Lade(schreibeDatei(t, "[editor]\nseo_adresse = \"https://fahrtenschreiber.test\"\nteilen_text_max = 0\n"), nil)
+	if err != nil || e.Editor.SeoAdresse != "https://fahrtenschreiber.test" || e.Editor.TeilenTextMax != 0 {
 		t.Fatalf("eigene Werte: %v %+v", err, e.Editor.SeoAdresse)
 	}
 	_, err = Lade(schreibeDatei(t, "[editor]\nseo_adresse = \"https://oepnv.net/\"\nteilen_max_laenge = 10\nseo_titel = \"\"\n"), nil)
@@ -715,4 +715,20 @@ func TestZustandBehalten(t *testing.T) {
 	}
 	_, err = Lade(schreibeDatei(t, "[rohspeicher]\nzustand_behalten = \"1h\"\n"), nil)
 	erwarteFehler(t, err, "rohspeicher.zustand_behalten")
+}
+
+func TestDatenstandTakt(t *testing.T) {
+	if Vorgaben().Auskunft.DatenstandTakt.D() != time.Minute {
+		t.Fatalf("Vorgabe auskunft.datenstand_takt: %s", Vorgaben().Auskunft.DatenstandTakt.D())
+	}
+	e, err := Lade(schreibeDatei(t, "[auskunft]\ndatenstand_takt = \"0s\"\n"), nil)
+	if err != nil || e.Auskunft.DatenstandTakt.D() != 0 {
+		t.Fatalf("0 schaltet ab: %v %v", err, e.Auskunft.DatenstandTakt)
+	}
+	e, err = Lade(schreibeDatei(t, "[auskunft]\ndatenstand_takt = \"5m\"\n"), nil)
+	if err != nil || e.Auskunft.DatenstandTakt.D() != 5*time.Minute {
+		t.Fatalf("5m: %v %v", err, e.Auskunft.DatenstandTakt)
+	}
+	_, err = Lade(schreibeDatei(t, "[auskunft]\ndatenstand_takt = \"1s\"\n"), nil)
+	erwarteFehler(t, err, "auskunft.datenstand_takt")
 }

@@ -157,40 +157,41 @@ type Editor struct {
 	AbTag               string   `toml:"ab_tag"`                 // frühester Betriebstag für ankunft (JJJJ-MM-TT)
 
 	// Seite /erkunden
-	ErkundenTage            int      `toml:"erkunden_tage"`             // Vorgabe-Zeitraum in Tagen bis zum letzten Datenstand
-	ErkundenDimensionen     []string `toml:"erkunden_dimensionen"`      // Bestenlisten in dieser Reihenfolge (Schlüssel aus dem Verzeichnis)
-	ListeAnzahl             int      `toml:"liste_anzahl"`              // Werte je Bestenliste, bis „mehr zeigen“
-	ListeMax                int      `toml:"liste_max"`                 // höchstens so viele Werte je Bestenliste
-	VerlaufStundenTage      int      `toml:"verlauf_stunden_tage"`      // Verlauf je Stunde bis zu so vielen Tagen, darüber je Tag
-	KarteMaxBahnhoefe       int      `toml:"karte_max_bahnhoefe"`       // Bahnhöfe auf der Karte (die mit den meisten Halten)
-	OrteAnzahl              int      `toml:"orte_anzahl"`               // Überblick im Expertenmodus: so viele Gemeinden (die mit den meisten Halten) zeigt die Karte
-	LinienverlaufRichtungen int      `toml:"linienverlauf_richtungen"`  // Verspätung entlang der Linie: so viele Richtungen (die mit den meisten Fahrten)
-	LinienverlaufMinFahrten int      `toml:"linienverlauf_min_fahrten"` // eine Richtung braucht so viele Fahrten im Zeitraum
-	ZusammenhangMinHalte    int      `toml:"zusammenhang_min_halte"`    // Wetter, Ferien und Pünktlichkeit: eine Gruppe braucht so viele Halte
-	WocheMinHalte           int      `toml:"woche_min_halte"`           // Muster über die Woche: eine Stunde eines Wochentags braucht so viele Halte
-	ZahlenFruehMin          int      `toml:"zahlen_frueh_min"`          // Abdeckung je Quelle: mehr als so viele Minuten zu früh gilt als Ausreißer der Quelle
-	ZahlenTage              int      `toml:"zahlen_tage"`               // Sicht „Zahlen“: Verlauf über so viele Tage bis zum gewählten
-	ZahlenKlassenMin        []int    `toml:"zahlen_klassen_min"`        // Stufen der Verspätung in Minuten über der Toleranz, aufsteigend
-	ZahlenSpitzeMaxMin      int      `toml:"zahlen_spitze_max_min"`     // größte Verspätung des Tages nur bis hierhin; darüber gelten Werte als Fehler der Quelle
-	ZahlenDauerStunden      []int    `toml:"zahlen_dauer_stunden"`      // Stufen der Ausfalldauer von Aufzügen und Rolltreppen in Stunden, aufsteigend
-	ZahlenBahnhoefe         int      `toml:"zahlen_bahnhoefe"`          // so viele Bahnhöfe mit den meisten Ausfällen nennt die Sicht
-	NetzMaxHalte            int      `toml:"netz_max_halte"`            // Halte der Auswahl auf der Karte (/erkunden/netz), die meistbefahrenen
-	NetzMaxKanten           int      `toml:"netz_max_kanten"`           // Strecken zwischen Halten der Auswahl auf der Karte
-	NetzMaxPlanzeilen       int      `toml:"netz_max_planzeilen"`       // Zeilen der Laufwege aus dem Fahrplan je Abfrage (Halte je Fahrtmuster)
-	NetzMaxVerlaeufe        int      `toml:"netz_max_verlaeufe"`        // so viele Verläufe (shapes) liest eine Abfrage für Wege abseits der Gleise, die meistgefahrenen; 0: keine
-	NetzNamenTage           int      `toml:"netz_namen_tage"`           // Namen der Linien laut Fahrplan aus den Ankünften so vieler Tage bis zum gewählten („25“ heißt dort „ICE 25“)
-	NetzUmwegProzent        int      `toml:"netz_umweg_prozent"`        // Weg über durchfahrene Bahnhöfe höchstens so viel Prozent der Luftlinie, sonst Verlauf oder gerade
-	NetzGleisSucheMax       int      `toml:"netz_gleis_suche_max"`      // so viele Bahnhöfe besucht die Suche nach dem Weg über durchfahrene Bahnhöfe höchstens; 0: aus
-	NetzGleisStufe          int      `toml:"netz_gleis_stufe"`          // Stufe der Streckendatei für Wege auf Gleisen (0: am feinsten)
-	NetzVerlaufToleranzM    int      `toml:"netz_verlauf_toleranz_m"`   // Meter: Wege werden so weit vereinfacht (kleiner: genauer, mehr Daten)
-	NetzFahrplan            string   `toml:"netz_fahrplan"`             // Quelle des Fahrplans für die Laufwege (gtfs_fahrt, gtfs_fahrtinhalt, gtfs_haltestelle)
-	NetzLaufwegDimensionen  []string `toml:"netz_laufweg_dimensionen"`  // Auswahl in diesen Dimensionen zeigt den ganzen Laufweg, sonst nur die Halte der Auswahl
-	PivotDimensionen        []string `toml:"pivot_dimensionen"`         // im Pivot wählbare Dimensionen
-	PivotMaxZeilen          int      `toml:"pivot_max_zeilen"`          // vorsummierte Zeilen je Pivot höchstens
-	ParallelJeAnfrage       int      `toml:"parallel_je_anfrage"`       // Teilabfragen einer Anfrage nebeneinander
-	Warten                  Dauer    `toml:"warten"`                    // so lange auf einen freien Platz warten, sonst „belegt“
-	Verdichten              bool     `toml:"verdichten"`                // verdichtete Tabellen je Tag bauen und für /erkunden nutzen
-	PerspectiveURL          string   `toml:"perspective_url"`           // Adresse der Perspective-Pakete; {paket} wird client, viewer, viewer-datagrid, viewer-charts
+	ErkundenTage             int      `toml:"erkunden_tage"`             // Vorgabe-Zeitraum in Tagen bis zum letzten Datenstand
+	ErkundenDimensionen      []string `toml:"erkunden_dimensionen"`      // Bestenlisten in dieser Reihenfolge (Schlüssel aus dem Verzeichnis)
+	ListeAnzahl              int      `toml:"liste_anzahl"`              // Werte je Bestenliste, bis „mehr zeigen“
+	ListeMax                 int      `toml:"liste_max"`                 // höchstens so viele Werte je Bestenliste
+	VerlaufStundenTage       int      `toml:"verlauf_stunden_tage"`      // Verlauf je Stunde bis zu so vielen Tagen, darüber je Tag
+	KarteMaxBahnhoefe        int      `toml:"karte_max_bahnhoefe"`       // Bahnhöfe auf der Karte (die mit den meisten Halten)
+	OrteAnzahl               int      `toml:"orte_anzahl"`               // Überblick im Expertenmodus: so viele Gemeinden (die mit den meisten Halten) zeigt die Karte
+	LinienverlaufRichtungen  int      `toml:"linienverlauf_richtungen"`  // Verspätung entlang der Linie: so viele Richtungen (die mit den meisten Fahrten)
+	LinienverlaufMinFahrten  int      `toml:"linienverlauf_min_fahrten"` // eine Richtung braucht so viele Fahrten im Zeitraum
+	ZusammenhangMinHalte     int      `toml:"zusammenhang_min_halte"`    // Wetter, Ferien und Pünktlichkeit: eine Gruppe braucht so viele Halte
+	WocheMinHalte            int      `toml:"woche_min_halte"`           // Muster über die Woche: eine Stunde eines Wochentags braucht so viele Halte
+	ZahlenFruehMin           int      `toml:"zahlen_frueh_min"`          // Abdeckung je Quelle: mehr als so viele Minuten zu früh gilt als Ausreißer der Quelle
+	ZahlenTage               int      `toml:"zahlen_tage"`               // Sicht „Zahlen“: Verlauf über so viele Tage bis zum gewählten
+	ZahlenKlassenMin         []int    `toml:"zahlen_klassen_min"`        // Stufen der Verspätung in Minuten über der Toleranz, aufsteigend
+	ZahlenSpitzeMaxMin       int      `toml:"zahlen_spitze_max_min"`     // größte Verspätung des Tages nur bis hierhin; darüber gelten Werte als Fehler der Quelle
+	ZahlenDauerStunden       []int    `toml:"zahlen_dauer_stunden"`      // Stufen der Ausfalldauer von Aufzügen und Rolltreppen in Stunden, aufsteigend
+	ZahlenBahnhoefe          int      `toml:"zahlen_bahnhoefe"`          // so viele Bahnhöfe mit den meisten Ausfällen nennt die Sicht
+	NetzMaxHalte             int      `toml:"netz_max_halte"`            // Halte der Auswahl auf der Karte (/erkunden/netz), die meistbefahrenen
+	NetzMaxKanten            int      `toml:"netz_max_kanten"`           // Strecken zwischen Halten der Auswahl auf der Karte
+	NetzMaxPlanzeilen        int      `toml:"netz_max_planzeilen"`       // Zeilen der Laufwege aus dem Fahrplan je Abfrage (Halte je Fahrtmuster)
+	NetzMaxVerlaeufe         int      `toml:"netz_max_verlaeufe"`        // so viele Verläufe (shapes) liest eine Abfrage für Wege abseits der Gleise, die meistgefahrenen; 0: keine
+	NetzNamenTage            int      `toml:"netz_namen_tage"`           // Namen der Linien laut Fahrplan aus den Ankünften so vieler Tage bis zum gewählten („25“ heißt dort „ICE 25“)
+	NetzUmwegProzent         int      `toml:"netz_umweg_prozent"`        // Weg über durchfahrene Bahnhöfe höchstens so viel Prozent der Luftlinie, sonst Verlauf oder gerade
+	NetzGleisSucheMax        int      `toml:"netz_gleis_suche_max"`      // so viele Bahnhöfe besucht die Suche nach dem Weg über durchfahrene Bahnhöfe höchstens; 0: aus
+	NetzGleisStufe           int      `toml:"netz_gleis_stufe"`          // Stufe der Streckendatei für Wege auf Gleisen (0: am feinsten)
+	NetzVerlaufToleranzM     int      `toml:"netz_verlauf_toleranz_m"`   // Meter: Wege werden so weit vereinfacht (kleiner: genauer, mehr Daten)
+	NetzFahrplan             string   `toml:"netz_fahrplan"`             // Quelle des Fahrplans für die Laufwege (gtfs_fahrt, gtfs_fahrtinhalt, gtfs_haltestelle)
+	NetzLaufwegDimensionen   []string `toml:"netz_laufweg_dimensionen"`  // Auswahl in diesen Dimensionen zeigt den ganzen Laufweg, sonst nur die Halte der Auswahl
+	PivotDimensionen         []string `toml:"pivot_dimensionen"`         // im Pivot wählbare Dimensionen
+	PivotMaxZeilen           int      `toml:"pivot_max_zeilen"`          // vorsummierte Zeilen je Pivot höchstens
+	ParallelJeAnfrage        int      `toml:"parallel_je_anfrage"`       // Teilabfragen einer Anfrage nebeneinander
+	Warten                   Dauer    `toml:"warten"`                    // so lange auf einen freien Platz warten, sonst „belegt“
+	Verdichten               bool     `toml:"verdichten"`                // verdichtete Tabellen je Tag bauen und für /erkunden nutzen
+	VerdichtenZusammenfassen float64  `toml:"verdichten_zusammenfassen"` // offenen Tag einer verdichteten Tabelle zusammenfassen, sobald er so viel mal so viele Zeilen hat wie nach dem letzten Mal
+	PerspectiveURL           string   `toml:"perspective_url"`           // Adresse der Perspective-Pakete; {paket} wird client, viewer, viewer-datagrid, viewer-charts
 
 	// Darstellung der Anwendung unter / (die Seite liest sie aus /erkunden/verzeichnis, Feld ansicht)
 	AnsichtName                    string   `toml:"ansicht_name"`                       // Name der Anwendung in Seitentitel, Quellenangaben, Feeds und Mails
@@ -201,9 +202,8 @@ type Editor struct {
 	SeoMotto                       string   `toml:"seo_motto"`                          // Leitsatz auf Vorschaubildern und in Beschreibungen beim Teilen
 	TeilenTextMax                  int      `toml:"teilen_text_max"`                    // eigener Text beim Teilen: höchstens so viele Zeichen
 	TeilenMaxLaenge                int      `toml:"teilen_max_laenge"`                  // Teilen-Link: höchstens so viele Zeichen für Ansicht und Text
+	SitemapOrte                    int      `toml:"sitemap_orte"`                       // so viele Gemeinden (die mit den meisten Halten am Vortag) nennt die Sitemap als /ort/<Name>; 0: keine
 	TeilenBilder                   int      `toml:"teilen_bilder"`                      // so viele Vorschaubilder bleiben im Speicher
-	TeilenCacheFrisch              Dauer    `toml:"teilen_cache_frisch"`                // Vorschaubilder mit dem laufenden Tag: so lange dürfen Browser und Netzwerke sie zwischenspeichern
-	TeilenCacheAlt                 Dauer    `toml:"teilen_cache_alt"`                   // … Vorschaubilder abgeschlossener Tage
 	TeilenOrtDimensionen           []string `toml:"teilen_ort_dimensionen"`             // Filter auf diese Dimensionen nennt das Vorschaubild als Ort; die Punktkarte zeigt die Orte ohne sie
 	AnsichtGutAb                   int      `toml:"ansicht_gut_ab"`                     // Pünktlichkeit in Prozent, ab der eine Stunde oder ein Bahnhof als „läuft rund“ gilt
 	AnsichtMittelAb                int      `toml:"ansicht_mittel_ab"`                  // darunter „schwierig“, zwischen beiden „etwas zäh“
@@ -499,6 +499,12 @@ type Auskunft struct {
 	ReiseZeitenAufbewahrung Dauer    `toml:"reise_zeiten_aufbewahrung"`    // gespeicherte Reisezeiten und gefragte Strecken bleiben so lange; nachts ergänzt werden nur Strecken, die in dieser Zeit gefragt wurden
 	ReiseZeitenNachtStunde  int      `toml:"reise_zeiten_nacht_stunde"`    // zu dieser Stunde (Ortszeit) ergänzt die Auskunft gefragte Strecken um neue Tage und räumt ab; -1 schaltet das ab
 	ReiseZeitenSpeicher     int      `toml:"reise_zeiten_speicher"`        // so viele Ergebnisse (Paar × Tag) hält der Zwischenspeicher
+	CacheLaufend            Dauer    `toml:"cache_laufend"`                // Antworten mit Daten von heute: so lange dürfen Browser und Proxy sie wiederverwenden (max-age)
+	CacheLaufendVeraltet    Dauer    `toml:"cache_laufend_veraltet"`       // … und danach so lange veraltet ausliefern, während sie neu fragen (stale-while-revalidate)
+	CacheAbgeschlossen      Dauer    `toml:"cache_abgeschlossen"`          // Antworten nur über abgeschlossene Tage (max-age)
+	CacheAbgeschlossenAlt   Dauer    `toml:"cache_abgeschlossen_veraltet"` // … veraltet ausliefern, während sie neu fragen
+	AntwortenGepacktMB      int      `toml:"antworten_gepackt_mb"`         // gepackte Antworten mit festem ETag im Speicher (MB); 0: jedes Mal packen
+	ReiseEinzelnSpeicherMB  int      `toml:"reise_einzeln_speicher_mb"`    // Antworten von /reise/einzeln über abgeschlossene Tage, höchstens so viele MB; 0: aus
 	ReiseZeitenAuftraege    int      `toml:"reise_zeiten_auftraege"`       // so viele verschiedene Rechnungen laufen höchstens zugleich; gleiche Anfragen teilen sich eine
 	ReiseZeitenFrist        Dauer    `toml:"reise_zeiten_frist"`           // eine Rechnung endet spätestens nach dieser Zeit, auch ohne Verbindung zur Seite
 	ReiseZeitenNachlauf     Dauer    `toml:"reise_zeiten_nachlauf"`        // so lange bleibt eine fertige Rechnung abrufbar, etwa nach einem Abbruch der Verbindung
@@ -530,11 +536,9 @@ type Auskunft struct {
 	KarteAbspielenSchritt   Dauer    `toml:"karte_abspielen_schritt"`    // Abspielen rückt die Zeit je Takt so weit vor
 	KarteAbspielenTakt      Dauer    `toml:"karte_abspielen_takt"`       // Abstand zweier Schritte beim Abspielen
 	KarteMaxObjekte         int      `toml:"karte_max_objekte"`          // höchstens so viele Bahnhöfe und Abschnitte je Antwort
-	KarteZwischenspeicher   int      `toml:"karte_zwischenspeicher"`     // so viele berechnete Kartenlagen (Minute, Wissen, Verkehr) bleiben im Speicher
+	KarteZwischenspeicherMB int      `toml:"karte_zwischenspeicher_mb"`  // berechnete Kartenlagen (Minute, Wissen, Verkehr) höchstens so viele MB im Speicher; 0: aus
 	KarteRechenkerne        int      `toml:"karte_rechenkerne"`          // so viele Kerne rechnen eine Kartenlage parallel
 	KarteRandProzent        int      `toml:"karte_rand_prozent"`         // die Seite lädt so viel Prozent des Ausschnitts je Seite als Rand mit und fragt beim Verschieben erst danach neu
-	KarteCacheFrisch        Dauer    `toml:"karte_cache_frisch"`         // Browser darf Lagen jünger als verspaetung_puffer so lange wiederverwenden
-	KarteCacheAlt           Dauer    `toml:"karte_cache_alt"`            // ältere Lagen ändern sich kaum, so lange wiederverwenden
 	VorladenTage            int      `toml:"vorladen_tage"`              // danach so viele jüngste abgeschlossene Tage laden, solange Platz im Speicher ist (Reise, Bahntafel); 0: keine
 	TagDateien              string   `toml:"tag_dateien"`                // Verzeichnis für die Echtzeit abgeschlossener Tage; nach einem Neustart liest die Auskunft sie von dort statt aus ClickHouse. Leer: aus
 	TagDateienTage          int      `toml:"tag_dateien_tage"`           // Dateien von Tagen, die so viele Tage zurückliegen, werden gelöscht
@@ -545,6 +549,8 @@ type Auskunft struct {
 	StartseiteTakt          Dauer    `toml:"startseite_takt"`            // Zahlen der Startseite höchstens so oft neu berechnen
 	LiveTakt                Dauer    `toml:"live_takt"`                  // Livezahlen („Zahlen“: Datenpunkte je Sekunde) höchstens so oft messen
 	LiveFenster             Dauer    `toml:"live_fenster"`               // die Rate je Sekunde gilt für die Messungen dieses Zeitraums
+	LiveRuhe                Dauer    `toml:"live_ruhe"`                  // nach der letzten Anfrage misst der Takt noch so lange; danach nur einmal je live_fenster
+	DatenstandTakt          Dauer    `toml:"datenstand_takt"`            // so oft den Datenstand je Quelle aus ClickHouse lesen (Metrik fahrtenschreiber_daten_stand_sekunden); 0: aus
 	StartseiteTage          int      `toml:"startseite_tage"`            // so viele Betriebstage zeigt die Startseite
 	StartseiteToleranz      Dauer    `toml:"startseite_toleranz"`        // pünktlich bis zu dieser Verspätung (Startseite)
 	Gattungen               []string `toml:"gattungen"`                  // "Gattung|Bereich|Verkehrsarten|Muster" für Startseite und Editor; die erste passende Regel gilt
@@ -603,6 +609,10 @@ type Rohspeicher struct {
 
 	NachverdichtenStufe   int    `toml:"nachverdichten_stufe"`
 	NachverdichtenUhrzeit string `toml:"nachverdichten_uhrzeit"`
+	// Nachverdichten nur, wenn eine Probe des Segments mindestens so viel Prozent spart; sonst bleibt es, wie es ist
+	NachverdichtenMindestensProzent int   `toml:"nachverdichten_mindestens_prozent"`
+	NachverdichtenProbeMiB          int   `toml:"nachverdichten_probe_mib"` // Größe der Probe je Segment
+	NachtlaufHoechstens             Dauer `toml:"nachtlauf_hoechstens"`     // der nächtliche Lauf endet spätestens nach dieser Zeit (0: ohne Grenze)
 	// Antworten mit gleichem Inhalt wie die zuletzt gespeicherte des Stroms als „unverändert“ ablegen
 	GleicheInhalteEinmal bool   `toml:"gleiche_inhalte_einmal"`
 	ZustandPfad          string `toml:"zustand_pfad"`
@@ -635,6 +645,7 @@ type Status struct {
 	GesundNachIntervallen int    `toml:"gesund_nach_intervallen"`
 	KopfFrist             Dauer  `toml:"kopf_frist"`
 	Abschaltfrist         Dauer  `toml:"abschaltfrist"`
+	Profil                bool   `toml:"profil"` // /debug/pprof/ auf der Statusadresse des Sammlers, zur Fehlersuche
 }
 
 type Speicher struct {

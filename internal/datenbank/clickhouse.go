@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
@@ -18,6 +19,9 @@ import (
 // ClickHouse ist das Ziel in einer ClickHouse-Datenbank.
 type ClickHouse struct {
 	conn verbindung
+
+	basisMu       sync.Mutex
+	verdichtBasis map[string]uint64 // Zeilen je verdichteter Tabelle und Tag nach dem letzten Zusammenfassen
 }
 
 var (
@@ -119,8 +123,34 @@ func (c *ClickHouse) Stand(ctx context.Context, quelle string) (time.Time, uint6
 	return tag, nr, true, nil
 }
 
-func (c *ClickHouse) SetzeStand(ctx context.Context, quelle string, tag time.Time, nr uint64) error {
-	return c.Schreibe(ctx, "verarbeitung_stand", [][]any{{quelle, tag, nr, time.Now().UTC()}})
+// SetzeStand sichert den Fortschritt einer Quelle: Tag, letzte verarbeitete Datensatznummer und die Zeit dieses
+// Datensatzes (letzte, Nullzeit beim Neuaufbau).
+func (c *ClickHouse) SetzeStand(ctx context.Context, quelle string, tag time.Time, nr uint64, letzte time.Time) error {
+	return c.Schreibe(ctx, "verarbeitung_stand", [][]any{{quelle, tag, nr, time.Now().UTC(), letzte.UTC()}})
+}
+
+var abfrageDatenstand = Benenne("datenstand")
+
+// Datenstand liefert je Quelle die Zeit des jüngsten verarbeiteten Datensatzes, so wie der Verarbeiter ihn zuletzt
+// gesichert hat. Quellen ohne diese Angabe (Stand vor der Spalte letzte_zeit) fehlen.
+func (c *ClickHouse) Datenstand(ctx context.Context) (map[string]time.Time, error) {
+	rows, err := c.conn.Query(ctx, abfrageDatenstand, "SELECT quelle, argMax(letzte_zeit, aktualisiert) AS t FROM verarbeitung_stand GROUP BY quelle HAVING t > 0")
+	if err != nil {
+		return nil, fmt.Errorf("Datenstand je Quelle lässt sich nicht lesen: %w", err)
+	}
+	defer rows.Close()
+	m := map[string]time.Time{}
+	for rows.Next() {
+		var (
+			q string
+			t time.Time
+		)
+		if err := rows.Scan(&q, &t); err != nil {
+			return nil, err
+		}
+		m[q] = t
+	}
+	return m, rows.Err()
 }
 
 // Loesche entfernt Zeilen einer Quelle für einen Neuaufbau. bedingung ist eine SQL-Bedingung

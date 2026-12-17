@@ -17,6 +17,7 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/zwischenspeicher"
 )
 
 // Erkundung ist eine Anfrage der Seite /erkunden: ein Ausschnitt (Zeitraum, Filter) und welche Teile
@@ -30,6 +31,7 @@ type Erkundung struct {
 	Kacheln     []string `json:"kacheln"`
 	Verlauf     bool     `json:"verlauf"`
 	Listen      []Liste  `json:"listen"`
+	Stunden     int      `json:"stunden"` // die letzten Stunden statt von/bis (Frage.Stunden)
 }
 
 // Liste fragt die Werte einer Dimension mit ihrer Kennzahl.
@@ -88,12 +90,15 @@ type ausschnitt struct {
 	frage    Frage
 }
 
-func (d *Dienst) ausschnitt(kennzahl string, toleranzMin int, von, bis string, filter []Filter) (*ausschnitt, error) {
+func (d *Dienst) ausschnitt(kennzahl string, toleranzMin int, von, bis string, filter []Filter, stunden ...int) (*ausschnitt, error) {
 	k, ok := d.v.Kennzahl(kennzahl)
 	if !ok {
 		return nil, eingabe("Die Kennzahl %q gibt es nicht. Eine Kennzahl aus der Liste wählen.", kennzahl)
 	}
 	a := &ausschnitt{k: k, toleranz: toleranzMin, frage: Frage{Kennzahl: kennzahl, Von: von, Bis: bis, Filter: filter}}
+	if len(stunden) > 0 {
+		a.frage.Stunden = stunden[0]
+	}
 	if a.toleranz <= 0 {
 		a.toleranz = int(d.e.ToleranzVorgabe.D().Minutes())
 	}
@@ -136,6 +141,9 @@ func (d *Dienst) tabelleFuer(a *ausschnitt, kennzahlen []*Kennzahl, dims []*Dime
 		}
 	}
 	noetig := append([]string{"tag"}, weitere...)
+	if a.frage.Stunden > 0 { // die letzten Stunden brauchen die Spalte stunde
+		noetig = append(noetig, "stunde")
+	}
 	for _, f := range a.frage.Filter {
 		if dim, ok := d.v.Dimension(f.Dimension); ok {
 			dims = append(dims, dim)
@@ -235,7 +243,7 @@ func (d *Dienst) Erkunde(ctx context.Context, er Erkundung) (*Erkundet, error) {
 	if a := d.ausSpeicher("erkunden|" + string(schluessel)); a != nil {
 		return a.(*Erkundet), nil
 	}
-	a, err := d.ausschnitt(er.Kennzahl, er.ToleranzMin, er.Von, er.Bis, er.Filter)
+	a, err := d.ausschnitt(er.Kennzahl, er.ToleranzMin, er.Von, er.Bis, er.Filter, er.Stunden)
 	if err != nil {
 		return nil, err
 	}
@@ -285,7 +293,7 @@ func (d *Dienst) Erkunde(ctx context.Context, er Erkundung) (*Erkundet, error) {
 	// Verlauf je Tag, bei kurzen Zeiträumen je Stunde
 	if er.Verlauf {
 		stufe, ausdruck, spalte := "tag", "toString(tag)", "tag"
-		if tage := int(a.bis.Sub(a.von).Hours()/24) + 1; tage <= d.e.VerlaufStundenTage {
+		if tage := int(a.bis.Sub(a.von).Hours()/24) + 1; tage <= d.e.VerlaufStundenTage || a.frage.Stunden > 0 {
 			stufe, ausdruck, spalte = "stunde", "concat(toString(tag), ' ', leftPad(toString(stunde), 2, '0'))", "stunde"
 		}
 		aus.VerlaufStufe = stufe
@@ -565,6 +573,7 @@ type Kartenfrage struct {
 	Bis         string   `json:"bis"`
 	Filter      []Filter `json:"filter"`
 	Dimensionen []string `json:"dimensionen"` // nur Pivot
+	Stunden     int      `json:"stunden"`     // die letzten Stunden statt von/bis (Frage.Stunden)
 }
 
 var abfrageErkundenKarte = datenbank.Benenne("erkunden_karte")
@@ -575,7 +584,7 @@ func (d *Dienst) Karte(ctx context.Context, kf Kartenfrage) ([]Bahnhof, error) {
 	if b := d.ausSpeicher("karte|" + string(schluessel)); b != nil {
 		return b.([]Bahnhof), nil
 	}
-	a, err := d.ausschnitt(kf.Kennzahl, kf.ToleranzMin, kf.Von, kf.Bis, kf.Filter)
+	a, err := d.ausschnitt(kf.Kennzahl, kf.ToleranzMin, kf.Von, kf.Bis, kf.Filter, kf.Stunden)
 	if err != nil {
 		return nil, err
 	}
@@ -615,7 +624,7 @@ var abfrageErkundenPivot = datenbank.Benenne("erkunden_pivot")
 // Pivot schreibt die vorsummierten Zeilen des Ausschnitts als CSV: Dimensionen, Zählwerte und je Zeile
 // abgeleitete Kennzahlen, die der Pivot gewichtet zusammenfasst.
 func (d *Dienst) Pivot(ctx context.Context, kf Kartenfrage, w io.Writer) error {
-	a, err := d.ausschnitt("puenktlichkeit", kf.ToleranzMin, kf.Von, kf.Bis, kf.Filter)
+	a, err := d.ausschnitt("puenktlichkeit", kf.ToleranzMin, kf.Von, kf.Bis, kf.Filter, kf.Stunden)
 	if err != nil {
 		return err
 	}
@@ -703,10 +712,14 @@ func (d *Dienst) ausSpeicher(schluessel string) any {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if s, ok := d.allgemein[schluessel]; ok && d.jetzt().Before(s.bis) {
+		speicherAbfrage.Zugriff(true)
 		return s.wert
 	}
+	speicherAbfrage.Zugriff(false)
 	return nil
 }
+
+var speicherAbfrage = zwischenspeicher.Neu("abfrage")
 
 // inSpeicher legt eine Antwort ab: editor.zwischenspeicher lang, editor.zwischenspeicher_fest lang, wenn tag (letzter
 // Tag der Antwort, JJJJ-MM-TT in Ortszeit) fest ist (siehe istFest), denn danach ändert sich die Antwort kaum noch.

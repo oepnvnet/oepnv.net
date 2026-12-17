@@ -1,0 +1,52 @@
+[
+  {
+    "datei": "delfi_original_gtfs.zip",
+    "meta": {
+      "content-type": "application/zip",
+      "date": "Sun, 13 Dec 2026 00:20:58 GMT",
+      "etag": "\"6b1d77d1-2831a5cd\"",
+      "last-modified": "Sat, 12 Dec 2026 16:35:29 GMT",
+      "url": "https://www.opendata-oepnv.de/ht/de/datensaetze/sharing?tx_vrrkit_view%5Bsharing%5D=eyJkYXRhc2V0IjoiZGV1dHNjaGxhbmR3ZWl0ZS1zb2xsZmFocnBsYW5kYXRlbi1ndGZzIn0"
+    },
+    "quelle": "delfi_original_gtfs",
+    "status": 200,
+    "strom": "https://www.opendata-oepnv.de/ht/de/datensaetze/sharing?tx_vrrkit_view%5Bsharing%5D=eyJkYXRhc2V0IjoiZGV1dHNjaGxhbmR3ZWl0ZS1zb2xsZmFocnBsYW5kYXRlbi1ndGZzIn0",
+    "zeit": "2026-12-13T00:21:14.307494933Z"
+  },
+  {
+    "datei": "delfi_original_rt-1797403219.pb",
+    "meta": {
+      "content-type": "application/x-protobuf",
+      "date": "Wed, 16 Dec 2026 06:40:19 GMT",
+      "url": "https://germany.motis-project.org/gtfsrt"
+    },
+    "quelle": "delfi_original_rt",
+    "status": 200,
+    "strom": "https://germany.motis-project.org/gtfsrt",
+    "zeit": "2026-12-16T06:40:19.870408712Z"
+  },
+  {
+    "datei": "delfi_original_rt-1797404419.pb",
+    "meta": {
+      "content-type": "application/x-protobuf",
+      "date": "Wed, 16 Dec 2026 07:00:19 GMT",
+      "url": "https://germany.motis-project.org/gtfsrt"
+    },
+    "quelle": "delfi_original_rt",
+    "status": 200,
+    "strom": "https://germany.motis-project.org/gtfsrt",
+    "zeit": "2026-12-16T07:00:19.864994773Z"
+  },
+  {
+    "datei": "delfi_original_rt-1797405619.pb",
+    "meta": {
+      "content-type": "application/x-protobuf",
+      "date": "Wed, 16 Dec 2026 07:20:19 GMT",
+      "url": "https://germany.motis-project.org/gtfsrt"
+    },
+    "quelle": "delfi_original_rt",
+    "status": 200,
+    "strom": "https://germany.motis-project.org/gtfsrt",
+    "zeit": "2026-12-16T07:20:19.704900643Z"
+  }
+]

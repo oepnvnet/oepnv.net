@@ -36,7 +36,7 @@ func (d *Dienst) Orte(ctx context.Context, kf Kartenfrage) ([]Ort, error) {
 	if o := d.ausSpeicher("orte|" + string(schluessel)); o != nil {
 		return o.([]Ort), nil
 	}
-	a, err := d.ausschnitt("puenktlichkeit", kf.ToleranzMin, kf.Von, kf.Bis, kf.Filter)
+	a, err := d.ausschnitt("puenktlichkeit", kf.ToleranzMin, kf.Von, kf.Bis, kf.Filter, kf.Stunden)
 	if err != nil {
 		return nil, err
 	}

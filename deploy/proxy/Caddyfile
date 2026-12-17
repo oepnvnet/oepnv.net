@@ -10,23 +10,101 @@
 		# vertraut gilt, reicht Caddy die Kopfzeile unverändert weiter; die Auskunft liest daraus die erste Adresse.
 		trusted_proxies static private_ranges 100.64.0.0/10
 	}
+	# Kennzahlen der Anfragen (caddy_http_*) für Prometheus, ohne Aufteilung nach Namen: per_host würde jeden
+	# erfundenen Namen unter *.oepnv.net als eigene Reihe zählen
+	metrics
+}
+
+# Kennzahlen für Prometheus (deploy/monitoring). Der Port ist weder veröffentlicht noch umgelenkt, also nur aus den
+# Docker-Netzen des Eingangs erreichbar.
+:2020 {
+	metrics /metrics
+}
+
+# Hinter der Anmeldung: forward_auth fragt den eingebauten Outpost von authentik, ob eine Sitzung besteht. Ohne
+# Sitzung kommt dessen Weiterleitung zu auth.oepnv.net zurück und nichts vom Dienst. Der Name muss in authentik als
+# Proxy-Provider (forward_single) beim eingebauten Outpost stehen (deploy/anmeldung/blueprints/oepnv.yaml).
+(anmeldung) {
+	reverse_proxy /outpost.goauthentik.io/* oepnv-anmeldung:9000 {
+		header_up Host {http.reverse_proxy.upstream.hostport}
+	}
+	forward_auth oepnv-anmeldung:9000 {
+		uri /outpost.goauthentik.io/auth/caddy
+		copy_headers X-Authentik-Username X-Authentik-Groups
+		trusted_proxies private_ranges
+	}
 }
 
 # Namen der internen Dienste. Jeder Name unter oepnv.net, der hier nicht steht, zeigt die öffentliche Seite.
 :80 {
-	# Jeder Name bekommt hier seinen Dienst, sobald es ihn gibt:
-	#   @grafana host grafana.oepnv.net
-	#   handle @grafana { reverse_proxy grafana:3000 }
+	# Anmeldung (authentik, deploy/anmeldung). Erreicht über das Netz des Eingangs unter dem Namen oepnv-anmeldung.
+	@anmeldung host auth.oepnv.net
+	handle @anmeldung {
+		header X-Robots-Tag noindex
+		reverse_proxy oepnv-anmeldung:9000
+	}
 
-	# Vergebene Namen ohne Dienst: zeigt, dass die Anfrage ankommt, über welches Protokoll und von wem
-	@frei host auth.oepnv.net grafana.oepnv.net prometheus.oepnv.net next.oepnv.net status.oepnv.net
-	handle @frei {
+	# next.oepnv.net: neue Oberfläche (deploy/next), vorläufig mit den Daten der laufenden Auskunft. Sobald der zweite
+	# Stapel läuft, zeigt das Ziel auf dessen Auskunft.
+	@next host next.oepnv.net
+	handle @next {
+		header X-Robots-Tag noindex
+		route {
+			import anmeldung
+			reverse_proxy oepnv-next:8080 {
+				flush_interval -1
+			}
+		}
+	}
+
+	# Grafana (deploy/monitoring): erst die Sitzung bei authentik, dann meldet Grafana selbst per OIDC an
+	@grafana host grafana.oepnv.net
+	handle @grafana {
+		header X-Robots-Tag noindex
+		route {
+			import anmeldung
+			reverse_proxy oepnv-grafana:3000
+		}
+	}
+
+	# Prometheus (deploy/monitoring), nur mit Sitzung
+	@prometheus host prometheus.oepnv.net
+	handle @prometheus {
+		header X-Robots-Tag noindex
+		route {
+			import anmeldung
+			reverse_proxy oepnv-prometheus:9090
+		}
+	}
+
+	# Prüfweg für deploy/anmeldung/eingang-neu-laden.sh: nennt dem Aufrufer die eigene Adresse, wie sie beim Eingang
+	# ankommt. Steht dort eine Adresse aus dem VPN oder einem Docker-Netz, ginge X-Forwarded-For verloren.
+	@eingangpruefung {
+		host status.oepnv.net
+		path /eingang-pruefen
+	}
+	handle @eingangpruefung {
 		header Cache-Control no-store
 		header X-Robots-Tag noindex
-		respond "{host} erreicht die VM, hier läuft noch kein Dienst.
-Protokoll beim Besucher: {header.X-Forwarded-Proto}
-Adresse des Besuchers: {client_ip}
+		respond "Adresse des Besuchers: {client_ip}
 " 200
+	}
+
+	# Statusseite (deploy/status), öffentlich, ohne Anmeldung. Sie hängt nur an Prometheus, nicht an der Auskunft.
+	@status host status.oepnv.net
+	handle @status {
+		encode zstd gzip
+		reverse_proxy oepnv-status:8080
+	}
+
+	# Bluesky: belegt, dass das Konto zu oepnv.net gehört (Handle @oepnv.net). Nur unter dem Hauptnamen.
+	@bluesky {
+		host oepnv.net
+		path /.well-known/atproto-did
+	}
+	handle @bluesky {
+		header Content-Type "text/plain; charset=utf-8"
+		respond "did:plc:wpyoqq27s7cgp4nhag3mo3db" 200
 	}
 
 	# Alles andere ist die öffentliche Seite
