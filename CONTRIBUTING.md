@@ -99,6 +99,7 @@ diesen Dateien kollidieren.
   `internal/version/version.go` und in `README.md`, `CHANGELOG.md` und `docs/betrieb.md`. Dann entstehen ein Commit
   (`Version X.Y.Z (Pull Request #N)`, mit `[skip ci]`) und das annotierte Tag `vX.Y.Z`. Die Läufe warten aufeinander.
   Der Push nach `main` läuft über einen Deploy-Key (Secret `RELEASE_DEPLOY_KEY`), der im Regelsatz „main“ als Ausnahme steht.
+  Dafür muss die Organisation `oepnvnet` Deploy-Keys erlauben.
 - **Hinweise „seit Version“:** Wo die Nummer im Text steht (Changelog, Dokumentation), schreibst du im Pull Request
   den Platzhalter `@@VERSION@@`, zum Beispiel „seit Version @@VERSION@@“. Der Lauf ersetzt ihn beim Merge.
 - **Changelog:** Einträge stehen unter „Unveröffentlicht“. Beim Merge entsteht darunter der Abschnitt
