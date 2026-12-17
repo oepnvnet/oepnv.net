@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- next.oepnv.net: Die Seite `/erkunden` kommt aus dem Ordner der Oberfläche. Sie ging an die Auskunft, deren
+  `index.html` zu einem anderen Stand der Oberfläche gehört, und blieb weiß. `deploy/next/ausrollen.sh` prüft das
+  für jede Seite.
+
 ## 0.11.0 (17.12.2026)
 
 - Fahrzeugkarte: `GET /karte/fahrzeuge/{z}/{x}/{y}` liefert jedes Fahrzeug, das gerade fährt, in einer Kachel mit den
