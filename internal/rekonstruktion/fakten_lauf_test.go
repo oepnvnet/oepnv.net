@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
@@ -232,66 +234,115 @@ func TestFaktenAbschlussJeTag(t *testing.T) {
 	}
 }
 
-// verdichtungsSpeicher zeichnet auf, welche Tage der Faktenschreiber verdichten lässt.
+// verdichtungsSpeicher zeichnet auf, was der Faktenschreiber verdichten lässt.
 type verdichtungsSpeicher struct {
 	*faktenSpeicher
-	fehlend []Datum
-	voll    []Datum // Verdichte: alle Tabellen des Tages neu
+	abweichend []Datum
+	abgleiche  int      // Aufrufe von AbweichendeTage
+	aufrufe    []string // je VerdichteRunde: Tag, Runde (geschrieben der neuen Zeilen oder „prüfen“, dazu „genau“), abgeschlossen
+	faktor     float64
+	scheitern  int // so viele Aufrufe von VerdichteRunde scheitern noch
 }
 
-func (v *verdichtungsSpeicher) Verdichte(_ context.Context, d Datum) error {
-	v.voll = append(v.voll, d)
-	return nil
+func (v *verdichtungsSpeicher) VerdichteRunde(_ context.Context, d Datum, runde time.Time, ab, genau bool, faktor float64) (datenbank.Verdichtungsbericht, error) {
+	if v.scheitern > 0 {
+		v.scheitern--
+		return datenbank.Verdichtungsbericht{}, errors.New("ClickHouse weg")
+	}
+	r := "prüfen"
+	if !runde.IsZero() {
+		r = runde.UTC().Format(time.DateTime)
+	}
+	if genau {
+		r += " genau"
+	}
+	v.aufrufe = append(v.aufrufe, fmt.Sprintf("%s %s %v", d, r, ab))
+	v.faktor = faktor
+	return datenbank.Verdichtungsbericht{}, nil
 }
 
-func (v *verdichtungsSpeicher) UnverdichteteTage(context.Context) ([]Datum, error) {
-	return v.fehlend, nil
+func (v *verdichtungsSpeicher) AbweichendeTage(context.Context) ([]Datum, error) {
+	v.abgleiche++
+	return v.abweichend, nil
 }
 
-// mitFehlenden ergänzt VerdichteFehlende: nur Tabellen ohne Zeilen des Tages.
-type mitFehlenden struct {
-	*verdichtungsSpeicher
-	nur []Datum
-}
-
-func (m *mitFehlenden) VerdichteFehlende(_ context.Context, d Datum) error {
-	m.nur = append(m.nur, d)
-	return nil
-}
-
-// Beim Nachholen unverdichteter Tage (erster Start, neue verdichtete Tabelle) baut der Schreiber nur die fehlenden
-// Tabellen; bietet das Ziel das nicht an, bleibt es beim vollständigen Verdichten.
-func TestFaktenNachholenVerdichtung(t *testing.T) {
+// Der Schreiber gleicht beim ersten Lauf alle Tage ab und rechnet danach je Runde nur die Zeilen dieser Runde ein:
+// die Runde ist der Wert von geschrieben in genau diesen Zeilen. Ohne neue Zeilen kein Aufruf, außer der Tag schließt.
+func TestFaktenVerdichtungJeRunde(t *testing.T) {
 	e := einstellungen.Vorgaben().Editor
 	e.AbTag = testTag.String()
 	e.Verdichten = true
+	e.VerdichtenZusammenfassen = 3.5 // anderer Wert als die Vorgabe
 	alt := testTag - 3
-	tage := []Datum{alt, alt + 1}
 
 	a := testAuskunft(t)
-	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 9, 0), 0) }
-	ziel := &mitFehlenden{verdichtungsSpeicher: &verdichtungsSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, fehlend: tage}}
-	if err := NeuerFaktenschreiber(a, ziel, e, nil, nil).Runde(context.Background()); err != nil {
+	p := a.p
+	ziel := &verdichtungsSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, abweichend: []Datum{alt}}
+	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, 40), 0) } // Puffer 3 h: Fahrten bis 8:40, der Tag endet 8:55
+	if err := fs.Runde(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if fmt.Sprint(ziel.nur) != fmt.Sprint(tage) {
-		t.Fatalf("erwartet VerdichteFehlende für %v, gelesen %v", tage, ziel.nur)
+	if len(ziel.zeilen) == 0 {
+		t.Fatal("erste Runde schreibt keine Zeilen")
 	}
-	for _, d := range ziel.voll {
-		for _, x := range tage {
-			if d == x {
-				t.Fatalf("nachgeholter Tag %s wurde vollständig neu verdichtet", d)
-			}
+	geschrieben := ziel.zeilen[0][25].(time.Time).UTC().Format(time.DateTime)
+	for _, z := range ziel.zeilen {
+		if z[25].(time.Time).UTC().Format(time.DateTime) != geschrieben {
+			t.Fatalf("Zeilen einer Runde mit verschiedenem geschrieben: %v, %v", z[25], geschrieben)
 		}
 	}
-
-	a2 := testAuskunft(t)
-	a2.jetzt = func() time.Time { return time.Unix(zeit(a2.p, 9, 0), 0) }
-	ohne := &verdichtungsSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, fehlend: tage}
-	if err := NeuerFaktenschreiber(a2, ohne, e, nil, nil).Runde(context.Background()); err != nil {
+	// die erste Runde mit Zeilen nach dem Start prüft genau (doppelte Zeilen einer abgebrochenen Runde vor dem Start)
+	erwartet := []string{alt.String() + " prüfen false", testTag.String() + " " + geschrieben + " genau false"}
+	if fmt.Sprint(ziel.aufrufe) != fmt.Sprint(erwartet) || ziel.faktor != 3.5 {
+		t.Fatalf("Aufrufe %v (Faktor %v), erwartet %v (3.5)", ziel.aufrufe, ziel.faktor, erwartet)
+	}
+	// gleiche Zeit: nichts Neues, kein Aufruf, kein zweiter Abgleich
+	ziel.aufrufe = nil
+	if err := fs.Runde(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(ohne.voll) < len(tage) || ohne.voll[0] != tage[0] || ohne.voll[1] != tage[1] {
-		t.Fatalf("ohne VerdichteFehlende erwartet vollständiges Verdichten von %v, gelesen %v", tage, ohne.voll)
+	if len(ziel.aufrufe) != 0 || ziel.abgleiche != 1 {
+		t.Fatalf("Runde ohne neue Zeilen: Aufrufe %v, Abgleiche %d", ziel.aufrufe, ziel.abgleiche)
+	}
+	// nächster Tag: der Testtag schließt mit seinen letzten Fahrten
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
+	if err := fs.Runde(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(ziel.aufrufe) == 0 || !strings.HasPrefix(ziel.aufrufe[0], testTag.String()+" ") || !strings.HasSuffix(ziel.aufrufe[0], " true") ||
+		strings.Contains(ziel.aufrufe[0], "genau") {
+		t.Fatalf("Abschluss des Testtags (ohne genau, die Runde davor lief durch): %v", ziel.aufrufe)
+	}
+}
+
+// Bricht die Verdichtung einer Runde ab, prüft die nächste Runde den Tag zuerst, auch wenn er inzwischen nichts
+// Neues mehr bekommt (sonst fehlten die Zeilen der abgebrochenen Runde bis zum nächsten Start).
+func TestFaktenVerdichtungNachAbbruch(t *testing.T) {
+	e := einstellungen.Vorgaben().Editor
+	e.AbTag = testTag.String()
+	e.Verdichten = true
+	a := testAuskunft(t)
+	p := a.p
+	ziel := &verdichtungsSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, scheitern: 1}
+	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, 40), 0) } // Puffer 3 h: Fahrten bis 8:40, der Tag endet 8:55
+	if err := fs.Runde(context.Background()); err == nil {
+		t.Fatal("Fehler der Verdichtung erwartet")
+	}
+	if err := fs.Runde(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(ziel.aufrufe) != fmt.Sprint([]string{testTag.String() + " prüfen false"}) {
+		t.Fatalf("nach dem Abbruch erwartet eine Prüfung des Testtags, gelesen %v", ziel.aufrufe)
+	}
+	// die nächste Runde mit Zeilen prüft genau
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, 52), 0) }
+	ziel.aufrufe = nil
+	if err := fs.Runde(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(ziel.aufrufe) != 1 || !strings.Contains(ziel.aufrufe[0], " genau ") {
+		t.Fatalf("nach dem Abbruch erwartet genaue Prüfung der nächsten Runde mit Zeilen: %v", ziel.aufrufe)
 	}
 }

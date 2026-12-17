@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
@@ -18,6 +19,9 @@ import (
 // ClickHouse ist das Ziel in einer ClickHouse-Datenbank.
 type ClickHouse struct {
 	conn verbindung
+
+	basisMu       sync.Mutex
+	verdichtBasis map[string]uint64 // Zeilen je verdichteter Tabelle und Tag nach dem letzten Zusammenfassen
 }
 
 var (

@@ -401,7 +401,8 @@ pivot_dimensionen = ["tag", "monat", "kalenderwoche", "wochentag", "werktag", "t
 pivot_max_zeilen = 200000                   # vorsummierte Zeilen je Pivot (100 bis 5000000); darüber Filter enger setzen
 parallel_je_anfrage = 4                     # Teilabfragen einer Anfrage nebeneinander (1 bis 64, höchstens gleichzeitig)
 warten = "10s"                              # so lange auf einen freien Platz warten, sonst „belegt“ (0 bis 1m)
-verdichten = true                           # ankunft_linie und ankunft_bahnhof je Tag bauen und für /erkunden nutzen (schneller)
+verdichten = true                           # ankunft_linie, ankunft_bahnhof und ankunft_tag je Runde fortschreiben und für /erkunden nutzen (schneller)
+verdichten_zusammenfassen = 2.0             # offenen Tag einer verdichteten Tabelle zu einer Zeile je Schlüssel zusammenlegen, sobald er so viel mal so viele Zeilen hat wie nach dem letzten Mal (1,1 bis 100); kleiner: weniger Zeilen zu lesen, öfter zusammenlegen
 perspective_url = "https://cdn.jsdelivr.net/npm/@perspective-dev/{paket}@5.5.1"  # Perspective-Pakete; {paket}: client, viewer, viewer-datagrid, viewer-charts
 # Darstellung der Anwendung unter /
 ansicht_gut_ab = 92                         # Pünktlichkeit in %, ab der eine Stunde oder ein Bahnhof als „läuft rund“ gilt (1 bis 100)

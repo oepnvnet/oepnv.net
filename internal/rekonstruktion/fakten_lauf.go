@@ -21,16 +21,15 @@ type Faktenziel interface {
 	SetzeFaktenStand(ctx context.Context, tag Datum, fahrplan string, bis int64, abgeschlossen bool, zeilen uint64) error
 }
 
-// Verdichter baut die verdichteten Faktentabellen eines Tages neu (ClickHouse).
+// Verdichter hält die verdichteten Faktentabellen auf dem Stand von ankunft (ClickHouse): je Runde kommen nur die
+// neuen Zeilen dazu, ein abweichender Tag entsteht neu.
 type Verdichter interface {
-	Verdichte(ctx context.Context, tag Datum) error
-	UnverdichteteTage(ctx context.Context) ([]Datum, error)
-}
-
-// FehlendeVerdichter ergänzt nur die verdichteten Tabellen, die für einen Tag noch keine Zeilen haben. Der
-// Nachhollauf nutzt sie, wenn der Verdichter sie anbietet.
-type FehlendeVerdichter interface {
-	VerdichteFehlende(ctx context.Context, tag Datum) error
+	// VerdichteRunde rechnet die Zeilen der Runde runde (Wert von geschrieben) ein und prüft den Tag; ohne runde
+	// (Nullzeit) prüft sie nur.
+	// genau vergleicht mit ankunft FINAL (doppelte Zeilen nach einer abgebrochenen Runde).
+	VerdichteRunde(ctx context.Context, tag Datum, runde time.Time, abgeschlossen, genau bool, faktor float64) (datenbank.Verdichtungsbericht, error)
+	// AbweichendeTage liefert die Tage, an denen eine verdichtete Tabelle nicht zu ankunft passt.
+	AbweichendeTage(ctx context.Context) ([]Datum, error)
 }
 
 // FaktenLoescher entfernt die Zeilen eines Tages aus ankunft und setzt seinen Stand zurück (ClickHouse).
@@ -51,6 +50,9 @@ type Faktenschreiber struct {
 
 	neuMu        sync.Mutex
 	neu          []Datum          // zum Neuschreiben vorgemerkte Tage
+	abgeglichen  bool             // verdichtete Tabellen seit dem Start einmal mit ankunft abgeglichen
+	pruefen      map[Datum]bool   // Tage, deren Runde vor dem Ende abbrach: verdichtete Tabellen prüfen
+	sauber       map[Datum]bool   // Tage, deren letzte Runde mit Zeilen in diesem Lauf vollständig verdichtet ist
 	nachLoeschen func(tag string) // erfährt jeden zum Neuschreiben gelöschten Tag (JJJJ-MM-TT), etwa der Zwischenspeicher des Editors
 }
 
@@ -196,23 +198,8 @@ func (fs *Faktenschreiber) Runde(ctx context.Context) error {
 	vd, verdichten := fs.ziel.(Verdichter)
 	verdichten = verdichten && fs.e.Verdichten
 	if verdichten {
-		// Tage, die in ankunft stehen, aber noch nicht verdichtet sind (erster Start, Ausfall)
-		fehlend, err := vd.UnverdichteteTage(ctx)
-		if err != nil {
+		if err := fs.gleicheVerdichtungAb(ctx, vd); err != nil {
 			return err
-		}
-		nachholer, nurFehlende := fs.ziel.(FehlendeVerdichter)
-		for _, tag := range fehlend {
-			var err error
-			if nurFehlende {
-				err = nachholer.VerdichteFehlende(ctx, tag)
-			} else {
-				err = vd.Verdichte(ctx, tag)
-			}
-			if err != nil {
-				return err
-			}
-			a.log.Info("Faktentabelle verdichtet", "tag", tag.String(), "nachgeholt", true)
 		}
 	}
 	for tag := DatumAus(ab); tag <= DatumAus(jetzt.In(a.zone)); tag++ {
@@ -242,23 +229,89 @@ func (fs *Faktenschreiber) Runde(ctx context.Context) error {
 		}
 		n, err := fs.schreibeTag(ctx, p, tag, bis, neuBis, jetzt)
 		if err != nil {
+			fs.merkePruefen(tag)
 			return err
 		}
 		if err := fs.ziel.SetzeFaktenStand(ctx, tag, p.Quelle+" "+p.Version, neuBis, neuBis >= ende, n); err != nil {
+			fs.merkePruefen(tag)
 			return err
 		}
 		if n > 0 || neuBis >= ende {
 			a.log.Info("Faktentabelle geschrieben", "tag", tag.String(), "zeilen", n, "abgeschlossen", neuBis >= ende)
 		}
-		if verdichten && n > 0 {
-			start := time.Now()
-			if err := vd.Verdichte(ctx, tag); err != nil {
+		if verdichten && (n > 0 || neuBis >= ende) {
+			runde := jetzt
+			if n == 0 {
+				runde = time.Time{} // nichts Neues, der abgeschlossene Tag wird nur zusammengefasst
+			}
+			// die erste Runde mit Zeilen nach dem Start oder einem Fehler kann Fahrten der abgebrochenen noch einmal
+			// geschrieben haben: genau prüfen
+			genau := n > 0 && !fs.sauber[tag]
+			if err := fs.verdichte(ctx, vd, tag, runde, neuBis >= ende, genau); err != nil {
+				fs.merkePruefen(tag)
 				return err
 			}
-			a.log.Info("Faktentabelle verdichtet", "tag", tag.String(), "sekunden", int(time.Since(start).Seconds()))
+			if n > 0 {
+				if fs.sauber == nil {
+					fs.sauber = map[Datum]bool{}
+				}
+				fs.sauber[tag] = true
+			}
 		}
 	}
 	return nil
+}
+
+// gleicheVerdichtungAb prüft beim ersten Lauf nach dem Start alle Tage, danach die Tage abgebrochener Runden, und
+// baut abweichende verdichtete Tabellen neu (erster Start, Abbruch zwischen ankunft und Verdichtung, neue Tabelle).
+func (fs *Faktenschreiber) gleicheVerdichtungAb(ctx context.Context, vd Verdichter) error {
+	var tage []Datum
+	if !fs.abgeglichen {
+		var err error
+		if tage, err = vd.AbweichendeTage(ctx); err != nil {
+			return err
+		}
+	}
+	for t := range fs.pruefen {
+		if !slices.Contains(tage, t) {
+			tage = append(tage, t)
+		}
+	}
+	slices.Sort(tage)
+	for _, tag := range tage {
+		if err := fs.verdichte(ctx, vd, tag, time.Time{}, false, false); err != nil {
+			return err
+		}
+		delete(fs.pruefen, tag)
+	}
+	fs.abgeglichen = true
+	return nil
+}
+
+// verdichte rechnet eine Runde ein (oder prüft nur, ohne runde) und meldet, was geschah.
+func (fs *Faktenschreiber) verdichte(ctx context.Context, vd Verdichter, tag Datum, runde time.Time, abgeschlossen, genau bool) error {
+	start := time.Now()
+	b, err := vd.VerdichteRunde(ctx, tag, runde, abgeschlossen, genau, fs.e.VerdichtenZusammenfassen)
+	if err != nil {
+		return err
+	}
+	if b.Doppelte {
+		fs.a.log.Warn("Faktentabelle: doppelte Zeilen in ankunft zusammengelegt (abgebrochene Runde)", "tag", tag.String())
+	}
+	if len(b.NeuGebaut) > 0 {
+		fs.a.log.Info("Faktentabelle verdichtet", "tag", tag.String(), "neu_gebaut", b.NeuGebaut, "sekunden", time.Since(start).Seconds())
+	} else if !runde.IsZero() || len(b.Zusammengefasst) > 0 {
+		fs.a.log.Debug("Faktentabelle verdichtet", "tag", tag.String(), "zusammengefasst", b.Zusammengefasst, "sekunden", time.Since(start).Seconds())
+	}
+	return nil
+}
+
+func (fs *Faktenschreiber) merkePruefen(tag Datum) {
+	delete(fs.sauber, tag)
+	if fs.pruefen == nil {
+		fs.pruefen = map[Datum]bool{}
+	}
+	fs.pruefen[tag] = true
 }
 
 // schreibeTag schreibt die Fahrten des Tags, deren letzte Soll-Ankunft in (von, bis] liegt.
@@ -340,16 +393,12 @@ func (q CHQuelle) FaktenStand(ctx context.Context, tag Datum) (int64, bool, erro
 	return bis, fertig == 1, nil
 }
 
-func (q CHQuelle) Verdichte(ctx context.Context, tag Datum) error {
-	return q.CH.VerdichteAnkunft(ctx, tag.Zeit())
+func (q CHQuelle) VerdichteRunde(ctx context.Context, tag Datum, runde time.Time, abgeschlossen, genau bool, faktor float64) (datenbank.Verdichtungsbericht, error) {
+	return q.CH.VerdichteRunde(ctx, tag.Zeit(), runde, abgeschlossen, genau, faktor)
 }
 
-func (q CHQuelle) VerdichteFehlende(ctx context.Context, tag Datum) error {
-	return q.CH.VerdichteFehlende(ctx, tag.Zeit())
-}
-
-func (q CHQuelle) UnverdichteteTage(ctx context.Context) ([]Datum, error) {
-	t, err := q.CH.UnverdichteteTage(ctx)
+func (q CHQuelle) AbweichendeTage(ctx context.Context) ([]Datum, error) {
+	t, err := q.CH.AbweichendeTage(ctx)
 	tage := make([]Datum, len(t))
 	for i, x := range t {
 		tage[i] = DatumAus(x)

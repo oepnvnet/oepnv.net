@@ -3,6 +3,20 @@
 Fortlaufendes Protokoll der Entscheidungen des Maintainers, neueste oben. Jede
 Entscheidung nennt Datum, Frage, Wahl und Begründung.
 
+## 17.12.2026 · Verdichtung je Runde statt Neuaufbau
+
+Anlass: Baseline vom 17.12.2026. Der Faktenschreiber baute nach jeder Runde mit neuen Zeilen alle verdichteten Tabellen
+eines offenen Tages aus `ankunft FINAL` neu: 6.152 s ClickHouse-Zeit in 7 Tagen (mehr als alle Lesezugriffe), rund 90 %
+aller eingefügten Zeilen, auch für 13 neue Zeilen.
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E34 | Fortschreiben | je Runde ein `INSERT … SELECT` über die Zeilen mit `geschrieben` = Runde in die bestehenden Tabellen; Leser summieren Teilsummen | 15.12.2026, alle 269 Runden auf einer Kopie: Neuaufbau je Runde 3.422 s ClickHouse-Zeit und 378 Mio. geschriebene Zeilen, je Runde einrechnen 153 s und 34 Mio. (dazu 43 s Merges); Tabellen danach gleich |
+| E35 | Kein Materialized View | der Faktenschreiber rechnet selbst ein, nach dem Schreiben und dem Stand | ein View auf `ankunft` zählt jede wiederholte Runde (Abbruch zwischen `ankunft` und Stand) doppelt und sieht `DROP PARTITION` von `fakten-neu` nicht; so bleibt jeder Schritt prüfbar |
+| E36 | Richtigkeit | nach jeder Runde Summe von `halte` je Tabelle gegen `count()` des Tages in `ankunft`; bei Abweichung Neuaufbau aus `ankunft FINAL` (vorher `OPTIMIZE … FINAL`, wenn `ankunft` doppelte Zeilen hat); beim Start einmal über alle Tage | 15.12.2026 auf dem Live-Stand: keine doppelten Zeilen, jede Fahrt in genau einer Runde, Station bestimmt Name, Land, Kreis, Lage; die Prüfung kostet je Runde ein paar Millisekunden, über alle 73 Tage 0,5 s |
+| E37 | Zusammenfassen | aus der Tabelle selbst (nicht aus `ankunft`), sobald ein Tag `editor.verdichten_zusammenfassen` (2) mal so viele Zeilen hat wie nach dem letzten Mal (frühestens ab 10.000), bei Abschluss und in der ersten Runde nach dem Start | ohne Zusammenfassen hätte `ankunft_bahnhof` am 15.12. 15,2 Mio. statt 1,4 Mio. Zeilen; mit Faktor 2 lesen die Sichten für offene Tage höchstens doppelt so viele Zeilen, abgeschlossene Tage gleichen dem Neuaufbau |
+| E38 | Tabellen | Schema, Engine und Sortierung bleiben (MergeTree) | `SummingMergeTree` summiert Felder wie `verteilung` nicht (getestet mit 25.8), `SimpleAggregateFunction(sumForEach, …)` gibt es nicht; ohne Schemawechsel braucht eine bestehende Datenbank keinen Umzug |
+
 ## 17.12.2026 · Auskunft schneller, kleiner und mit Zwischenspeichern
 
 Messung des Betriebs am 17.12.2026: Neustart 48 s, davon 23 s Fahrplan; Bahntafel 0,4 s je Bahnhof; Speicher bis
