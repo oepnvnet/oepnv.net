@@ -33,6 +33,9 @@ install -d -m 700 -o 70 -g 70 "$daten/postgres"
 install -d -m 750 -o 1000 -g 1000 "$daten/daten"
 install -d -m 700 "$daten/sicherung"
 
+# Dateien aus einem Windows-Checkout können CRLF tragen
+find "$neu" -type f \( -name '*.yml' -o -name '*.yaml' -o -name '*.sh' \) -exec sed -i 's/\r$//' {} +
+
 cd "$ordner"
 if [ -f compose.yml ]; then
   rm -rf vorher && mkdir vorher
