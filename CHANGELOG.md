@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.5.4 (17.12.2026)
+
 - Echtzeit: Angaben eines anderen Laufs unter derselben Fahrt zählen nicht mehr. Der DELFI-Feed meldet für SWU Ulm nach
   dem Ende einer Fahrt die Zeiten des nächsten Laufs unter derselben trip_id; Ulm zeigte darum rund 40 % Pünktlichkeit
   (Linie 4 immer einen Takt „zu spät“). Auf der Aufnahme vom 14.12.2026: SWU 37 → 79 %, ganz Deutschland 91,1 →
