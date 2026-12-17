@@ -5,6 +5,14 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Neu: zweiter Stapel in `deploy/zweit/` (Compose-Projekt `oepnv-zweit`), der neben dem laufenden auf derselben VM
+  läuft: eigenes Image, eigene ClickHouse mit Prometheus-Endpunkt, eigene Ordner, Ports nur auf 127.0.0.1, Grenzen
+  für CPU und Speicher, nachrangig bei CPU und Speicher. Sein Verarbeiter liest die Rohdaten des laufenden Stapels nur
+  lesend; selbst ruft er nur Quellen, die einen zweiten Abrufer zulassen. `ausrollen.sh` und `zurueck.sh` bringen
+  ihn auf einen Stand und zurück, `vergleich.sh <Tag>` vergleicht Tabellen, Antworten der Auskunft und Rohdaten
+  beider Stapel, `messen.sh` misst, was er den laufenden kostet. Beschreibung in `docs/betrieb.md`, „Zweiter Stapel“.
+- `deploy/oberflaeche.sh` nimmt mit `OBERFLAECHE_ZIEL` einen anderen Zielordner.
+
 ## 0.3.17 (17.12.2026)
 
 - Die Bahntafel antwortet in 1,4 bis 3,7 ms statt 0,22 bis 0,24 s (gemessen mit dem Fahrplan vom Dezember 2026), die
