@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.6.1 (17.12.2026)
+
 - Ortssuche: Schreibweisen aus `editor.suche_gleich` zählen in der Reihenfolge wie der Text selbst, und die Vorgabe
   kennt verbreitete Kurzformen großer Städte („Kölle“, „FFM“, „HH“, „MUC“, „Ddorf“, „KA“). „Kölle“ findet Köln vor
   Kölleda. Die Reise findet Halte auch über ihre Gemeinde: „Stuttgart Hbf“ und „Stuttgart“ führen zum Stuttgarter
