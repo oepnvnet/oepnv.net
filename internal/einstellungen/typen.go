@@ -636,6 +636,7 @@ type Status struct {
 	GesundNachIntervallen int    `toml:"gesund_nach_intervallen"`
 	KopfFrist             Dauer  `toml:"kopf_frist"`
 	Abschaltfrist         Dauer  `toml:"abschaltfrist"`
+	Profil                bool   `toml:"profil"` // /debug/pprof/ auf der Statusadresse des Sammlers, zur Fehlersuche
 }
 
 type Speicher struct {

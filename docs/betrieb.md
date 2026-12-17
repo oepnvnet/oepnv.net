@@ -173,6 +173,11 @@ Histogramme mit Grenzen (in Sekunden oder Bytes):
 | `zustand_datei_eintraege` | | Ströme in `abruf.json` |
 | `zustand_sichern_sekunden` | | Dauer des Sicherns von `abruf.json` |
 
+Fehlersuche: `status.profil = true` (oder `FS__STATUS__PROFIL=true` in `.env`) schaltet `/debug/pprof/` auf der
+Statusadresse des Sammlers ein, die Compose nur an `127.0.0.1` veröffentlicht (`FS_STATUS`). Vorgabe aus. Profile
+holen: `curl -s -o cpu.pb.gz "127.0.0.1:8080/debug/pprof/profile?seconds=30"` (etwa während des nächtlichen
+Nachverdichtens) und `curl -s -o heap.pb.gz 127.0.0.1:8080/debug/pprof/heap`, auswerten mit `go tool pprof -top cpu.pb.gz`.
+
 ### Verarbeiter
 
 | Name | Labels | Bedeutung |

@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Neue Einstellung `status.profil` (Vorgabe aus): schaltet `/debug/pprof/` auf der Statusadresse des Sammlers ein, wie
+  `verarbeiter.profil` beim Verarbeiter.
+
 ## 0.3.13 (17.12.2026)
 
 ## 0.3.12 (17.12.2026)

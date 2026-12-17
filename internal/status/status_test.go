@@ -91,7 +91,7 @@ func TestSpeicherStufen(t *testing.T) {
 func TestHealthUndMetriken(t *testing.T) {
 	z, _, reg := neu(t, time.Hour)
 	jetzt := start.Add(time.Hour)
-	h := Handler(z, 3, func() time.Time { return jetzt }, reg)
+	h := Handler(z, 3, func() time.Time { return jetzt }, reg, false)
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/health", nil))
@@ -146,5 +146,21 @@ func TestBaueMelderUnbekanntesZiel(t *testing.T) {
 	_, err := BaueMelder(einstellungen.Benachrichtigung{Ziele: []string{"telegram:1"}}, func(string) string { return "" }, http.DefaultClient)
 	if err == nil || !strings.Contains(err.Error(), "Erlaubt sind") {
 		t.Fatalf("erwartet verständlichen Fehler, bekam %v", err)
+	}
+}
+
+// /debug/pprof/ gibt es nur mit status.profil; ohne antwortet die Statusseite dort 404.
+func TestProfilNurEingeschaltet(t *testing.T) {
+	z, _, reg := neu(t, time.Hour)
+	jetzt := func() time.Time { return start }
+	for _, profil := range []bool{false, true} {
+		h := Handler(z, 3, jetzt, reg, profil)
+		for _, pfad := range []string{"/debug/pprof/", "/debug/pprof/heap", "/debug/pprof/goroutine?debug=1"} {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest("GET", pfad, nil))
+			if erwartet := map[bool]int{false: http.StatusNotFound, true: http.StatusOK}[profil]; rec.Code != erwartet {
+				t.Fatalf("profil = %v, %s: %d, erwartet %d", profil, pfad, rec.Code, erwartet)
+			}
+		}
 	}
 }
