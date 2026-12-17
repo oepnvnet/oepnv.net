@@ -5,6 +5,14 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Die Seiten `/lage`, `/erkunden` und `/abfrage` der Oberfläche bekommen `index.html` (`/erkunden` leitete auf `/`
+  weiter). Teilen-Links mit anderen Filtern als einem Ort führen nach `/erkunden` mit den Filtern als lesbaren
+  Parametern statt auf die Startseite. Die Sitemap nennt alle Seiten und die 100 Gemeinden mit den meisten Halten
+  (`editor.sitemap_orte`).
+- `index.html` bekommt je Adresse Titel, Beschreibung, kanonische Adresse (`%%KANON%%`) und Vorschaubild (`%%BILD%%`) für
+  Suchmaschinen und Link-Vorschauen; neu dafür `/vorschau/ort/<Name>.png` und `/vorschau.png?tag=`. Teilen-Links und
+  Kanon nutzen dieselbe Form der Adresse wie die Oberfläche.
+
 ## 0.3.24 (17.12.2026)
 
 - `/karte/lage` liefert immer `summe` (Ankünfte, Ausfälle, Ankünfte mit Echtzeit, mittlere Verspätung, Halte,
@@ -12,6 +20,7 @@ in Konfiguration, Datenformat oder API.
   (240 Byte statt 11,9 MB). Mit Rahmen rechnet die Auskunft nur die Fahrten, die den Rahmen berühren (Hamburg 25 ms
   statt 1,26 s für ganz Deutschland, gleiche Antwort). `auskunft.karte_max_objekte` steht auf 5000 statt 30000
   (Rahmen ganz Deutschland 2,0 statt 11,9 MB); Abschnitte nennen die durchfahrenen Bahnhöfe nicht mehr (`p`).
+
 - Jeder Zwischenspeicher der Auskunft hat eine Grenze in Bytes oder Tagen und meldet seine Größe
   (`fahrtenschreiber_zwischenspeicher_bytes`). Die Kartenlagen sind jetzt nach Megabyte begrenzt: neue Einstellung
   `auskunft.karte_zwischenspeicher_mb` (256) statt `karte_zwischenspeicher` (Anzahl; 32 Lagen konnten 2,6 GB belegen).

@@ -21,12 +21,12 @@ import (
 )
 
 // Seiten sind die Adressen der Oberfläche; jede bekommt index.html, die Oberfläche liest die Adresse selbst.
-var Seiten = []string{"GET /{$}", "GET /ort/{name}", "GET /verbindung", "GET /zahlen"}
+var Seiten = []string{"GET /{$}", "GET /ort/{name}", "GET /verbindung", "GET /zahlen", "GET /lage", "GET /erkunden", "GET /abfrage"}
 
 // IstSeite meldet, ob pfad eine der Seiten ist (für die Zählung der Aufrufe).
 func IstSeite(pfad string) bool {
 	switch {
-	case pfad == "/" || pfad == "/verbindung" || pfad == "/zahlen":
+	case pfad == "/" || pfad == "/verbindung" || pfad == "/zahlen" || pfad == "/lage" || pfad == "/erkunden" || pfad == "/abfrage":
 		return true
 	case strings.HasPrefix(pfad, "/ort/"):
 		return pfad != "/ort/" && !strings.Contains(pfad[len("/ort/"):], "/")
@@ -42,7 +42,10 @@ type Oberflaeche struct {
 
 	mu    sync.Mutex
 	stand os.FileInfo // index.html, aus der seite entstand
-	seite []byte
+	seite []byte      // mit den festen Platzhaltern; Titel, Beschreibung, Kanon und Bild setzt jede Anfrage (meta.go)
+
+	kenntnis Kenntnis
+	ortSatz  OrtSatz
 }
 
 // Neu liefert die Oberfläche aus ordner. Name, Titel, Beschreibung, Adresse und Quellcode in index.html kommen aus
@@ -77,7 +80,7 @@ func (o *Oberflaeche) seiteHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write(seite)
+	w.Write(mitMeta(seite, o.meta(r)))
 }
 
 // lies liefert die gefüllte index.html. Je Anfrage kostet das ein stat; gelesen wird nur nach einer Änderung (andere
@@ -106,8 +109,9 @@ func (o *Oberflaeche) fehlt() error {
 	return fmt.Errorf("Die Oberfläche fehlt: In %s liegt keine index.html. Die Oberfläche mit deploy/oberflaeche.sh holen oder auskunft.oberflaeche_ordner auf den Ordner mit dem Inhalt von dist/ aus github.com/oepnvnet/frontend setzen.", o.ordner)
 }
 
-// fuelle setzt die Platzhalter %%…%%: Text maskiert für HTML, die strukturierten Daten als JSON (json.Marshal maskiert
-// <, > und &, damit bleibt der Block im Skript-Element).
+// fuelle setzt die festen Platzhalter %%…%%: Text maskiert für HTML, die strukturierten Daten als JSON (json.Marshal
+// maskiert <, > und &, damit bleibt der Block im Skript-Element). Titel, Beschreibung, Kanon und Bild bleiben für die
+// Anfrage stehen (mitMeta).
 func fuelle(seite []byte, e einstellungen.Editor) []byte {
 	struktur, _ := json.Marshal(map[string]any{
 		"@context": "https://schema.org", "@type": "WebApplication", "name": e.AnsichtName, "url": e.SeoAdresse + "/",
@@ -116,8 +120,6 @@ func fuelle(seite []byte, e einstellungen.Editor) []byte {
 	})
 	return []byte(strings.NewReplacer(
 		"%%NAME%%", html.EscapeString(e.AnsichtName),
-		"%%TITEL%%", html.EscapeString(e.AnsichtName+": "+e.SeoTitel),
-		"%%BESCHREIBUNG%%", html.EscapeString(e.SeoBeschreibung),
 		"%%ADRESSE%%", html.EscapeString(e.SeoAdresse),
 		"%%QUELLCODE%%", html.EscapeString(e.QuellcodeURL),
 		"%%STRUKTUR%%", string(struktur),

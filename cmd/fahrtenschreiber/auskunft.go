@@ -100,6 +100,7 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 		dienst.MitStatistik(e.Statistik)
 		dienst.MitGleisen(a.KarteStreckenDatei, a.KarteGleisePruefen.D())
 		dienst.MitStrassen(a.KarteStrassenDatei, a.KarteGleisePruefen.D())
+		ob.MitKenntnis(dienst.Kenntnis(), dienst.OrtSatz) // Titel, Beschreibung und Kanon je Seite
 		go dienst.LadeWege()
 		ak.MitRouten(dienst.Routen)
 		var schreiber atomic.Pointer[rekonstruktion.Faktenschreiber]

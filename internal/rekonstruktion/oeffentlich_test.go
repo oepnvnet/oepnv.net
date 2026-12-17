@@ -59,10 +59,14 @@ func TestOeffentlicherHandler(t *testing.T) {
 		}
 	}
 	// frühere Seiten führen auf die Startseite; /karte verdeckt /karte/… nicht (oben)
-	for pfad, status := range map[string]int{"/karte": 302, "/karte?ansicht=erkunden&e=x": 302, "/editor": 302, "/erkunden": 302, "/entwurf/alt": 301} {
+	for pfad, status := range map[string]int{"/karte": 302, "/karte?ansicht=erkunden&e=x": 302, "/editor": 302, "/entwurf/alt": 301} {
 		if r := hole(pfad); r.StatusCode != status || r.Header.Get("Location") != "/" {
 			t.Fatalf("%s: %d %q, erwartet %d nach /", pfad, r.StatusCode, r.Header.Get("Location"), status)
 		}
+	}
+	// /erkunden ist jetzt eine Seite der Oberfläche, keine Weiterleitung; /erkunden/… bleibt die Schnittstelle
+	if r := hole("/erkunden"); r.StatusCode == 302 || r.Header.Get("Location") != "" {
+		t.Fatalf("/erkunden leitet noch weiter: %d", r.StatusCode)
 	}
 	// Fehlermeldung verständlich
 	r, _ := client.Get(srv.URL + "/reise")
