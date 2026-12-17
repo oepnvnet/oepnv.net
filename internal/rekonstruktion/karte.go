@@ -139,7 +139,15 @@ func (a *Auskunft) kartenFahrten(ctx context.Context, p *Fahrplan, t time.Time, 
 			return err
 		}
 		basis := tag.Basis(p.Zone)
-		for _, fahrt := range p.Aktiv(tag) {
+		fahrten := p.Aktiv(tag)
+		if idx := p.index(); idx != nil { // nur Fahrten, die im Fenster unterwegs sein können; Reihenfolge wie Aktiv
+			kandidaten := ordneTagFahrten(idx.fahrtenImFenster(p, tag, basis, von, bis, puffer, p.aktivBits(tag), z.HatEchtzeit, nil))
+			fahrten = make([]int32, len(kandidaten))
+			for i, k := range kandidaten {
+				fahrten[i] = k.fahrt
+			}
+		}
+		for _, fahrt := range fahrten {
 			if !verkehr[Verkehrsklasse(p.Linien[p.Fahrten[fahrt].Linie].Typ)] || p.Fahrten[fahrt].OhneSollzeiten {
 				continue
 			}

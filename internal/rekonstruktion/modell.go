@@ -131,7 +131,8 @@ type Fahrplan struct {
 
 	mu             sync.Mutex // schützt aktiv und zeitraum, die bei gleichzeitigen Anfragen entstehen
 	aktiv          map[Datum][]int32
-	ende           map[Datum]int32 // späteste Ankunft der an einem Tag aktiven Fahrten
+	bits           map[Datum]bitListe // aktiv als Bitliste (Musterindex)
+	ende           map[Datum]int32    // späteste Ankunft der an einem Tag aktiven Fahrten
 	ohneSollzeiten int
 	// eigenePositionen: Fahrten, die beim Ersetzen der Sollzeiten eigene Positionen bekamen (geteilter Inhalt,
 	// verschiedener Ersatz)
@@ -140,6 +141,8 @@ type Fahrplan struct {
 	hgUmkreis        float64
 	zeitraum         [2]int32 // früheste Abfahrt, späteste Ankunft aller Fahrten (Sekunden ab Basis)
 	zeitGesetzt      bool
+	idxEinmal        sync.Once
+	idx              *musterIndex // Fahrten nach Haltemuster für Tafel, Karte und Suche (index)
 }
 
 // Zeitraum liefert früheste Abfahrt und späteste Ankunft aller Fahrten (Sekunden ab Basis des
@@ -277,7 +280,8 @@ func (p *Fahrplan) indexeOhneSortieren() {
 		p.HaltNach[h.ID] = int32(i)
 	}
 	p.mu.Lock()
-	p.aktiv, p.ende, p.zeitGesetzt = nil, nil, false
+	p.aktiv, p.bits, p.ende, p.zeitGesetzt = nil, nil, nil, false
+	p.idxEinmal, p.idx = sync.Once{}, nil // Fahrten oder Halte geändert: der Musterindex entsteht neu
 	p.mu.Unlock()
 }
 

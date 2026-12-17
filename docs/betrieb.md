@@ -605,6 +605,15 @@ und rückblickend bestmöglich.
 - Gleise aus `iris_plan` und `iris_aenderung` über Zugnummer und Soll-Minute (Ankunft und Abfahrt getrennt);
   an Halten ohne IRIS bleibt die Spalte leer. Doppelte Züge (gleiche Minute, Linie, Richtung) erscheinen einmal.
 - Die Seite frischt „jetzt“ alle `editor.ansicht_tafel_auffrischen_s` Sekunden auf.
+- Musterindex (seit Version @@VERSION@@): Tafel, Karte und Verbindungssuche gehen nicht mehr alle Fahrten des Tages
+  durch. Nach dem Laden des Fahrplans ordnet die Auskunft die Fahrten nach ihrem Haltemuster (Folge der Halte) und
+  nach erster Abfahrt und merkt sich je Bahnhof die Muster, die ihn bedienen; ob eine Fahrt an einem Tag verkehrt,
+  sagt eine Bitliste je Tag. Die Tafel fragt so nur die Fahrten, die den Bahnhof im Fenster bedienen können, die Karte
+  nur die Fahrten im Zeitfenster (ohne Echtzeit nur mit ihren Sollzeiten, mit Echtzeit um `verspaetung_puffer`
+  erweitert). Gemessen am 17.12.2026 mit dem Fahrplan `bf24126e783ea339` (294.000 Muster): Tafel 221–242 ms →
+  1,4–3,7 ms, Kartenlage für ganz Deutschland 434 → 267 ms. Speicher: 50 MiB für den Index, 0,43 MiB je Tag;
+  gebaut in rund 1,3 s neben den Fußwegen. Antworten mit und ohne Index sind gleich (3.606 Tafeln, Kartenlagen,
+  Fahrten an Halten und Reisen auf aufgenommenen Daten, `TestAufnahmeMusterIndexGleich`).
 
 ### Weitere Auswertungen (seit 10.10.2026)
 
