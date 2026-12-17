@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.23 (17.12.2026)
+
 ## 0.3.22 (17.12.2026)
 
 - Vorbereitet, nicht in Betrieb: `deploy/proxy/cache/` mit einem Eingang aus nginx, der die öffentliche Seite nach den
