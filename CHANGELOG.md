@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Vorbereitet, nicht in Betrieb: `deploy/proxy/cache/` mit einem Eingang aus nginx, der die öffentliche Seite nach den
+  Köpfen der Auskunft zwischenspeichert (veraltete Antworten während des Erneuerns, 304 zur Auskunft, getrennte gepackte
+  Formen, höchstens 2 GB auf einem Volume) und Namen, Anmeldung und `X-Forwarded-For` wie der bisherige Eingang
+  behandelt. Wechsel und Rückweg in `docs/betrieb.md`.
+
 ## 0.3.21 (17.12.2026)
 
 - Jede Antwort der Auskunft trägt genaue Köpfe für Browser und Zwischenspeicher: `Cache-Control` nach der Klasse der
