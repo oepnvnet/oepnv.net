@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.10 (17.12.2026)
+
 ## 0.3.9 (17.12.2026)
 
 ## 0.3.8 (17.12.2026)
