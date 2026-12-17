@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.7 (17.12.2026)
+
 - Die Auskunft meldet unter `/metrics` Dauer und Größe der Antworten je Route (Muster im ServeMux, fremde Pfade als
   `unbekannt`) und Statusklasse, laufende Anfragen, Treffer und Fehlgriffe der Zwischenspeicher, Tage im Speicher samt
   geschätzter Größe, die Dauer des Ladens eines Tages, laufende und wartende Rechnungen von `/reise/zeiten` und den
