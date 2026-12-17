@@ -47,8 +47,11 @@ if [ -f compose.yml ]; then
   fi
 fi
 
-rm -rf blueprints
-cp -a "$neu/compose.yml" "$neu/blueprints" "$neu/ausrollen.sh" "$neu/zurueck.sh" .
+# Ordner, die in Container eingebunden sind, nur leeren und füllen, nie ersetzen: ein Container behielte sonst den
+# gelöschten alten Ordner. Deshalb bindet compose.yml nur ganze Ordner ein, nie einen Unterordner.
+ersetze_inhalt() { install -d "$2" && find "$2" -mindepth 1 -delete && cp -a "$1/." "$2/"; }
+ersetze_inhalt "$neu/blueprints" blueprints
+cp "$neu/compose.yml" "$neu/ausrollen.sh" "$neu/zurueck.sh" .
 chmod -R go-w .
 
 docker compose config -q

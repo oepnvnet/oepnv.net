@@ -1,0 +1,192 @@
+# Überwachung von oepnv.net: Prometheus, Grafana und Exporter auf derselben VM wie der laufende Stapel.
+# Eigenes Compose-Projekt in /opt/oepnv-monitoring, Daten unter /daten/oepnv/monitoring; ausrollen.sh und zurueck.sh.
+#
+# Wege:
+# - Prometheus liest die Go-Dienste über die Netze der Stapel (deploy_default, oepnv-zweit) unter den Namen ihrer
+#   Container; die Stapel selbst bleiben unverändert.
+# - node_exporter läuft im Netz des Hosts und hört nur auf dem Gateway des eigenen Netzes (172.31.91.1).
+# - Der Eingang (Caddy) erreicht Grafana und Prometheus über sein Netz (oepnv-proxy_default) unter
+#   oepnv-grafana und oepnv-prometheus, und Prometheus liest dort die Kennzahlen des Eingangs (172.31.90.2:2020).
+# - Grafana meldet über auth.oepnv.net an (OIDC); Prometheus steht hinter forward_auth im Eingang.
+#
+# Grenzen: Prometheus 1 GB, Grafana 384 MB, Exporter je 128 MB. Abbilder mit Digest.
+name: oepnv-monitoring
+
+x-protokoll: &protokoll
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # Begründung in docs/betrieb.md, Abschnitt „Überwachung“
+      - --storage.tsdb.retention.time=${PROMETHEUS_AUFBEWAHRUNG:-90d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_HOECHSTENS:-12GB}
+      - --web.external-url=https://prometheus.oepnv.net/
+      - --web.listen-address=:9090
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - /daten/oepnv/monitoring/prometheus:/prometheus
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    cpus: 1
+    mem_limit: 1g
+    logging: *protokoll
+    networks:
+      intern: {}
+      live: {}
+      zweit: {}
+      eingang:
+        ipv4_address: 172.31.90.11
+        aliases: [oepnv-prometheus]
+
+  grafana:
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      GF_SERVER_ROOT_URL: https://grafana.oepnv.net/
+      GF_SERVER_DOMAIN: grafana.oepnv.net
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      # Anmeldung nur über authentik: kein Formular, keine Basic-Auth, kein anonymer Zugang
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_OAUTH_AUTO_LOGIN: "true"
+      GF_AUTH_SIGNOUT_REDIRECT_URL: https://auth.oepnv.net/application/o/grafana/end-session/
+      GF_AUTH_GENERIC_OAUTH_ENABLED: "true"
+      GF_AUTH_GENERIC_OAUTH_NAME: oepnv.net
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: grafana
+      GF_AUTH_GENERIC_OAUTH_SCOPES: openid profile email
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: https://auth.oepnv.net/application/o/authorize/
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: https://auth.oepnv.net/application/o/token/
+      GF_AUTH_GENERIC_OAUTH_API_URL: https://auth.oepnv.net/application/o/userinfo/
+      GF_AUTH_GENERIC_OAUTH_USE_PKCE: "true"
+      GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP: "true"
+      GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH: preferred_username
+      GF_AUTH_GENERIC_OAUTH_NAME_ATTRIBUTE_PATH: name
+      # Benutzer ohne Mailadresse in authentik bekommen eine Kennung statt einer Adresse; Grafana braucht ein Feld
+      GF_AUTH_GENERIC_OAUTH_EMAIL_ATTRIBUTE_PATH: "email || join('', [preferred_username, '@auth.oepnv.net'])"
+      # Rolle aus den Gruppen in authentik; wer nicht in „oepnv Admins“ ist, kommt nicht hinein
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: "contains(groups, 'oepnv Admins') && 'GrafanaAdmin' || ''"
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT: "true"
+      GF_AUTH_GENERIC_OAUTH_ALLOW_ASSIGN_GRAFANA_ADMIN: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_DEFAULT_LANGUAGE: de-DE
+      GF_PATHS_PROVISIONING: /etc/oepnv-grafana/provisioning
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/oepnv-grafana/dashboards/vm.json
+      # nichts nach außen melden
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_LOG_MODE: console
+    volumes:
+      - /daten/oepnv/monitoring/grafana:/var/lib/grafana
+      # nur den ganzen Ordner einbinden: ausrollen.sh leert und füllt ihn, Unterordner wären danach verwaist
+      - ./grafana:/etc/oepnv-grafana:ro
+    user: "472:0"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    depends_on: [prometheus]
+    cpus: 1
+    mem_limit: 384m
+    logging: *protokoll
+    networks:
+      intern: {}
+      eingang:
+        ipv4_address: 172.31.90.12
+        aliases: [oepnv-grafana]
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
+    restart: unless-stopped
+    command:
+      - --path.rootfs=/host
+      - --web.listen-address=172.31.91.1:9100
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|run|sys|host|var/lib/docker/.+)($$|/)
+    network_mode: host
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 0.25
+    mem_limit: 128m
+    logging: *protokoll
+
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.61.1@sha256:4929b70e82079d001d0028b85d6a4dd25ad4666b719455c9542b983489963916
+    restart: unless-stopped
+    command:
+      # nur Container, nur was die Übersicht braucht, alle 15 s (so oft liest Prometheus)
+      - --docker_only=true
+      - --housekeeping_interval=15s
+      - --max_housekeeping_interval=30s
+      - --allow_dynamic_housekeeping=true
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+      - --enable_metrics=cpu,memory,network,diskIO,oom_event
+      - --disable_root_cgroup_stats=true
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      - /dev/disk:/dev/disk:ro
+    devices:
+      - /dev/kmsg
+    read_only: true
+    cpus: 0.25
+    mem_limit: 128m
+    logging: *protokoll
+    networks: [intern]
+
+networks:
+  # eigenes Netz mit festem Gateway, auf dem node_exporter hört
+  intern:
+    ipam:
+      config:
+        - subnet: 172.31.91.0/24
+          gateway: 172.31.91.1
+  # Netz des laufenden Stapels (nur Prometheus, nur lesend)
+  live:
+    name: deploy_default
+    external: true
+  # Netz des zweiten Stapels (/opt/oepnv-zweit, nur Prometheus, nur lesend); muss vor dem Start von Prometheus da sein
+  zweit:
+    name: oepnv-zweit
+    external: true
+  # Netz des Eingangs (deploy/proxy); feste Adressen, damit sie nie mit der des Eingangs (172.31.90.2) zusammenfallen
+  eingang:
+    name: oepnv-proxy_default
+    external: true
