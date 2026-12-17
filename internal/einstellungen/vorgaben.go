@@ -548,6 +548,11 @@ func Vorgaben() Einstellungen {
 			KarteStreckenDatei:   "/gleise/strecken.json.gz",
 			KarteStrassenDatei:   "/gleise/strassen/strassen.json.gz",
 			KarteGleiseAbZoom:    []int{12, 9},
+			KarteFahrzeugeTakt:   Dauer(30 * time.Second),
+			// ganz Deutschland nur Fern- und Regionalzüge, ab Zoom 8 alle Bahnen und Fähren, ab Zoom 11 auch Busse
+			KarteFahrzeugeStufen: []string{"0|5|zug", "8|8|zug,sbahn,stadtbahn,faehre", "11|10|alle"},
+			KarteFahrzeugeRuhe:   Dauer(2 * time.Minute),
+			KarteFahrzeugeMB:     64,
 			KarteGleisePruefen:   Dauer(time.Minute),
 			LinienOhneGleis:      true,
 			KarteLadeLeisteAb:    Dauer(200 * time.Millisecond),

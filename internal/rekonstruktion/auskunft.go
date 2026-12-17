@@ -65,6 +65,7 @@ type Auskunft struct {
 	nutzung     *nutzung.Zaehler         // zählt die Nutzung der öffentlichen Seiten (MitNutzung), nil: aus
 	sperre      *sperre.Sperre           // weist Besucher aus gesperrten Ländern ab (MitSperre), nil: aus
 	live        liveSpeicher             // Livezahlen der Sicht „Zahlen“ (/start/live)
+	fahrzeuge   fahrzeugSpeicher         // Stände der Fahrzeugkarte (/karte/fahrzeuge)
 	// Antworten von Reise über abgeschlossene Tage (auskunft.reise_einzeln_speicher_mb)
 	reisen           *zwischenspeicher.Speicher[reiseSchluessel, *Antwort]
 	planAbdruck      uint64         // Abdruck des Echtzeitplans für die Tagesdateien
@@ -125,6 +126,7 @@ func (a *Auskunft) Lauf(ctx context.Context) {
 	go a.reiseNachts(ctx)
 	go a.messeLive(ctx)
 	go a.messeDatenstand(ctx)
+	go a.fahrzeugeVoraus(ctx)
 	a.raeumeTagDateien(true)
 	for ctx.Err() == nil {
 		if err := a.Aktualisiere(ctx); err != nil && ctx.Err() == nil {

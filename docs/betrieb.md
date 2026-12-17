@@ -231,6 +231,8 @@ Dazu die Werte des ClickHouse-Zugriffs (unten) und die Go-Laufzeit (`go_*`).
 | `reise_zeiten_tage_wartend` | | Tage, die auf einen Platz zum Rechnen warten |
 | `reise_zeiten_abgewiesen_gesamt` | | Anfragen, die wegen `reise_zeiten_auftraege` abgewiesen wurden |
 | `daten_stand_sekunden` | quelle | Zeit des jüngsten verarbeiteten Datensatzes je Quelle, wie ClickHouse ihn kennt (`verarbeitung_stand.letzte_zeit`); die Auskunft liest ihn alle `auskunft.datenstand_takt` (Vorgabe 1 Minute, 0 schaltet ab), nie je Anfrage |
+| `fahrzeug_stand_sekunden` | | Histogramm: Rechenzeit eines Stands der Fahrzeugkarte (alle fahrenden Fahrzeuge in Deutschland) |
+| `fahrzeuge_im_stand` | | Fahrzeuge im zuletzt gerechneten Stand der Fahrzeugkarte |
 | `sperre_abgewiesen_total` | land | von der Länder-Sperre abgewiesene Anfragen |
 | `sperre_netze` | land, familie | Netze je gesperrtem Land |
 
@@ -856,7 +858,7 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
 | Klasse | Cache-Control (Vorgaben) | Routen |
 |---|---|---|
 | abgeschlossen | `public, max-age=86400, stale-while-revalidate=604800` (`auskunft.cache_abgeschlossen`, `cache_abgeschlossen_veraltet`) | Klasse „nach Tag“ über abgeschlossene Tage |
-| nach Tag | wie „laufend“, über abgeschlossene Tage wie „abgeschlossen“ | `/karte/tafel` (Fenster vor gestern), `/reise/einzeln` (Vortag bis Ende von `max_reisedauer` vor gestern), `/karte/lage`, `/karte/halt`, `/karte/baustellen`, `/karte/baustelle` (Fenster samt `verspaetung_puffer` vor gestern), `/karte/anschluesse` (`bis` vor gestern), `/karte/prognosen`, `/muster/zahlen`, `/muster/zusammenhang` (`tag` abgeschlossen bzw. fest), `/vorschau.png`, `/teilen/{z}/vorschau.png` (Zeitraum vor heute) |
+| nach Tag | wie „laufend“, über abgeschlossene Tage wie „abgeschlossen“ | `/karte/tafel` (Fenster vor gestern), `/reise/einzeln` (Vortag bis Ende von `max_reisedauer` vor gestern), `/karte/lage`, `/karte/halt`, `/karte/baustellen`, `/karte/baustelle` (Fenster samt `verspaetung_puffer` vor gestern), `/karte/anschluesse` (`bis` vor gestern), `/karte/fahrzeuge/…` und `/karte/fahrzeug` (mit `zeit` vor gestern; der laufende Stand gilt genau bis zum nächsten: `max-age` bis dahin, `stale-while-revalidate` höchstens 5 s), `/karte/prognosen`, `/muster/zahlen`, `/muster/zusammenhang` (`tag` abgeschlossen bzw. fest), `/vorschau.png`, `/teilen/{z}/vorschau.png` (Zeitraum vor heute) |
 | laufend | `public, max-age=5, stale-while-revalidate=30` (`auskunft.cache_laufend`, `cache_laufend_veraltet`) | `/start/zahlen`, `/start/live`, `/karte/konfig`, `/karte/warnungen` |
 | Minute | `public, max-age=60, stale-while-revalidate=60` | `/erkunden/…`, `/muster/…` (POST), `/editor/…`, `/muster/nutzung`, `/muster/anlagen/uebersicht`, `/muster/anlagen/meldungen` |
 | Stunde | `public, max-age=3600, stale-while-revalidate=3600` | `/reise/zeiten` (Ergebnis bis gestern), `/karte/namen`, `/karte/strecken-odbl.json.gz`, `/teilen/{z}`, `/robots.txt`, `/sitemap.xml` |
@@ -1323,6 +1325,8 @@ Danach `http://127.0.0.1:18082/` öffnen.
 |---|---|
 | `/karte/konfig` | Grundkarte, Bibliothek, Zoomstufen, Zeitfenster, Verkehrsmittel |
 | `/karte/lage?zeit&wissen=ist\|stand&verkehr&rahmen` | `summe` (Ankünfte, Ausfälle, Ankünfte mit Echtzeit, mittlere Verspätung in min, Halte, Abschnitte) über den ganzen Rahmen; nur mit `rahmen` dazu Halte und Abschnitte darin als GeoJSON, je höchstens `karte_max_objekte` (5000), die mit den meisten Fahrten zuerst. Ohne `rahmen` gilt ganz Deutschland und die Antwort enthält nur die Summe (seit Version 0.3.24; vorher 11,8 MB GeoJSON) |
+| `/karte/fahrzeuge/{z}/{x}/{y}?zeit` | Fahrzeugkarte: jedes Fahrzeug, das gerade fährt, in der Web-Mercator-Kachel z/x/y (Zoomstufen aus `karte_fahrzeuge_stufen`), siehe „Fahrzeugkarte“ |
+| `/karte/fahrzeug?id&zoom&zeit` | eine Fahrt der Fahrzeugkarte mit allen Halten (geplant, erwartet, `entfällt`) und dem Verlauf je Abschnitt |
 | `/karte/halt?id&zeit&wissen&verkehr` | Fahrten eines Halts im Zeitfenster, mit Durchfahrten (`durchfahrt: true`), höchstens `karte_halt_max_fahrten` |
 | `/karte/baustellen?zeit&rahmen&linien=0\|1` | Autobahn-Ereignisse im Stand des Zeitpunkts, aus `autobahn_ereignis` |
 | `/karte/baustelle?id&zeit` | ein Autobahn-Ereignis mit Beschreibung und Linie |
@@ -1355,6 +1359,56 @@ Danach `http://127.0.0.1:18082/` öffnen.
   läuft oben eine Leiste. Ab `karte_lade_hinweis_ab` (3 s) erklärt ein Hinweis
   über der Karte, was gerade lädt, etwa die Echtzeit eines neuen Tages oder die
   Grundkarte.
+
+## Fahrzeugkarte
+
+`/karte/fahrzeuge/{z}/{x}/{y}` zeigt jedes Fahrzeug, das gerade fährt, an seiner Stelle auf seinem Weg. Die Auskunft
+rechnet alle `karte_fahrzeuge_takt` (30 s) einen **Stand** für ganz Deutschland, nur aus Fahrplan und Echtzeit im
+Speicher, ohne Abfrage an ClickHouse. Die Stände sind an der Uhr ausgerichtet (`stand` ist durch den Takt teilbar);
+jede Antwort gilt bis zum nächsten Stand (`max-age` bis dahin), so teilen alle Besucher dieselben Antworten im
+Eingangsproxy. Solange in den letzten `karte_fahrzeuge_ruhe` (2 min) jemand gefragt hat, rechnet sie den nächsten
+Stand drei Sekunden vor seiner Zeit; ohne Besucher rechnet sie nichts. Nichts davon hängt am Besucher.
+
+- **Kacheln:** Web-Mercator XYZ. `karte_fahrzeuge_stufen` nennt je Stufe `ab_zoom|kachel_zoom|klassen`; Vorgabe
+  `0|5|zug` (ganz Deutschland: Fern- und Regionalzüge), `8|8|zug,sbahn,stadtbahn,faehre`, `11|10|alle`. Die Seite
+  liest die Stufen aus `/karte/konfig` (`fahrzeuge`) und fragt die Kacheln ihrer Ansicht. Ein Fahrzeug liegt in genau
+  einer Kachel, nach seiner Lage zum Stand. Klassen, die eine Stufe nicht einzeln zeigt, kommen als Zahl je Zelle
+  (`zellen`, Kachel in 16 × 16 Zellen, Lage = Schwerpunkt der Fahrzeuge).
+- **Fahrzeug:** `id` (Betriebstag und Hash der trip_id, über die Stände gleich), `linie`, `nummer`, `art` (Gattung
+  nach `auskunft.gattungen`), `klasse`, `ziel`, `betreiber`, `echtzeit`, `verspaetung` (Sekunden am nächsten
+  Ereignis: Abfahrt, solange es steht, sonst Ankunft; `null` ohne Echtzeit), `lon`/`lat` (Lage zum Stand), `ende`
+  und `beine`: die Abschnitte zwischen bedienten Halten ab dem ersten noch nicht beendeten, bis mindestens zwei Takte
+  nach dem Stand, je mit `von`, `nach` (Schlüssel in `halte`), `ab_soll`, `ab`, `an_soll`, `an` (Unix-Sekunden) und
+  `weg` (Schlüssel in `wege`). Ausgefallene Fahrten fehlen; ausgelassene Halte überspringt der Abschnitt.
+- **Verläufe:** `wege[k].punkte` ist eine Polyline (Google, Genauigkeit 1e-5, Breite zuerst) in Fahrtrichtung, je Stufe
+  vereinfacht: Bahnen aus der Streckendatei des Dienstes gleise (10, 100, 500 m), Busse aus der des Dienstes strassen
+  (5, 30 m); feinste Stufe in der obersten Kartenstufe. `art`: `gleis`, `strasse`, `luftlinie` (kein Verlauf bekannt,
+  Großkreis mit einem Punkt je 20 km) oder `gemischt`. Die Auskunft liest beide Dateien bei der ersten Anfrage nach
+  einem neuen Fahrplan (rund 3 s) und hält die Verläufe kodiert am Stück (74 MB, davon 69 MB Straßen).
+- **Bewegen (Seite):** Zur Zeit t gilt der erste Abschnitt mit `an > t`. Vor `ab` steht das Fahrzeug am Anfang seiner
+  Linie (Halt am Bahnhof, Warten am ersten Halt), danach liegt es beim Anteil (t − `ab`) / (`an` − `ab`) der Länge
+  der Linie, gemessen entlang der Linie (Abstände wie die Auskunft: Breite und Länge mal Kosinus der Breite).
+  Kein Abschnitt mit `an > t`: es steht am Ende des letzten; mit `ende` verschwindet es dann. Ohne Echtzeit sind die
+  erwarteten Zeiten die geplanten.
+- **Eine Fahrt:** `/karte/fahrzeug?id=…&zoom=…` liefert alle Halte (`an`/`ab` erwartet, `null` bei `entfällt`) und je
+  Abschnitt den Verlauf in der Stufe zum Zoom; nur für Fahrten der Tage, die der Stand berührt (sonst 404).
+- **Vergangenheit:** `zeit=` (wie bei `/karte/lage`) rechnet den Stand zu diesem Zeitpunkt mit allem, was je bekannt
+  wurde; solche Stände hält ein Zwischenspeicher (`karte_fahrzeuge_mb`, die Hälfte für Stände, die Hälfte für fertige
+  Kacheln).
+
+Gemessen am 17.12.2026 mit `GOMAXPROCS=2` (wie der zweite Stapel), Aufnahme vom 15.12. und laufender Betrieb auf
+dem Server (Probe neben dem zweiten Stapel, 19:20 Ortszeit):
+
+| | Fahrzeuge | Antwort roh | zstd | gzip | Zeit |
+|---|---|---|---|---|---|
+| Stand ganz Deutschland, 15.12. 13:37 | 39.890 (34.166 Busse, 2.005 Züge) | | | | 268 ms Rechnen, 54 MB belegt, Stand 7 MB |
+| Stand ganz Deutschland, 17.12. 19:20 | 22.177 bis 22.581 | | | | auf dem Server (2 Kerne, Nice 10) 10 von 11 Ständen 0,1 bis 0,25 s, einer unter 0,5 s; der erste nach dem Start 3 s mehr (Verläufe lesen) |
+| Hamburg, Zoom 12 (2 Kacheln z10) | 743 bis 982 | 432 bis 660 KB | 97 bis 139 KB | 96 bis 147 KB | je Kachel 1 bis 6 ms neu, unter 1 ms danach |
+| Hessen, Zoom 8 (12 Kacheln z8) | 1.922 bis 2.106 | 1,2 bis 1,5 MB | 275 bis 329 KB | 267 bis 337 KB | zusammen 20 bis 32 ms neu |
+| Deutschland, Zoom 6 (4 Kacheln z5) | 1.842 bis 1.949 | 1,0 bis 1,1 MB | 236 bis 251 KB | 237 bis 265 KB | zusammen 12 bis 15 ms neu |
+
+Speicher der Auskunft dazu: 96 MB lebender Heap auf dem Server (Verläufe 74 MB, Stände 12 MB, Kacheln 11 MB), höchstens
+`karte_fahrzeuge_mb` mehr für vergangene Stände und Kacheln.
 
 ## Gleise und Strecken (OpenStreetMap, ODbL)
 
