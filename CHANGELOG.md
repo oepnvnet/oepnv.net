@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.11.1 (17.12.2026)
+
 - next.oepnv.net: Die Seite `/erkunden` kommt aus dem Ordner der Oberfläche. Sie ging an die Auskunft, deren
   `index.html` zu einem anderen Stand der Oberfläche gehört, und blieb weiß. `deploy/next/ausrollen.sh` prüft das
   für jede Seite.
