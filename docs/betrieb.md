@@ -420,6 +420,42 @@ und rückblickend bestmöglich.
   Laufende Rechnungen von `/reise/zeiten` in der alten Auskunft gehen dabei verloren; die Seite fragt neu und die
   neue Auskunft rechnet sie (fertige Ergebnisse liegen in ClickHouse).
 
+### Eingang mit Zwischenspeicher (vorbereitet, nicht in Betrieb)
+
+`deploy/proxy/cache/` enthält einen Eingang, der die Antworten der öffentlichen Seite nach ihren Köpfen
+zwischenspeichert (siehe „Zwischenspeicher und Köpfe“): nginx 1.29 statt Caddy, über den Digest festgelegt, dazu der
+`nginx-prometheus-exporter` für Zähler. Er übernimmt alles aus `deploy/proxy/Caddyfile`: dieselben Namen (auth, next
+mit Anmeldung über authentik, grafana/prometheus/status als Platzhalter, Bluesky unter oepnv.net, alles andere die
+öffentliche Seite), dieselbe feste Adresse und dieselben Netze, `X-Forwarded-For` unverändert.
+
+- Zwischenspeicher: nur für die öffentliche Seite, Schlüssel ohne Namen (alle Namen zeigen dieselbe Seite), höchstens
+  2 GB auf einem Volume und 32 MB Schlüssel; veraltete Einträge prüft nginx mit `If-None-Match` (die Auskunft antwortet
+  304) und liefert währenddessen den alten Stand (`stale-while-revalidate`, `proxy_cache_background_update`); gleiche
+  Anfragen zugleich gehen nur einmal an die Auskunft (`proxy_cache_lock`). Die Kopfzeile `X-Cache` zeigt HIT, MISS,
+  STALE, UPDATING oder REVALIDATED.
+- Geprüft am 17.12.2026 mit einem Stub, der die Köpfe der Auskunft sendet (`internal/frische`): Treffer innerhalb von
+  max-age, veraltete Antwort in 3 ms mit Erneuern im Hintergrund, getrennte Formen je `Accept-Encoding` (gzip, zstd,
+  ungepackt) mit eigenen ETags, 304 bei bekanntem ETag, `private` und Fehler nicht gespeichert, `X-Forwarded-For`
+  unverändert, Namen, Anmeldung (302 zur Anmeldung ohne Sitzung, mit Sitzung Benutzer an next), Bluesky nur unter
+  oepnv.net. 3 GB in 60 s durch den Zwischenspeicher: kein abgebrochener Abruf, nginx 27 MiB.
+- Zähler: statt `caddy_http_*` liefert der `zaehler` `nginx_*` (Verbindungen, Anfragen) auf Port 9113; Dauer und Größe
+  je Route meldet die Auskunft selbst. Prometheus muss das Ziel umstellen.
+- Wechsel (nur auf Ansage, mit einem Rückweg, der von selbst greift): Dateien nach `/opt/oepnv-proxy` neben die
+  bisherigen legen, `docker compose -f cache/compose.yml config` prüfen, dann in einem Schritt umschalten und prüfen:
+  ```bash
+  cd /opt/oepnv-proxy
+  docker compose down && docker compose -f cache/compose.yml up -d
+  ok=; for i in $(seq 1 30); do
+    c=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: oepnv.net' 172.31.90.2/robots.txt)
+    [ "$c" = 200 ] && ok=1 && break; sleep 1
+  done
+  [ -n "$ok" ] || { docker compose -f cache/compose.yml down; docker compose up -d; }
+  ```
+  Danach prüfen: `curl -sI -H 'Host: oepnv.net' 172.31.90.2/karte/konfig | grep -i 'x-cache\|cache-control'` (zweimal:
+  MISS, dann HIT), `X-Forwarded-For` in den Zählern der Auskunft, Anmeldung auf next. Zurück: `docker compose -f
+  cache/compose.yml down && docker compose up -d`. Die festen Verbindungen des vorgeschalteten Proxys bleiben beim
+  Wechsel des Containers nicht bestehen; der Wechsel trennt laufende Abrufe einmal.
+
 ### Reisezeiten (Sicht „Reise“, seit 10.10.2026)
 
 - `GET /reise/zeiten?von=&nach=&von_h=&bis_h=&tage=alle|werktag|samstag|sonntag`, mit `fortschritt=1` als
