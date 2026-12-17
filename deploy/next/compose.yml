@@ -16,9 +16,10 @@ services:
       - /data
     user: "65534:65534"
     cap_drop: [ALL]
-    # das Programm im Abbild trägt die Fähigkeit cap_net_bind_service; ohne sie im Container (oder mit
-    # no-new-privileges) lässt es sich nicht starten
+    # das Programm im Abbild trägt die Fähigkeit cap_net_bind_service (+ep); ohne sie in der Grenze des Containers
+    # lässt es sich nicht starten. Mit no-new-privileges startet es (geprüft 17.12.2026), solange sie dort steht.
     cap_add: [NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:8080/"]
       interval: 30s

@@ -21,8 +21,10 @@ import (
 	"github.com/oepnvnet/server/internal/verarbeitung"
 
 	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/kalender"
 	"github.com/oepnvnet/server/internal/rekonstruktion"
 	"github.com/oepnvnet/server/internal/sammler"
+	"github.com/oepnvnet/server/internal/umwelt"
 	"github.com/oepnvnet/server/internal/version"
 	"github.com/oepnvnet/server/internal/werkzeuge"
 )
@@ -36,7 +38,9 @@ const hilfe = `Befehle:
   inhalt-ablegen ZIP-Antworten eines Tages inhaltsgleich ablegen und prüfen (-quelle, -tag; sonst nachts im Sammler)
   antwort-ablegen Echtzeit-Antworten eines Tages als Unterschied zur vorigen ablegen und prüfen (-quelle, -tag; sonst nachts im Sammler)
   verlaeufe-nachtragen Verläufe (shapes.txt) des Fahrplans eines Tages aus dem Rohspeicher nach ClickHouse schreiben (-quelle, -tag)
+  nachtrag      Geschichte einer Quelle einmalig holen (-quelle, -von, -bis, -pause); legt sie in <quelle>.nachtrag ab
   verarbeiter   Rohdaten laufend nach ClickHouse verarbeiten
+  umwelt        Umweltlauf einmal: Kalender, Tageslicht, Zuordnung der Messorte, Tabellen von Hand (sonst im Verarbeiter mit umwelt.aktiv)
   neuaufbau     Zeilen einer Quelle löschen und den Stand zurücksetzen (-quelle, -von, -bis); Verarbeiter vorher stoppen
   messbericht   Stand der Datenbank als Markdown (-von, -bis; Vorgabe: letzte 7 Tage)
   einstellungen wirksame Einstellungen anzeigen und prüfen
@@ -63,6 +67,14 @@ func dienstLog(befehl string) *slog.Logger {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	log.Info("Fahrtenschreiber startet", "befehl", befehl, "version", version.Version)
 	return log
+}
+
+// umweltLauf baut den Umweltlauf mit dem Kalender der OpenHolidays API (Adressen aus editor.feiertage_url und
+// editor.ferien_url).
+func umweltLauf(e einstellungen.Einstellungen, ch *datenbank.ClickHouse, log *slog.Logger) (*umwelt.Lauf, error) {
+	ed := e.Editor
+	kal := kalender.Neu(ed.FeiertageURL, ed.FerienURL, e.Abruf.Nutzeragent, ed.KalenderZeitlimit.D(), ed.KalenderPause.D())
+	return umwelt.NeuerLauf(e, ch, log, kal)
 }
 
 func tagAus(s string) (time.Time, error) {
@@ -100,6 +112,7 @@ func fuehreAus(args []string, aus io.Writer, getenv func(string) string) error {
 	titel := fs.String("titel", "", "melde: Betreff der Meldung")
 	text := fs.String("text", "", "melde: Text der Meldung")
 	dringend := fs.Bool("dringend", false, "melde: als dringend schicken (ntfy mit hoher Priorität)")
+	pause := fs.Duration("pause", 0, "nachtrag: Abstand zwischen zwei Abrufen (Vorgabe aus max_pro_minute der Quelle, mindestens 1s)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -237,6 +250,53 @@ func fuehreAus(args []string, aus io.Writer, getenv func(string) string) error {
 		defer ch.Schliesse()
 		return werkzeuge.VerlaeufeNachtragen(ctx, aus, e, ch, *quelle, t)
 
+	case "nachtrag":
+		e, err := laden()
+		if err != nil {
+			return err
+		}
+		if *quelle == "" {
+			return fmt.Errorf("-quelle fehlt. Name einer Umweltquelle angeben, etwa pegelonline.")
+		}
+		a, err := tagAus(*von)
+		if err != nil {
+			return err
+		}
+		if *von == "" {
+			if a, err = tagAus(e.Umwelt.Ab); err != nil {
+				return err
+			}
+		}
+		b := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
+		if *bis != "" {
+			if b, err = tagAus(*bis); err != nil {
+				return err
+			}
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return werkzeuge.Nachtrag(ctx, aus, e, werkzeuge.NachtragOptionen{Quelle: *quelle, Von: a, Bis: b, Pause: *pause, Getenv: getenv,
+			Log: slog.New(slog.NewTextHandler(os.Stderr, nil))})
+
+	case "umwelt":
+		e, err := laden()
+		if err != nil {
+			return err
+		}
+		log := dienstLog("umwelt")
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		ch, err := verbindeMitWarten(ctx, e, getenv, log)
+		if err != nil {
+			return err
+		}
+		defer ch.Schliesse()
+		ul, err := umweltLauf(e, ch, log)
+		if err != nil {
+			return err
+		}
+		return ul.Runde(ctx)
+
 	case "verarbeiter":
 		e, err := laden()
 		if err != nil {
@@ -261,6 +321,13 @@ func fuehreAus(args []string, aus io.Writer, getenv func(string) string) error {
 		srv := &http.Server{Handler: v.Handler(), ReadHeaderTimeout: e.Status.KopfFrist.D()}
 		go srv.Serve(l)
 		log.Info("Verarbeiter läuft", "quellen", len(v.Quellen()), "status", l.Addr().String())
+		if e.Umwelt.Aktiv {
+			ul, err := umweltLauf(e, ch, log)
+			if err != nil {
+				return err
+			}
+			go ul.Starte(ctx)
+		}
 		err = v.Lauf(ctx)
 		abschalt, stop2 := context.WithTimeout(context.Background(), e.Status.Abschaltfrist.D())
 		defer stop2()

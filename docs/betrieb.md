@@ -13,7 +13,7 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
 | Zugangsdaten | nur in `deploy/.env` (Rechte 600) und im Passwortmanager des Betreibers, nie im Git |
 | Aktualisieren | auf dem Server in `deploy/` `sudo bash aktualisieren.sh` (siehe „Ausrollen und Wächter“) |
 | Oberfläche | `<Daten>/oberflaeche/aktuell`, geholt von `deploy/oberflaeche.sh` (siehe „Oberfläche“) |
-| Eingang, Anmeldung, Überwachung | eigene Compose-Projekte `/opt/oepnv-proxy`, `/opt/oepnv-anmeldung`, `/opt/oepnv-monitoring`, `/opt/oepnv-next` (siehe „Eingang und interne Namen“ und folgende) |
+| Eingang, Anmeldung, Überwachung | eigene Compose-Projekte `/opt/oepnv-proxy`, `/opt/oepnv-anmeldung`, `/opt/oepnv-monitoring`, `/opt/oepnv-next`, `/opt/oepnv-status` (siehe „Eingang und interne Namen“ und folgende); Firewall und Härtung unter „Härtung der VM“ |
 
 ## Einrichtung auf einem neuen Server
 
@@ -302,7 +302,7 @@ Seite (Auskunft, Port 8083).
 | next.oepnv.net | neue Oberfläche (`/opt/oepnv-next`) | nur mit Sitzung |
 | grafana.oepnv.net | Grafana (`/opt/oepnv-monitoring`) | nur mit Sitzung, dann Anmeldung per OIDC |
 | prometheus.oepnv.net | Prometheus (`/opt/oepnv-monitoring`) | nur mit Sitzung |
-| status.oepnv.net | Testzeile (zeigt Protokoll und Adresse des Besuchers) | öffentlich |
+| status.oepnv.net | Statusseite (`/opt/oepnv-status`); `/eingang-pruefen` nennt dem Aufrufer seine Adresse, wie sie beim Eingang ankommt | öffentlich |
 
 Die Dienste hängen am Netz des Eingangs (`oepnv-proxy_default`, 172.31.90.0/24) mit festen Adressen ab 172.31.90.10
 und Namen (`oepnv-anmeldung`, `oepnv-prometheus`, `oepnv-grafana`, `oepnv-next`); der Container des Eingangs bleibt
@@ -318,8 +318,8 @@ bash deploy/anmeldung/eingang-neu-laden.sh
 Das Skript prüft, dass https://oepnv.net/ vorher mit 200 antwortet, prüft die neue Datei mit `caddy validate` im
 Container, sichert die laufende als `/opt/oepnv-proxy/Caddyfile.vorher`, schreibt die neue in die bestehende Datei
 (der Container bindet die Datei selbst ein und sähe eine ersetzte nicht) und lädt mit `caddy reload` neu. Danach prüft
-es https://oepnv.net/ und, solange status.oepnv.net die Testzeile zeigt, dass dort die öffentliche Adresse der VM als
-Besucher steht. Misslingt eine Prüfung, schreibt es die gesicherte Datei zurück und lädt erneut. Die letzten zehn
+es https://oepnv.net/ und, dass https://status.oepnv.net/eingang-pruefen die öffentliche Adresse der VM als Besucher
+nennt (sonst ginge `X-Forwarded-For` verloren). Misslingt eine Prüfung, schreibt es die gesicherte Datei zurück und lädt erneut. Die letzten zehn
 Stände liegen als `Caddyfile.<Zeitstempel>` daneben. Den Container des Eingangs nie neu starten oder neu erstellen und
 `oepnv-proxy-eingang` nicht anfassen: beides trennt laufende Verbindungen.
 
@@ -400,6 +400,7 @@ Compose-Projekt `/opt/oepnv-monitoring` (`deploy/monitoring`), Daten unter `/dat
 | Grafana 13.4 | Dashboards | 384 MB, 1 Kern | Eingang (172.31.90.12) |
 | node_exporter | Werte der VM | 128 MB, 0,25 Kern | Netz des Hosts, hört nur auf 172.31.91.1:9100 |
 | cAdvisor | Werte je Container | 128 MB, 0,25 Kern | eigenes Netz |
+| Blackbox-Exporter 0.30 | ruft alle 30 s https://oepnv.net/ von außen ab (Job `seite`, für die Statusseite) | 32 MB, 0,1 Kern | eigenes Netz, ins Internet |
 
 Was Prometheus liest (`deploy/monitoring/prometheus/prometheus.yml`):
 
@@ -436,7 +437,7 @@ Reihen, kürzt die Grenze die Zeit, statt die Platte zu füllen.
 
 Kosten am 17.12.2026 (cAdvisor, Mittel über 10 Minuten): Überwachung 0,02 Kerne und 315 MB (Grafana 214, Prometheus
 67, cAdvisor 23, node_exporter 11), authentik 0,03 Kerne und 527 MB, next 11 MB. cAdvisor allein kostet 0,3 % eines
-Kerns.
+Kerns, der Blackbox-Exporter 0,03 % und 10 MB.
 
 ```bash
 bash deploy/monitoring/ausrollen.sh                        # Dateien, Abbilder, starten, alle Ziele prüfen
@@ -447,6 +448,118 @@ ssh oepnv sudo bash /opt/oepnv-monitoring/zurueck.sh       # Stand vor dem letzt
 des zweiten Stapels nicht erreicht; fehlende Ziele des zweiten Stapels nennt es nur. Ordner, die in Container
 eingebunden sind (`prometheus`, `grafana`, bei authentik `blueprints`), leeren und füllen die Skripte nur: ein ersetzter
 Ordner bliebe im laufenden Container der alte. Deshalb bindet `compose.yml` immer nur ganze Ordner ein.
+
+## Statusseite
+
+status.oepnv.net zeigt öffentlich und ohne Anmeldung, ob die Seite antwortet, ob die Quellen ankommen, ob die
+Verarbeitung nachkommt und ob die Zahlen aktuell sind, dazu je Teil 90 Tage als Reihe von Tagen und die Störungen,
+die sich aus den Messwerten ergeben. Niemand schreibt Störungstexte; keine Mails, keine Push-Meldungen.
+
+| Merkmal | Wert |
+|---|---|
+| Code | Dienst `cmd/statusseite`, Logik `internal/statusseite`, Seite (Svelte mit `@oepnvnet/style`) `internal/statusseite/seite` |
+| Compose-Projekt | `/opt/oepnv-status` (`deploy/status`), Container `oepnv-status-status-1`, 172.31.90.14 im Netz des Eingangs, Name `oepnv-status`, kein Port auf der VM |
+| Abbild | gebaut auf der VM aus dem eingecheckten Stand (`oepnv-status:<Commit>`), in `.env` über seine ID (`STATUS_ABBILD=sha256:…`); Grundabbilder im Dockerfile über den Digest |
+| Grenzen | 64 MB, 0,25 Kern, 64 Prozesse, `GOMEMLIMIT` 48 MiB; Wurzel nur lesbar, alle Fähigkeiten entzogen, no-new-privileges, Protokolle 3 × 10 MB |
+| Abhängig von | nur Prometheus (`oepnv-prometheus:9090`); fällt die öffentliche Seite aus, zeigt sie das |
+| Stapel | `STATUS_STAPEL` in `/opt/oepnv-status/.env` (Vorgabe `live`): das Label `stack` des Stapels hinter oepnv.net |
+| Kosten (17.12.2026) | 0,0008 Kerne, 6 MiB; Abfragen an Prometheus je 30 s zusammen 45 ms, Verlauf je 5 min 12 ms |
+
+```bash
+bash deploy/status/ausrollen.sh                       # Stand HEAD bauen (ein Kern, 2 GB), starten, prüfen; sonst zurück
+ssh oepnv sudo bash /opt/oepnv-status/zurueck.sh      # Abbild und compose.yml vor dem letzten Ausrollen
+```
+
+Seite und Schnittstelle: `GET /` liefert die Seite mit dem Stand als JSON im HTML (kein zweiter Abruf, kein
+Flackern), `GET /status.json` denselben Stand, beide `Cache-Control: public, max-age=30` mit ETag. Der Dienst fragt
+Prometheus selbst alle 30 Sekunden (Zustand) und alle 5 Minuten (Verlauf der letzten halben Stunde); Besucher lösen
+keine Abfrage aus. Beim Start liest er 90 Tage in Stücken von 10 Tagen. Die Antwort nennt nur Zustände, Zeiten und die
+Namen der Quellen, wie Besucher sie kennen („Echtzeit VBB“, Liste in `internal/statusseite/quellen.go`), keine Dienste,
+Adressen, Kennzahlen oder etwas über Besucher; der Dienst schreibt kein Zugriffsprotokoll.
+
+Was als gestört gilt (`internal/statusseite/bewertung.go`):
+
+| Teil | gut | gestört | ausgefallen |
+|---|---|---|---|
+| Seite | Abruf von https://oepnv.net/ (Blackbox, alle 30 s) gelingt | | in 5 Minuten misslingt mehr als jeder fünfte Abruf; ohne Blackbox-Werte zählt `up` der Auskunft |
+| Aufzeichnung | jede Quelle kam innerhalb ihrer Grenze | einige Quellen nicht | alle nicht, oder der Sammler ist für Prometheus nicht erreichbar |
+| Verarbeitung | Rückstand (letzter Abruf minus zuletzt verarbeiteter Datensatz) unter 15 Minuten | bei einigen Quellen mehr, oder `verarbeitet_fehler` | bei allen, oder der Verarbeiter ist nicht erreichbar |
+| Auswertung | was die Auskunft in ClickHouse sieht (`daten_stand_sekunden`), liegt höchstens 20 Minuten hinter dem letzten Abruf | bei einigen Quellen mehr | bei allen |
+
+Die Grenze einer Quelle folgt aus ihrem üblichen Abstand: der Median ihres Alters über 7 Tage ist etwa der halbe
+Abstand, sechsmal der Median (drei ausgefallene Abrufe, wie `status.gesund_nach_intervallen`) gilt als gestört,
+mindestens 10 Minuten; Quellen, die seltener als stündlich kommen, frühestens nach 26 Stunden. Der letzte Abruf ist
+der jüngere von `letzter_erfolg_sekunden` (Sammler) und `verarbeitet_letzte_zeit_sekunden`, denn der Sammler kennt nach
+einem Neustart Quellen erst nach ihrem nächsten Abruf. Ein Teil, den der Stapel nie meldet, fehlt auf der Seite: die
+Auswertung erscheint erst mit einer Auskunft ab 0.3.7 (beim laufenden Stapel also nach dem Wechsel).
+
+Verlauf und Störungen: eine Probe je 5 Minuten. Ein Tag (Europe/Berlin) ist schlecht ab 15 Minuten Ausfall, zäh bei
+jeder anderen Störung, ohne Probe leer. Eine Störung reicht von der ersten gestörten Probe bis zur ersten guten;
+Proben ohne Messwerte unterbrechen sie nicht. Die Seite zeigt gute Tage grau, gestörte farbig, Tage ohne Messung als
+niedrigen Strich (`Tagesreihe` in oepnvnet/style). Messwerte gibt es seit dem 17.12.2026 (Beginn der Überwachung);
+Prometheus behält 90 Tage, so weit reicht auch der Verlauf.
+
+Fällt Prometheus aus, zeigt die Seite nach 3 Minuten „Gerade keine Messwerte“ und die Zeit der letzten Messung. Zum
+Ausprobieren auf dem Rechner: Tunnel `ssh -L 19090:172.31.90.11:9090 oepnv`, dann in `internal/statusseite/seite`
+`npm run build` und `STATUS_PROMETHEUS=http://127.0.0.1:19090 STATUS_SEITE=dist STATUS_ADRESSE=127.0.0.1:8095 go run ../../../cmd/statusseite`.
+
+Beim Wechsel von oepnv.net auf den zweiten Stapel: in `/opt/oepnv-status/.env` `STATUS_STAPEL=zweit` setzen und
+`docker compose -f /opt/oepnv-status/compose.yml up -d` (der Verlauf davor bleibt der des laufenden Stapels).
+
+## Härtung der VM
+
+Stand 17.12.2026. Dateien unter `deploy/vm`.
+
+Firewall (`oepnv-sperre`, systemd-Unit `oepnv-sperre.service`, startet nach Docker und NetBird und mit Docker neu):
+
+- Docker veröffentlicht 8083 (öffentlicher Port der laufenden Auskunft, `FS_AUSKUNFT_OEFFENTLICH=0.0.0.0:8083`) und
+  8090 (Eingang) auf allen Adressen der VM. Nach den Regeln von Docker waren sie für das private Netz der VM (eth0,
+  10.60.0.0/24) offen; aus jedem Docker-Netz über die Adressen der VM erreichbar (geprüft), an der Länder-Sperre vorbei
+  und mit selbst gesetztem `X-Forwarded-For`. Eine Regel in `DOCKER-USER` verwirft jetzt neue Verbindungen, die Docker auf diese Ports umlenkt
+  und die nicht aus `wt0` kommen. Der Weg der Besucher (Umlenkung aus `wt0` auf den Eingang) und der Notweg
+  (`systemctl stop oepnv-proxy-eingang`: `wt0` direkt auf 8083) bleiben offen, ebenso `127.0.0.1:8083` und
+  `127.0.0.1:8090` auf der VM (docker-proxy) und Verbindungen innerhalb eines Docker-Netzes (Eingang zu `auskunft:8083`).
+  Kein Container wurde dafür neu erstellt.
+- Auf eth0 nimmt die VM neue TCP-Verbindungen nur für SSH an (vorher offen: LLMNR 5355, node_exporter auf
+  172.31.91.1:9100 für Nachbarn im Netz); UDP 5355 ist zu. Anderes UDP bleibt offen, NetBird braucht es.
+- Einrichten oder ändern: `bash deploy/vm/sperre-anwenden.sh`. Es prüft vorher https://oepnv.net/ und dass die
+  Prüfung aus einem Docker-Netz 8083 erreicht, stellt einen Zeitgeber, der die Regeln nach 60 Sekunden wieder
+  herausnimmt, setzt sie, prüft https://oepnv.net/, den Prüfweg auf status.oepnv.net und dass 8083 und 8090 aus einem
+  Docker-Netz nicht mehr antworten, und schaltet erst dann die Unit ein und den Zeitgeber ab. Den Zeitgeber selbst
+  am 17.12.2026 einmal ablaufen lassen: nach 10 Sekunden waren die Regeln weg. Zurück von Hand:
+  `sudo systemctl disable --now oepnv-sperre`; Zähler: `sudo oepnv-sperre zeige`.
+- Nicht geprüft: dass die Regeln einen Neustart von Docker überstehen (`PartOf=docker.service` setzt sie neu; Docker
+  neu zu starten hieße, den laufenden Stapel anzuhalten).
+
+Container (Stand je Compose-Projekt; ✓ erfüllt):
+
+| Projekt | Wurzel nur lesbar | Fähigkeiten | no-new-privileges | Abbild mit Digest | Protokolle | Grenzen |
+|---|---|---|---|---|---|---|
+| oepnv-proxy (Caddy) | ✓ | ✓ (nur NET_BIND_SERVICE) | ab nächstem Erstellen | ab nächstem Erstellen | Vorgabe des Daemons 5 × 50 MB, ab nächstem Erstellen 3 × 10 MB | ✓ |
+| oepnv-anmeldung | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| oepnv-monitoring | ✓ | ✓ (cAdvisor seit 17.12. nur SYSLOG und DAC_READ_SEARCH) | ✓ (cAdvisor seit 17.12.) | ✓ | ✓ | ✓ |
+| oepnv-next | ✓ | ✓ (nur NET_BIND_SERVICE) | ✓ seit 17.12. | ✓ | ✓ | ✓ |
+| oepnv-zweit | ✓ | ✓ | ✓ | ClickHouse ✓; die Go-Dienste als `oepnv-zweit:aktuell` (auf der VM gebaut, Stand in `/opt/oepnv-zweit/stand`, #61) | ✓ | ✓ |
+| oepnv-status | ✓ | ✓ | ✓ | ✓ (Abbild-ID) | ✓ | ✓ |
+| beszel-agent (`/opt/beszel-agent`, `deploy/beszel`) | ✓ seit 17.12. | ✓ seit 17.12. | ✓ seit 17.12. | ✓ seit 17.12. | ✓ seit 17.12. | 64 MB, 0,25 Kern seit 17.12. |
+| deploy (laufender Stapel) | – | – | – | ClickHouse nur `25.8`, Go-Dienste `fahrtenschreiber:lokal` | Vorgabe des Daemons | ✓ |
+
+Der Eingang läuft weiter mit dem Container vom 16.12.2026 (er wird nie neu erstellt, sonst reißen Verbindungen ab);
+`deploy/proxy/compose.yml` und `deploy/proxy/cache/compose.yml` tragen Digest, no-new-privileges, Protokollgrenze und
+`127.0.0.1:8090` und gelten beim Wechsel auf den Eingang mit Zwischenspeicher. Der laufende Stapel bleibt unverändert;
+der zweite Stapel, der ihn beim Wechsel ersetzt, erfüllt alles bis auf das Abbild über den Digest.
+
+Weiteres auf der VM:
+
+| Punkt | Stand |
+|---|---|
+| Lauschende Ports | auf allen Adressen nur SSH (22), docker-proxy 8083 und 8090 (Firewall oben), LLMNR 5355 (Firewall oben); NetBird auf seiner Adresse im VPN; alles andere auf 127.0.0.1 oder dem Gateway eines Docker-Netzes |
+| SSH | von außen Port 2240 (Weiterleitung auf 22 der VM), nur Schlüssel; seit 17.12. ohne X11-Weiterleitung, höchstens 3 Versuche, 30 s bis zur Anmeldung (`deploy/vm/sshd-oepnv.conf` als `/etc/ssh/sshd_config.d/oepnv.conf`). root darf sich mit Schlüssel anmelden (#58) |
+| Updates | `unattended-upgrades` spielt die Sicherheitsupdates von Debian täglich ein, ohne Neustart; Docker kommt aus dem Repo von Docker und wird nicht automatisch erneuert (ein Update startete alle Container neu, #60) |
+| Neustart | ein neuer Kern wartet (`/var/run/reboot-required`); ein Neustart hält alle Stapel an und braucht ein Fenster (#59) |
+| Protokolle | Docker `json-file`, Vorgabe 5 × 50 MB je Container, die eigenen Projekte 3 × 10 oder 20 MB; Container-Protokolle zusammen 9 MB; Journal höchstens 500 MB (`deploy/vm/journald-oepnv.conf`) |
+| Platte | `/` 48 % von 32 GB, `/daten` 34 % von 500 GB |
+| Aufgeräumt | Build-Cache älter als 7 Tage (435 MB), ein verwaistes Volume mit dem Fingerabdruck eines früheren Beszel-Agents (gesichert in `/root/archiv`). Behalten: die Rückweg-Abbilder des laufenden Stapels (`fahrtenschreiber:vor-*`), die drei jüngsten `oepnv-zweit:*`, die Abbilder für den Eingang mit Zwischenspeicher, die angehaltenen BuildKit-Container `oepnv-zweit-bau` und `oepnv-status-bau` (die Ausrollen-Skripte starten sie zum Bauen) |
 
 ## Verarbeitung in ClickHouse
 
@@ -673,6 +786,18 @@ mit Anmeldung über authentik, grafana/prometheus/status als Platzhalter, Bluesk
   NDJSON (Schritte, zuletzt `ergebnis` oder `fehler`). Je Abfahrtszeit im Raster (`auskunft.reise_zeiten_raster_min`)
   und abgeschlossenem Tag: Plan suchen, ihn mit `Reisender.fahre` in Wirklichkeit fahren, bei einem Riss die
   nächstbeste Verbindung nach Ist-Zeiten.
+- Jede Fahrt (`ergebnis.abfahrten[].fahrten[]`) nennt die Fahrten ihres Plans als `abschnitte`
+  (`linie`, `von`, `nach` mit dem Namen der Station, `soll_ab`, `soll_an`, `ist_ab`, `ist_an` als `HH:MM`, `ausfall`),
+  ohne Fußwege. `ist_*` sind `null` ohne Echtzeit oder bei Ausfall; sie stehen auch für Abschnitte nach einem Riss,
+  die der Reisende nicht mehr fuhr, damit die Seite je Abschnitt zählen kann, wie oft er zu spät kam. Mit
+  `gerissen` nennt `riss` den Halt, an dem der Plan riss: den geplanten Ausstieg der zuletzt gefahrenen Fahrt
+  (gleich `abschnitte[k].nach`), ohne gefahrene Fahrt den Einstieg der ersten.
+- Fuhr der Reisende (nach Plan oder nach dem Riss) mit einem Verkehrsmittel ohne Echtzeit, ist der Ausgang
+  unbekannt: `ohne_echtzeit: true` und `ist_min: null`. Vorher stand dort das Soll dieser Fahrt, und die Reise zählte
+  als pünktlich. `ist_min: null` ohne `ohne_echtzeit` heißt weiter: nicht angekommen. Gemessen auf der Aufnahme
+  13.11. bis 15.12.2026 (7 bis 9 Uhr, 18 Tage): Kassel Hbf → Göttingen 129 von 144 Fahrten ohne Echtzeit (RE98 und
+  RT5 bis Wilhelmshöhe; Tage vor dem Fahrplanwechsel am 13.12. haben kaum passende Echtzeit, Issue #19), Berlin Hbf →
+  Potsdam Hbf 13 von 144.
 - Jede Rechnung läuft als Auftrag unabhängig von der Verbindung (höchstens `auskunft.reise_zeiten_auftraege`
   zugleich, längstens `auskunft.reise_zeiten_frist`); gleiche Anfragen teilen sich einen. Mit `fortschritt=1`
   antwortet die Auskunft in Abschnitten von `auskunft.reise_zeiten_abschnitt` (Vorgabe 2 s) und schließt mit
@@ -1032,6 +1157,23 @@ ganzer 06.10.2026: 112 s, Speicher bis 4,6 GiB; VBB 62.807 von 63.891 Fahrten zu
 (mit `delfi_gtfs` als Fahrplan 568.699). DELFI-Echtzeit lief am 06.10. noch nicht; ab einem vollen
 Tag kommen ihre Fahrten dazu. Fahrten mit Sollfahrt ohne eindeutigen Treffer geben ihre Zeilen frei
 (`abgelegt`), damit `zuordnung_max_offen` für Fahrten ohne Sollfahrt bleibt.
+
+**Angaben eines anderen Laufs (seit Dezember 2026).** Manche Feeds melden unter einer trip_id nach dem Ende der Fahrt
+die Zeiten des nächsten Laufs: DELFI für SWU Ulm (Linie 4 am 15.12.2026, Fahrt 10:04: bis 10:32 Halte 12 bis 14
+pünktlich, ab 11:01 Halte 0 bis 22 mit +19 bis +26 Minuten), die S-Bahn Berlin für die Ringbahn (S41/S42, die nächste
+Runde unter derselben Fahrt) und spät nachgeschickte Abrufe nach dem Ende einer Fahrt. `Zeitleiste.Lage` liest die
+Abrufe einer Fahrt der Reihe nach. Meldet ein Abruf einen Halt vor dem zuletzt passierten mehr als 5 Minuten nach
+dessen Zeit, gehören er und alle späteren Abrufe dieser Fahrt zu einem anderen Lauf und zählen nicht. Als passiert
+gilt ein Halt, wenn seine gemeldete Zeit beim Abruf mindestens 5 Minuten zurücklag; die S-Bahn Berlin meldet
+Prognosen, die bis zu vier Minuten zurückliegen, während der Zug noch fährt (Grenzen `vorbeiNach`, `fremdAb` in
+`zeitleiste.go`). Das gilt für Fakten, Tafel, Karte und Reise, auch für Tage aus den Tagesdateien.
+
+Gemessen auf der Aufnahme (alle Fahrten mit Echtzeit, Ankunft höchstens 5 Minuten nach Soll): SWU Ulm am 14.12.
+37,2 → 78,7 %, am 13.12. 34,7 → 88,0 %; ganz Deutschland 91,1 → 91,8 % bzw. 95,6 → 96,1 %; S-Bahn Berlin 89,0 →
+93,9 % (vor allem Ringbahn-Runden und nachgeschickte Abrufe). Ein Fall unter 234 geänderten S-Bahn-Fahrten blieb
+unklar (S8 am 14.12., 22:47: der Feed nannte erst Halt 15 pünktlich, dann Halt 14 elf Minuten später). Tafel und
+Kartenlage brauchen gleich lang wie vorher. Fakten schon geschriebener Tage ändern sich erst mit `fakten-neu` (siehe
+„Erkunden“); auf dem zweiten Stapel entsteht die Geschichte beim Neuaufbau ohnehin neu.
 
 **IRIS als letzte Quelle (seit 09.10.2026).** Die Quelle `auskunft.iris_echtzeit` (Vorgabe `iris`) steht
 zuletzt in `echtzeit_vorrang` und füllt Fahrten ohne GTFS-RT, vor allem den Fernverkehr der DB: Ist-Zeiten und
@@ -1557,6 +1699,119 @@ Lesende Abfragen an die laufende ClickHouse mit `readonly`, `max_threads` 2 und 
 `VERGLEICH_TABELLEN="ankunft iris_plan"` beschränkt den Teil Tabellen. `VERGLEICH_STOERUNG=1` verändert jede dritte Anfrage an den zweiten Stapel und muss „verschieden“ melden. Ein Tag zählt
 für den Vergleich nur, wenn der Stand des zweiten Stapels an ihm gleich blieb (`ausrollen.log`) und beide Verarbeiter
 ihn ganz verarbeitet haben.
+
+## Umweltdaten
+
+Wetter, Wasser, Kalender, Ereignisse, Gesundheit und Ortsprofil, um Verspätungen später mit ihnen zu vergleichen. Alle
+Quellen sind aus, bis der Betreiber sie einschaltet; nichts davon ändert die Fakten (`ankunft*`) oder eine Seite.
+Die Entscheidungen stehen in `docs/entscheidungen.md` (E60 bis E68).
+
+### Einschalten
+
+1. Geschichte holen, einmal je Quelle, gedrosselt: `docker compose run --rm --no-deps sammler nachtrag -konfig
+   /konfig/fahrtenschreiber.toml -quelle dwd_radolan` (Vorgabe `-von` = `umwelt.ab`, `-bis` = gestern; `-pause`
+   Abstand zwischen zwei Abrufen, Vorgabe aus `max_pro_minute` der Quelle, mindestens 1 s). Der Nachtrag legt jede
+   Antwort unter `<rohspeicher.pfad>/<quelle>.nachtrag/` ab; ein zweiter Lauf setzt fort und überspringt, was schon da
+   ist, eine Sperrdatei verhindert zwei Läufe zugleich. Auf 429 wartet er nach `Retry-After` und fragt erneut.
+   Quellen mit `nachtrag_kuerzen = "csv"` (DWD 10 Minuten: `recent` hält rund 500 Tage je Station) legen nur die
+   Zeilen ab `-von` ab.
+2. `[quellen.<name>] aktiv = true` je Quelle; der Sammler ruft sie nach ihrem Zeitplan ab (`uhrzeiten`, siehe unten).
+3. `[umwelt] aktiv = true` startet im Verarbeiter den Umweltlauf (Kalender, Tageslicht, Zuordnung, Tabellen von Hand,
+   Herkunft); von Hand einmal: `docker compose run --rm --no-deps verarbeiter umwelt -konfig /konfig/fahrtenschreiber.toml`.
+
+Der Verarbeiter liest `<quelle>` und `<quelle>.nachtrag` wie zwei Quellen mit eigenem Stand und dem Parser der Quelle;
+die Zeilen tragen beide den Namen der Quelle, Überschneidungen fallen in den ReplacingMergeTree-Tabellen zusammen.
+`verarbeiter.weitere_rohspeicher` nennt weitere Wurzeln, nur lesend: eine Quelle, deren Ordner unter
+`rohspeicher.pfad` fehlt, liest er aus der ersten Wurzel, die ihn hat. Der zweite Stapel bindet so seinen eigenen
+Rohspeicher unter `/daten/eigen` ein (`deploy/zweit/compose.yml`); Quellen, die auch der laufende Stapel hat, liest er
+weiter von dort. Parser verwerfen Werte vor `umwelt.ab` (Vorgabe 06.10.2026, Beginn der Fakten).
+
+Die Geschichte von Pegelonline (die API hält nur 31 Tage) ist am 17.12.2026 gesichert: 835 Abrufe, 873 MB geladen,
+28,8 MB abgelegt, 16.11. bis 17.12.2026, auf der VM unter `/daten/oepnv/umwelt-nachtrag/roh/pegelonline.nachtrag/`
+(SHA-256 des Segments `3f42c8a6…e533`). Vor dem Einschalten nach `<rohspeicher.pfad>/pegelonline.nachtrag/` des
+Stapels verschieben, der die Quelle verarbeitet. Der erste eigene Abruf holt wieder 31 Tage; liegen zwischen Sicherung
+und Einschalten mehr als 31 Tage, bleibt dazwischen eine Lücke.
+
+### Zeitplan statt Intervall
+
+`quellen.<name>.uhrzeiten` (UTC, `"HH:MM"`), dazu auf Wunsch `wochentage` (`"mo"` … `"so"`) und `monate` (1 bis 12):
+Takte nur zu diesen Zeiten, nach einem Neustart erst zur nächsten. Die Statusseite misst eine solche Quelle an der
+längsten Lücke des Zeitplans. Zwei neue Arten: `zeitreihe` (je Zeitpunkt eine Datei, Platzhalter `{JJJJ}`, `{JJ}`,
+`{MM}`, `{TT}`, `{hh}`, `{mm}` in UTC; jeder Takt fragt die Zeitpunkte im Abstand `schritt` der letzten `rueckschau`,
+die `verzug` alt sind und noch nie gelangen) und `pegelonline` (Übersicht und je Pegel die Zeitreihen aus
+`zeitreihen`, beim ersten Mal `erstabruf`, danach `folgeabruf`). Eine `vorlage` holt Adressen ohne `{schluessel}`
+einmal je Takt (etwa die Stationsliste eines DWD-Verzeichnisses).
+
+### Quellen
+
+| Quelle | Inhalt, Auflösung | Ab | Abruf | Lizenz, Namensnennung |
+|---|---|---|---|---|
+| `pegelonline` | Wasserstand und Abfluss aller Pegel, 15 Minuten (minütliche Reihen auf das 15-Minuten-Raster) | 16.11.2026 | täglich 01:30, Übersicht und 834 Zeitreihen der letzten zwei Tage | dl-de/zero-2.0, keine Pflicht; genannt „WSV, PEGELONLINE“ |
+| `dwd_zehn_tu`, `_rr`, `_ff`, `_fx` | Temperatur in 2 m und 5 cm, Feuchte; Niederschlag; Wind; Böen; je Station 10 Minuten | 06.10.2026 | 11:50, 23:45 und 00:35 das Verzeichnis „now“ (465, 1.370, 276, 276 Stationen) | CC BY 4.0, „Deutscher Wetterdienst“ |
+| `dwd_schnee` | Niederschlag, Schneehöhe, Neuschnee je Station und Tag (2.321 Stationen) | 06.10.2026 | montags 11:00, Oktober bis Mai; die Datei hält rund 500 Tage | CC BY 4.0, „Deutscher Wetterdienst“ |
+| `dwd_radolan` | Radarniederschlag RADOLAN RW je Stunde auf dem 1-km-Raster, an den Zellen mit Halt | 06.10.2026 | je Stunde eine Datei, 40 min nach der Stunde | CC BY 4.0, „Deutscher Wetterdienst“ |
+| `dwd_warnwetter` | Meldungen der WarnWetter-App (Glätte, Nebel, Schnee, Hagel …) mit Ort und Zeit | 06.10.2026 | je Tag eine Datei kurz nach Mitternacht UTC | CC BY 4.0, „Deutscher Wetterdienst“ |
+| `dwd_phaenologie` | Blattverfärbung und Blattfall von Rotbuche und Stiel-Eiche je Meldestation | 06.10.2026 | täglich 07:00 | CC BY 4.0, „Deutscher Wetterdienst“ |
+| `openligadb` | Spiele der 1. bis 3. Liga und des DFB-Pokals 2026/27 vom Anstoß bis zwei Stunden danach im Heimstadion (Tabelle `stadien`) | 06.10.2026 | täglich 04:10, vier Dateien; zur Saison 2027/28 die Adressen ergänzen | ODbL 1.0, „OpenLigaDB (ODbL)“; Stadien Wikidata (CC0) |
+| `rki` | Viruslast im Abwasser je Kläranlage und Tag (AMELAG); Influenzafälle und Arztbesuche wegen Atemwegserkrankungen je Land und Woche | 06.10.2026 | täglich 06:20 mit ETag, neu meist einmal die Woche | CC BY 4.0, „Robert Koch-Institut“; keine Seite zeigt es (`umwelt_quelle.oeffentlich = 0`), bis der Betreiber das Ergebnis gesehen hat |
+| `kalender` (gerechnet) | Zeitumstellung, Fahrplanwechsel, Zahltag (letzter Bankarbeitstag: Gehälter und Renten), Black Friday, Adventszeit und -samstage, Karneval; je Land Feiertage, Schulferien, Brückentage; je Kreis Sonnenaufgang, -untergang, Ende der Dämmerung und Tageslicht in Minuten | 06.10.2026 bis heute + `kalender_vorlauf_tage` (400) | Umweltlauf einmal am Tag; Feiertage und Ferien zwei Abrufe je Jahr bei der OpenHolidays API | gerechnet; „OpenHolidays API“ |
+| `hand_streiks`, `hand_messen`, `hand_konzerte`, `hand_semester` | Tabellen von Hand, siehe unten | 06.10.2026 | Umweltlauf | eigene Zusammenstellung, Quelle je Zeile |
+
+Jede Seite, die Werte zeigt, nennt die Namensnennung aus `umwelt_quelle` (`namensnennung`, `lizenz`, `bedingungen`).
+Bedingungen geprüft am 17.12.2026: DWD ([Terms of use](https://opendata.dwd.de/climate_environment/CDC/Terms_of_use.pdf)),
+WSV ([Nutzungsbedingungen](https://www.pegelonline.wsv.de/gast/nutzungsbedingungen)), OpenLigaDB
+([openligadb.de](https://www.openligadb.de/); eine veröffentlichte abgeleitete Datenbank bleibt ODbL, Zahlen auf einer
+Seite zu zeigen ist frei), RKI (CC BY 4.0, je Repository in `LIZENZ`), Wikidata (CC0). Alle Abrufe senden
+`abruf.nutzeragent` (Name des Projekts und Adresse des Quellcodes, keine Person).
+
+### Formen und Schlüssel
+
+Wenige Tabellen statt einer je Quelle; jede passt über Ort und Zeit an die Fakten. Ort: `ankunft.ags` (Gemeinde, acht
+Stellen), `substring(ags, 1, 5)` (Kreis), `substring(ags, 1, 2)` (Land; `'00'` ist Deutschland); Messorte über
+`umwelt_bezug` oder ihre Koordinaten; RADOLAN über die Rasterzelle des Halts (`datenbank.RadolanZelleSQL`). Zeit:
+`zeit` ist der Beginn des Zeitraums in UTC, `dauer_s` seine Länge; Tage und Wochen beginnen um 00:00 des Kalendertags
+(`toDate(zeit) = ankunft.tag`), Wochen am Montag.
+
+| Tabelle | Form | Spalten für den Bezug |
+|---|---|---|
+| `umwelt_ort` | Messorte der Punktreihen: Station, Pegel, Meldestation | `quelle`, `ort`, `lat`, `lon`, `hoehe_m`, `land`, `daten` |
+| `umwelt_punkt` | Punktreihe: Wert je Ort, Größe und Zeitraum | `quelle`, `groesse`, `ort`, `zeit`, `dauer_s`, `wert` |
+| `umwelt_gebiet` | Flächenreihe: Wert je Land, Kreis oder Gemeinde | `ebene`, `gebiet` (AGS-Präfix), `zeit`, `dauer_s` |
+| `umwelt_kalender` | Tageskalender je Land | `tag`, `land`, `merkmal`, `wert`, `text` |
+| `umwelt_ereignis` | Ereignis mit Ort und Zeitspanne | `art`, `beginn`, `ende`, `lat`/`lon`/`umkreis_m` oder `gebiet`, `wert`, `link` |
+| `umwelt_profil` | feste Kennzahl je Gebiet zu einem Stand | `merkmal`, `ebene`, `gebiet`, `stand` |
+| `umwelt_bezug` | je Gemeinde der nächste Messort einer Punktquelle | `quelle`, `ags`, `ort`, `abstand_m` |
+| `umwelt_quelle` | Lizenz und Namensnennung je Quelle | `quelle`, `oeffentlich` |
+
+Größen in `umwelt_punkt`: `temperatur_c`, `temperatur_boden_c`, `feuchte_prozent`, `niederschlag_mm`, `wind_ms`,
+`boe_ms` (DWD 10 Minuten, `zeit` = MESS_DATUM minus 10 Minuten); `niederschlag_mm`, `schneehoehe_cm`, `neuschnee_cm`
+(DWD Tag, `zeit` = MESS_DATUM, Messzeitraum nach der Beschreibung des DWD); `wasserstand_cm`, `abfluss_m3s`
+(Pegelonline); `niederschlag_mm` je Rasterzelle, dazu `zellen_gemessen` und `zellen_mit_niederschlag` unter
+`ort = 'gesamt'` (RADOLAN: fehlt eine Zelle in einer Stunde mit Summenzeile, fiel dort nichts); `abwasser_<erreger>_messung`
+und `_kurve` (RKI, `ort` = `<Land>:<Standort>`, etwa `05:Aachen`, passt auf `concat(substring(ags, 1, 2), ':',
+gemeinde)`). Arten in `umwelt_ereignis`: `spiel`, `laubfaerbung`, `laubfall`, die Kategorien der WarnWetter-App
+(`glaette`, `nebel`, `regen`, `schneedecke`, `wind`, `gewitter` …), `streik`, `messe`, `konzert`, `vorlesungszeit`,
+`vorlesungsfrei`.
+
+`umwelt_bezug` baut der Umweltlauf einmal am Tag: Mitte jeder Gemeinde = Mittel der Halte der letzten zwei Tage in
+`ankunft`, dazu je Quelle aus `umwelt.bezug_umkreis` der nächste Ort (Meter; Vorgabe Temperatur 30 km, Niederschlag
+20 km, Wind 40 km, Schnee 20 km, Pegel 10 km, Phänologie 25 km); weiter entfernte Gemeinden bekommen keine Zeile.
+
+### Tabellen von Hand
+
+CSV in `internal/umwelt/tabellen/` (eingebaut; `umwelt.tabellen` nennt stattdessen einen Ordner): UTF-8, Komma,
+Zeilen mit `#` am Anfang sind Bemerkungen, die erste andere Zeile nennt die Spalten. Jede Zeile braucht in `quelle`
+die Adresse, die sie belegt. Der Umweltlauf weist eine Tabelle mit einer Zeile ohne Adresse, mit Ende vor Beginn oder
+mit einem Gebiet, das kein AGS-Präfix ist, ganz ab (Log „Umweltlauf unterbrochen“). Zeiten: `JJJJ-MM-TT` (ganzer Tag)
+oder `JJJJ-MM-TT HH:MM` (Ortszeit).
+
+| Tabelle | Spalten | Stand 17.12.2026 |
+|---|---|---|
+| `streiks` | `beginn`, `ende`, `gebiet` (AGS-Präfixe mit Komma, `00` bundesweit), `betreiber`, `verkehr` (`bahn`, `nahverkehr`, `beides`), `name`, `quelle`, `vollstaendig` | GDL bei der Saarbahn (43 Abschnitte, 8.10. bis 16.12.), Verdi bei SWEG Bus (2. bis 6.11.) und regiobus Hannover (2., 4., 6.11.); bei der DB kein Streik (Friedenspflicht). Unvollständig: örtliche Streiks können fehlen |
+| `messen` | `beginn`, `ende`, `name`, `ort`, `lat`, `lon`, `besucher`, `quelle` | 26 große Messen von EXPO REAL bis VALVE WORLD EXPO; Termine laut Messekalender und Seite des Veranstalters, nicht jede einzeln geprüft; ohne Besucherzahlen |
+| `konzerte` | wie `messen` | keine Stadionkonzerte in diesem Zeitraum; NFL-Spiel in München (15.11.) und elf Konzerte der Festhalle Frankfurt. Unvollständig: Hallen in Berlin, Hamburg, Köln, Düsseldorf, München |
+| `semester` | `hochschule`, `ort`, `lat`, `lon`, `studierende`, `art` (`vorlesungszeit`, `vorlesungsfrei`), `beginn`, `ende`, `quelle` | LMU, TUM, FU Berlin, Universität Hamburg, Universität zu Köln. Unvollständig: weitere große Hochschulen |
+| `stadien` | `verein`, `wikidata_verein`, `stadion`, `wikidata_stadion`, `lat`, `lon`, `quelle` | 72 Gastgeber der Saison 2026/27, 62 mit Stadion aus Wikidata; ohne Ort zehn Amateurvereine im Pokal (sie spielen oft woanders) |
 
 ## Rückweg
 

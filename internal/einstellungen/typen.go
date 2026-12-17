@@ -38,7 +38,25 @@ type Einstellungen struct {
 	Statistik        Statistik         `toml:"statistik"`
 	Gleise           Gleise            `toml:"gleise"`
 	Strassen         Gleise            `toml:"strassen"` // wie gleise, für Busse auf dem Straßennetz (Dienst strassen)
+	Umwelt           Umwelt            `toml:"umwelt"`
 	Quellen          map[string]Quelle `toml:"quellen"`
+}
+
+// Umwelt steuert die Arbeiten an den Umweltdaten im Verarbeiter, die nicht aus dem Rohspeicher kommen: berechneter
+// Kalender, Tabellen von Hand, Zuordnung der Messorte zu Gemeinden und die Angaben zu Lizenz und Namensnennung je
+// Quelle. Die Tabellen umwelt_* beschreibt docs/betrieb.md, Abschnitt „Umweltdaten“.
+type Umwelt struct {
+	Aktiv bool   `toml:"aktiv"` // Umweltlauf im Verarbeiter; aus: die Parser der Umweltquellen laufen trotzdem, sobald Rohdaten da sind
+	Ab    string `toml:"ab"`    // Werte vor diesem Tag (JJJJ-MM-TT) verwerfen die Parser; Beginn der Fakten
+	Takt  Dauer  `toml:"takt"`  // so oft prüft der Umweltlauf, ob etwas neu zu rechnen ist
+	// KalenderVorlaufTage: so viele Tage über heute hinaus rechnet der Kalender (Fahrplanwechsel, Zahltage, Brückentage)
+	KalenderVorlaufTage int `toml:"kalender_vorlauf_tage"`
+	// BezugTage: Haltestellen der letzten so vielen Tage bestimmen die Mitte jeder Gemeinde und die Rasterzellen mit Halt
+	BezugTage int `toml:"bezug_tage"`
+	// BezugUmkreis: je Quelle mit Messorten der weiteste Abstand in Metern zwischen Gemeindemitte und nächstem Messort
+	BezugUmkreis map[string]int `toml:"bezug_umkreis"`
+	// Tabellen: Ordner mit den Tabellen von Hand (CSV); leer: die im Programm eingebauten Tabellen
+	Tabellen string `toml:"tabellen"`
 }
 
 // Statistik steuert, wie die öffentlichen Seiten gezählt und ausgewertet werden (Paket nutzung): Besucher, Suchen, gefragte
@@ -599,6 +617,10 @@ type Verarbeiter struct {
 	AufwaermenPuffer int64  `toml:"aufwaermen_puffer"`
 	Adresse          string `toml:"adresse"`
 	Profil           bool   `toml:"profil"` // /debug/pprof/ auf der Statusadresse, zur Fehlersuche
+	// WeitereRohspeicher: weitere Wurzeln eines Rohspeichers, nur lesend. Eine Quelle, deren Ordner unter
+	// rohspeicher.pfad fehlt, liest der Verarbeiter aus der ersten Wurzel dieser Liste, die ihn hat (zweiter Stapel:
+	// Wiedergabe des laufenden Rohspeichers und eigene Quellen nebeneinander).
+	WeitereRohspeicher []string `toml:"weitere_rohspeicher"`
 }
 
 type Rohspeicher struct {
@@ -701,6 +723,41 @@ type Quelle struct {
 	// pausiert die ganze Quelle.
 	KontingentJeHost bool `toml:"kontingent_je_host"`
 
+	// Zeitplan statt Intervall: Takte nur zu diesen Uhrzeiten (UTC, "HH:MM"), auf Wunsch nur an diesen Wochentagen
+	// ("mo" … "so") und in diesen Monaten (1 bis 12). Nach einem Neustart wartet die Quelle bis zur nächsten Uhrzeit.
+	Uhrzeiten  []string `toml:"uhrzeiten"`
+	Wochentage []string `toml:"wochentage"`
+	Monate     []int    `toml:"monate"`
+
+	// Herkunft für die Namensnennung (Umweltdaten): Lizenz, Text der Namensnennung und Adresse der Bedingungen.
+	// Der Umweltlauf schreibt sie in die Tabelle umwelt_quelle; jede Seite, die Werte zeigt, nennt sie.
+	Lizenz        string `toml:"lizenz"`
+	Namensnennung string `toml:"namensnennung"`
+	Bedingungen   string `toml:"bedingungen"`
+
+	// Nur für Art "zeitreihe": je Zeitpunkt eine Datei. urls enthalten {JJJJ}, {JJ}, {MM}, {TT}, {hh}, {mm} (UTC).
+	// Jeder Takt fragt die Zeitpunkte im Abstand schritt der letzten rueckschau, die verzug alt sind und noch nie
+	// gelangen; jede Datei kommt so genau einmal.
+	Schritt    Dauer `toml:"schritt"`
+	Verzug     Dauer `toml:"verzug"`
+	Rueckschau Dauer `toml:"rueckschau"`
+
+	// Nur für Art "pegelonline": Zeitreihen je Pegel (Kürzel wie W, Q) aus der Übersicht index_url. Ein Strom, der noch
+	// nie gelang, fragt den Zeitraum erstabruf (ISO 8601, die API hält 31 Tage), sonst folgeabruf.
+	Zeitreihen []string `toml:"zeitreihen"`
+	Erstabruf  string   `toml:"erstabruf"`
+	Folgeabruf string   `toml:"folgeabruf"`
+
+	// Nachtrag: Geschichte einmalig nachholen (Befehl nachtrag). Für Art "zeitreihe" dieselben Adressen über den
+	// ganzen Zeitraum; sonst nachtrag_urls mit {schluessel} aus nachtrag_index_url (Muster index_muster) oder feste
+	// Adressen. nachtrag_kuerzen = "csv" legt von ZIP-Antworten mit Semikolon-CSV nur die Zeilen ab dem ersten Tag ab
+	// (Datum JJJJMMTT… in Spalte nachtrag_datumsspalte, gezählt ab 0).
+	NachtragIndexURL     string   `toml:"nachtrag_index_url"`
+	NachtragURLs         []string `toml:"nachtrag_urls"`
+	NachtragKuerzen      string   `toml:"nachtrag_kuerzen"`
+	NachtragDatumsspalte int      `toml:"nachtrag_datumsspalte"`
+	NachtragDatei        string   `toml:"nachtrag_datei"` // nur Dateien im ZIP, deren Name so beginnt (etwa "produkt")
+
 	// Nur für Art "vorlage": Übersicht abrufen, Schlüssel per Muster herauslesen,
 	// je Schlüssel und je Eintrag in urls eine URL bilden ({schluessel}).
 	IndexURL     string `toml:"index_url"`
@@ -729,4 +786,5 @@ type Quelle struct {
 }
 
 // Formate nennt die Parser des Verarbeiters. Leer heißt: nur Betriebsereignisse, keine fachlichen Zeilen.
-var Formate = []string{"", "gtfs", "gtfs-rt", "iris", "gbfs", "autobahn", "dwd-cap", "siri-fm", "fasta", "netex", "dokument"}
+var Formate = []string{"", "gtfs", "gtfs-rt", "iris", "gbfs", "autobahn", "dwd-cap", "siri-fm", "fasta", "netex", "dokument",
+	"pegelonline", "dwd-klima", "radolan", "warnwetter", "phaenologie", "openligadb", "rki"}

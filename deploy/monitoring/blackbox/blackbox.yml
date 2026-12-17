@@ -1,0 +1,15 @@
+# Prüfung der öffentlichen Seite für die Statusseite (deploy/status): ruft https://oepnv.net/ über den ganzen Weg ab,
+# den Besucher nehmen (Internet, NetBird-Proxy, VPN, Eingang, Auskunft). Die Kennung enthält „monitor“, damit die
+# Zählung der Besucher (statistik.bots) die Abrufe nicht mitzählt.
+modules:
+  seite:
+    prober: http
+    timeout: 10s
+    http:
+      method: GET
+      preferred_ip_protocol: ip4
+      valid_status_codes: [200]
+      follow_redirects: false
+      fail_if_not_ssl: true
+      headers:
+        User-Agent: "oepnv.net Statusseite (monitor)"

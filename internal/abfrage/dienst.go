@@ -65,7 +65,7 @@ type WerteFrage struct {
 	Frage     Frage  `json:"frage"`
 }
 
-// ErrBelegt meldet, dass schon editor.gleichzeitig Abfragen laufen.
+// ErrBelegt meldet, dass editor.warten lang alle editor.gleichzeitig Plätze belegt waren.
 var ErrBelegt = &Fehler{Text: "Gerade laufen zu viele Abfragen. Kurz warten und erneut versuchen.", Art: "belegt"}
 
 // Dienst beantwortet Fragen mit Grenzen je Abfrage und einem Zwischenspeicher.
@@ -89,15 +89,6 @@ type Dienst struct {
 
 func NeuerDienst(v *Verzeichnis, l Leser, e einstellungen.Editor) *Dienst {
 	return &Dienst{v: v, l: l, e: e, statistik: einstellungen.Vorgaben().Statistik, jetzt: time.Now, platz: make(chan struct{}, e.Gleichzeitig), allgemein: map[string]gemerkt{}, u: ursachenKatalog}
-}
-
-func (d *Dienst) belege() error {
-	select {
-	case d.platz <- struct{}{}:
-		return nil
-	default:
-		return ErrBelegt
-	}
 }
 
 func (d *Dienst) frei() { <-d.platz }
@@ -135,7 +126,9 @@ func (d *Dienst) Frage(ctx context.Context, f Frage) (*Antwort, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := d.belege(); err != nil {
+	// wartet wie jede andere Abfrage höchstens editor.warten auf einen Platz: ohne Warten scheiterte die Pünktlichkeit
+	// eines Vorschaubilds, sobald die Orte daneben die übrigen Plätze belegten (#45)
+	if err := d.belegeWartend(ctx); err != nil {
 		return nil, err
 	}
 	defer d.frei()
