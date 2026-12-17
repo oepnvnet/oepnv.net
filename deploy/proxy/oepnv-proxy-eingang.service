@@ -1,0 +1,19 @@
+# Lenkt, was der vorgeschaltete NetBird-Proxy über das VPN an Port 8083 schickt, auf den Eingang um (feste Adresse des
+# Containers aus compose.yml). Der Weg muss über FORWARD führen: NetBird lässt aus dem VPN nur Port 8083 zu und prüft
+# das bei Paketen an die VM selbst nach der Umlenkung, bei weitergeleiteten davor. Eine Umlenkung auf Port 8090 der VM
+# wird deshalb verworfen.
+# Anhalten stellt den alten Weg wieder her: die Anfragen gehen dann direkt an die Auskunft.
+#   sudo install -m 644 oepnv-proxy-eingang.service /etc/systemd/system/ && sudo systemctl enable --now oepnv-proxy-eingang
+[Unit]
+Description=oepnv.net: Anfragen aus dem VPN an den Eingang umlenken
+After=docker.service netbird.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/iptables -w -t nat -I PREROUTING 1 -i wt0 -p tcp --dport 8083 -j DNAT --to-destination 172.31.90.2:80
+ExecStop=/usr/sbin/iptables -w -t nat -D PREROUTING -i wt0 -p tcp --dport 8083 -j DNAT --to-destination 172.31.90.2:80
+
+[Install]
+WantedBy=multi-user.target

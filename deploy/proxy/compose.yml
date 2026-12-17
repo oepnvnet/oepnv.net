@@ -1,5 +1,6 @@
-# Eingang für alle Namen unter internal.oepnv.net. TLS endet am vorgeschalteten NetBird-Proxy, der die
-# Anfragen über das VPN an diesen Port reicht; hier wird nur nach Namen verteilt (Caddyfile).
+# Eingang der VM: verteilt die Anfragen nach Namen auf die öffentliche Seite und die internen Dienste (Caddyfile).
+# TLS endet am vorgeschalteten NetBird-Proxy, der alles unter *.oepnv.net über das VPN an Port 8083 der VM reicht;
+# oepnv-proxy-eingang.service lenkt diesen Port auf die feste Adresse dieses Containers um.
 # Eigenes Compose-Projekt, damit der laufende Stapel davon unberührt bleibt.
 name: oepnv-proxy
 services:
@@ -10,11 +11,26 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
     ports:
       - "${PROXY_ADRESSE:-0.0.0.0:8090}:80"
+    networks:
+      default:
+        ipv4_address: ${PROXY_IP:-172.31.90.2}
+      auskunft: {}
     read_only: true
     tmpfs:
       - /config
       - /data
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
-    cpus: 0.5
-    mem_limit: 128m
+    cpus: 1
+    mem_limit: 256m
+
+networks:
+  # feste Adresse, weil die Umlenkung in oepnv-proxy-eingang.service sie nennt
+  default:
+    ipam:
+      config:
+        - subnet: ${PROXY_SUBNETZ:-172.31.90.0/24}
+  # Netz des laufenden Stapels, in dem die Auskunft unter ihrem Namen erreichbar ist
+  auskunft:
+    name: ${PROXY_NETZ:-deploy_default}
+    external: true
