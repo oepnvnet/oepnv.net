@@ -713,14 +713,14 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
   nach erster Abfahrt und merkt sich je Bahnhof die Muster, die ihn bedienen; ob eine Fahrt an einem Tag verkehrt,
   sagt eine Bitliste je Tag. Die Tafel fragt so nur die Fahrten, die den Bahnhof im Fenster bedienen können, die Karte
   nur die Fahrten im Zeitfenster (ohne Echtzeit nur mit ihren Sollzeiten, mit Echtzeit um `verspaetung_puffer`
-  erweitert). Gemessen am 17.12.2026 mit dem Fahrplan `bf24126e783ea339` (294.000 Muster): Tafel 221–242 ms →
-  1,4–3,7 ms, Kartenlage für ganz Deutschland 434 → 267 ms. Speicher: 50 MiB für den Index, 0,43 MiB je Tag;
+  erweitert). Gemessen am 17.12.2026 mit dem Fahrplan `bf24126e783ea339` (294.000 Muster): Tafel mit der Echtzeit
+  des 15.12. 323–340 ms → 0,9–3,2 ms, Kartenlage für ganz Deutschland 830 → 766 ms. Speicher: 50 MiB für den Index, 0,43 MiB je Tag;
   gebaut in rund 1,3 s neben den Fußwegen. Antworten mit und ohne Index sind gleich (3.606 Tafeln, Kartenlagen,
   Fahrten an Halten und Reisen auf aufgenommenen Daten, `TestAufnahmeMusterIndexGleich`).
 - Verbindungssuche (seit Version 0.3.20): Auch die Suche nimmt ihre Fahrten aus dem Musterindex. Der Korridor
   (`auskunft.korridor_faktor`) wird je Muster statt je Fahrt geprüft und für dasselbe Paar von Start und Ziel nur
   einmal gebaut; Halte weit nördlich oder südlich fallen ohne die volle Rechnung heraus. Gemessen am 17.12.2026 auf
-  aufgenommenen Daten (Kassel Hbf → Göttingen, 15.12. 8 Uhr): 1,37 s → 0,16 s je Reise, gleiche Antworten für 40 Reisen
+  aufgenommenen Daten (Kassel Hbf → Göttingen, 15.12. 8 Uhr, mit Echtzeit): 1,08 s → 0,14 s je Reise, gleiche Antworten für 40 Reisen
   (`TestAufnahmeReisenGleich`).
 - Ein Tag, der nicht im Speicher liegt, kommt aus seiner Tagesdatei (0,2 bis 0,7 s) und nur ohne Datei aus ClickHouse
   (rund 15 s); Tagesdateien bleiben `auskunft.tag_dateien_tage` (35) Tage liegen. Länger dauert eine Reise nur für
