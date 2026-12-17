@@ -1227,6 +1227,15 @@ Bestenlisten je Dimension (`editor.erkunden_dimensionen`). Klick auf einen Wert 
 schließt er aus; der Zustand steht in der Adresse. Reiter „Karte“ (Bahnhöfe, Farbe nach Kennzahl) und
 „Pivot“ (Perspective, `editor.perspective_url`). Entwurf: `docs/superpowers/specs/2026-10-07-erkunden-design.md`.
 
+„Heute“ als die letzten 24 Stunden (seit Version @@VERSION@@): `POST /erkunden/pivot`, `/erkunden/orte` und
+`/erkunden/abfrage` nehmen `stunden` (1 bis 48, `stunden_max` in `GET /erkunden/verzeichnis`). Dann gelten `von` und
+`bis` nicht; gezählt wird jeder Halt, dessen Betriebstag und Stunde der Sollzeit (Ortszeit) ab dem Beginn der Stunde
+`stunden - 1` Stunden vor der laufenden bis zur laufenden Stunde liegen, aus einer Tabelle mit der Spalte `stunde`
+(`ankunft_linie`, sonst `ankunft`; `ankunft_bahnhof` hat keine Stunde). Der Verlauf kommt dann je Stunde
+(`JJJJ-MM-TT HH`). Fahrten nach Mitternacht zählen mit dem Betriebstag des Vortags und ihrer Uhrzeit, wie überall in
+den Fakten; im Fenster fehlen darum die Fahrten des Vortags zwischen 0 und 4 Uhr, die zum Betriebstag davor gehören.
+Antworten mit `stunden` gelten eine Minute (`Cache-Control: public, max-age=60`).
+
 | Teil | Wo |
 |---|---|
 | Schnittstelle | `GET /erkunden/verzeichnis`, `POST /erkunden/abfrage` (Kacheln, Verlauf, Listen), `POST /erkunden/karte`, `POST /erkunden/pivot` (CSV) |

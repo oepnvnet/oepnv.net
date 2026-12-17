@@ -26,7 +26,13 @@ type Frage struct {
 	Filter      []Filter `json:"filter" toml:"filter"`
 	Von         string   `json:"von" toml:"von"`
 	Bis         string   `json:"bis" toml:"bis"`
+	// Stunden (1 bis StundenMax): statt von/bis die letzten Stunden bis jetzt, ab dem Beginn der Stunde Stunden-1
+	// Stunden vor der laufenden (Ortszeit) – „Heute“ als die letzten 24 Stunden
+	Stunden int `json:"stunden,omitempty" toml:"-"`
 }
+
+// StundenMax: so viele Stunden umfasst ein Fenster der letzten Stunden höchstens.
+const StundenMax = 48
 
 // Fehler ist ein Fehler mit verständlichem Text und einer Art für die Seite.
 type Fehler struct{ Text, Art string }
@@ -51,6 +57,19 @@ type Gebaut struct {
 func (v *Verzeichnis) bedingungen(f Frage, e einstellungen.Editor, heute time.Time) (wo []string, par []any, von, bis time.Time, err error) {
 	tag := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
 	bis, von = tag(heute), tag(heute).AddDate(0, 0, -30)
+	var stundenWo []string
+	if f.Stunden != 0 {
+		if f.Stunden < 1 || f.Stunden > StundenMax {
+			return nil, nil, von, bis, eingabe("stunden = %d liegt außerhalb von 1 bis %d.", f.Stunden, StundenMax)
+		}
+		// Ortszeit: tag und stunde der Fakten sind Betriebstag und Stunde der Sollzeit in Ortszeit
+		jetzt := heute.In(mustZone(e.Zeitzone))
+		ab := time.Date(jetzt.Year(), jetzt.Month(), jetzt.Day(), jetzt.Hour(), 0, 0, 0, jetzt.Location()).Add(-time.Duration(f.Stunden-1) * time.Hour)
+		f.Von, f.Bis = ab.Format("2006-01-02"), jetzt.Format("2006-01-02")
+		stundenWo = []string{"(tag, stunde) >= (toDate(@ab_tag), toUInt8(@ab_stunde))", "(tag, stunde) <= (toDate(@bis_tag), toUInt8(@bis_stunde))"}
+		par = append(par, clickhouse.Named("ab_tag", f.Von), clickhouse.Named("ab_stunde", ab.Hour()),
+			clickhouse.Named("bis_tag", f.Bis), clickhouse.Named("bis_stunde", jetzt.Hour()))
+	}
 	if f.Bis != "" {
 		if bis, err = time.Parse("2006-01-02", f.Bis); err != nil {
 			return nil, nil, von, bis, eingabe("Das Enddatum %q ist ungültig. Form JJJJ-MM-TT verwenden.", f.Bis)
@@ -67,8 +86,8 @@ func (v *Verzeichnis) bedingungen(f Frage, e einstellungen.Editor, heute time.Ti
 	if tage := int(bis.Sub(von).Hours()/24) + 1; tage > e.MaxZeitraumTage {
 		return nil, nil, von, bis, eingabe("Der Zeitraum umfasst %d Tage, erlaubt sind höchstens %d. Zeitraum verkleinern.", tage, e.MaxZeitraumTage)
 	}
-	par = []any{clickhouse.Named("von", von.Format("2006-01-02")), clickhouse.Named("bis", bis.Format("2006-01-02"))}
-	wo = []string{"tag BETWEEN @von AND @bis"}
+	par = append(par, clickhouse.Named("von", von.Format("2006-01-02")), clickhouse.Named("bis", bis.Format("2006-01-02")))
+	wo = append([]string{"tag BETWEEN @von AND @bis"}, stundenWo...)
 	for i, fl := range f.Filter {
 		d, ok := v.Dimension(fl.Dimension)
 		if !ok {

@@ -135,7 +135,7 @@ func (d *Dienst) Routen(mux *frische.Mux) {
 			"datenstand": stand, "toleranz_vorgabe_min": int(d.e.ToleranzVorgabe.D().Minutes()), "mindestfahrten": d.e.Mindestfahrten,
 			"max_zeitraum_tage": d.e.MaxZeitraumTage, "erkunden_tage": d.e.ErkundenTage, "listen": d.e.ErkundenDimensionen,
 			"liste_anzahl": d.e.ListeAnzahl, "liste_max": d.e.ListeMax, "verlauf_stunden_tage": d.e.VerlaufStundenTage,
-			"pivot_dimensionen": d.e.PivotDimensionen, "pivot_spalten": PivotSpalten, "pivot_max_zeilen": d.e.PivotMaxZeilen,
+			"stunden_max": StundenMax, "pivot_dimensionen": d.e.PivotDimensionen, "pivot_spalten": PivotSpalten, "pivot_max_zeilen": d.e.PivotMaxZeilen,
 			"perspective_url": d.e.PerspectiveURL, "max_dimensionen": d.e.MaxDimensionen, "ansicht": Ansicht(d.e), "gattung_bereich": d.v.GattungBereich})
 	})
 	mux.HandleFunc("POST /erkunden/abfrage", frische.Minute, func(w http.ResponseWriter, r *http.Request) {
