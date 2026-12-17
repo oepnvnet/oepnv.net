@@ -25,11 +25,23 @@ var kontextTabellen = map[string][]string{
 	"dokument": {"dokument"},
 }
 
+// umweltTabellen nennt je Format der Umweltquellen die Tabellen. Gelöscht wird nach dem Abrufzeitpunkt, wie bei den
+// Kontextquellen: der Neuaufbau schreibt die Zeilen aus den Rohdaten dieser Tage neu.
+var umweltTabellen = map[string][]string{
+	"pegelonline": {"umwelt_ort", "umwelt_punkt"},
+	"dwd-klima":   {"umwelt_ort", "umwelt_punkt"},
+	"radolan":     {"umwelt_punkt"},
+	"warnwetter":  {"umwelt_ereignis"},
+	"phaenologie": {"umwelt_ort", "umwelt_ereignis"},
+	"openligadb":  {"umwelt_ereignis"},
+	"rki":         {"umwelt_ort", "umwelt_punkt", "umwelt_gebiet"},
+}
+
 // Neuaufbau löscht die Zeilen einer Quelle im Zeitraum von bis bis (Tage, einschließlich) und
 // setzt ihren Stand auf den Beginn von von. Der Verarbeiter muss dabei gestoppt sein; nach dem
 // Start baut er die Zeilen aus den Rohdaten neu auf.
 func Neuaufbau(ctx context.Context, e einstellungen.Einstellungen, l Loescher, quelle string, von, bis time.Time) error {
-	q, ok := e.Quellen[quelle]
+	q, ok := e.Quellen[basis(quelle)]
 	if !ok {
 		return fmt.Errorf("Quelle %q ist unbekannt. Namen aus der Konfiguration verwenden.", quelle)
 	}
@@ -65,6 +77,10 @@ func Neuaufbau(ctx context.Context, e einstellungen.Einstellungen, l Loescher, q
 		}
 		schritte = append(schritte, schritt{"iris_meldung", "toDate(abgerufen) BETWEEN ? AND ?", zeitraum})
 	default:
+		for _, t := range umweltTabellen[q.Format] {
+			// Zeilen tragen den Namen der Quelle, auch aus ihrem Nachtrag
+			schritte = append(schritte, schritt{t, "quelle = ? AND toDate(abgerufen) BETWEEN ? AND ?", append([]any{basis(quelle)}, zeitraum...)})
+		}
 		for _, t := range kontextTabellen[q.Format] {
 			schritte = append(schritte, mitQuelle(t, "abgerufen"))
 		}

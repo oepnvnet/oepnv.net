@@ -9,6 +9,20 @@ in Konfiguration, Datenformat oder API.
   `editor.warten` auf einen freien Platz, statt sofort 503 „zu viele Abfragen“ zu melden. Mit zwei Plätzen belegten
   die Orte eines Vorschaubilds beide und die Pünktlichkeit daneben scheiterte (#45, der Test schlug in CI zeitweise fehl).
 
+## 0.5.2 (17.12.2026)
+
+- Umweltdaten: neue Quellen für Pegelonline, DWD-Stationen im 10-Minuten-Takt, Schneehöhe, Radarniederschlag
+  (RADOLAN), WarnWetter-Meldungen, Laubfall, Fußballspiele (OpenLigaDB mit Stadien aus Wikidata) und RKI (Abwasser,
+  Grippe, Atemwegserkrankungen), alle per Vorgabe aus. Neue Tabellen `umwelt_*` in wenigen Formen (Punktreihe,
+  Flächenreihe, Tageskalender, Ereignis, Profil) mit Bezug über AGS und Zeit; Umweltlauf im Verarbeiter
+  (`umwelt.aktiv`) mit Kalender, Tageslicht je Kreis, nächstem Messort je Gemeinde und Tabellen von Hand (Streiks,
+  Messen, Konzerte, Semester). Beschreibung: `docs/betrieb.md`, „Umweltdaten“.
+- Neuer Befehl `nachtrag`: holt die Geschichte einer Quelle einmalig und gedrosselt nach `<quelle>.nachtrag`.
+- Quellen können nach festen Uhrzeiten laufen (`uhrzeiten`, `wochentage`, `monate`); neue Arten `zeitreihe` und
+  `pegelonline`; eine `vorlage` holt Adressen ohne `{schluessel}` einmal je Takt.
+- Der Verarbeiter liest weitere Rohspeicher nur lesend (`verarbeiter.weitere_rohspeicher`); der zweite Stapel bindet
+  dafür seinen eigenen unter `/daten/eigen` ein.
+
 ## 0.5.1 (17.12.2026)
 
 - Vorschaubilder (`/vorschau.png`, `/vorschau/ort/…`, `/teilen/{z}/vorschau.png`) und Teilen-Seiten scheiterten
