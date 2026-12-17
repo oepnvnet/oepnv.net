@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Die Pünktlichkeit einer Frage (Editor, Vorschaubilder, Teilen) wartet wie jede andere Abfrage bis zu
+  `editor.warten` auf einen freien Platz, statt sofort 503 „zu viele Abfragen“ zu melden. Mit zwei Plätzen belegten
+  die Orte eines Vorschaubilds beide und die Pünktlichkeit daneben scheiterte (#45, der Test schlug in CI zeitweise fehl).
+
 ## 0.5.2 (17.12.2026)
 
 - Umweltdaten: neue Quellen für Pegelonline, DWD-Stationen im 10-Minuten-Takt, Schneehöhe, Radarniederschlag
