@@ -169,25 +169,34 @@ func (a *Auskunft) Anschluesse(ctx context.Context, name, von, bis string) (*Ans
 		}
 		liste = append(liste, *pa)
 	}
+	ant.Haeufig, ant.Wacklig = ordneAnschluesse(liste, a.e.AnschlussPaare, a.e.AnschlussMindestzahl)
+	if ant.Geplant == 0 {
+		ant.Hinweise = append(ant.Hinweise, "An diesem Bahnhof gab es im Zeitraum keine geplanten Umstiege zwischen den gewählten Verkehrsmitteln.")
+	}
+	return ant, nil
+}
+
+// ordneAnschluesse liefert die häufigsten und die unsichersten Paare, je höchstens n. Gleichstände entscheidet das
+// Paar selbst (Von, Herkunft, Nach, Ziel), sonst hinge die Reihenfolge an der Reihenfolge der Map und wechselte bei
+// gleicher Anfrage (Issue #27).
+func ordneAnschluesse(liste []Anschluss, n, mindestzahl int) (haeufig, wacklig []Anschluss) {
+	paar := func(x, y Anschluss) int {
+		return cmp.Or(cmp.Compare(x.Von, y.Von), cmp.Compare(x.Herkunft, y.Herkunft), cmp.Compare(x.Nach, y.Nach), cmp.Compare(x.Ziel, y.Ziel))
+	}
 	slices.SortFunc(liste, func(x, y Anschluss) int {
-		return cmp.Or(cmp.Compare(y.Geplant+y.Ausfall, x.Geplant+x.Ausfall), cmp.Compare(x.Von+x.Nach, y.Von+y.Nach))
+		return cmp.Or(cmp.Compare(y.Geplant+y.Ausfall, x.Geplant+x.Ausfall), paar(x, y))
 	})
-	ant.Haeufig = liste[:min(len(liste), a.e.AnschlussPaare)]
-	var wacklig []Anschluss
+	wacklig = []Anschluss{}
 	for _, x := range liste {
-		if x.Geplant+x.Ausfall >= a.e.AnschlussMindestzahl && x.Gehalten < x.Geplant+x.Ausfall {
+		if x.Geplant+x.Ausfall >= mindestzahl && x.Gehalten < x.Geplant+x.Ausfall {
 			wacklig = append(wacklig, x)
 		}
 	}
 	anteil := func(x Anschluss) float64 { return float64(x.Gehalten) / float64(max(1, x.Geplant+x.Ausfall)) }
 	slices.SortFunc(wacklig, func(x, y Anschluss) int {
-		return cmp.Or(cmp.Compare(anteil(x), anteil(y)), cmp.Compare(y.Geplant+y.Ausfall, x.Geplant+x.Ausfall))
+		return cmp.Or(cmp.Compare(anteil(x), anteil(y)), cmp.Compare(y.Geplant+y.Ausfall, x.Geplant+x.Ausfall), paar(x, y))
 	})
-	ant.Wacklig = wacklig[:min(len(wacklig), a.e.AnschlussPaare)]
-	if ant.Geplant == 0 {
-		ant.Hinweise = append(ant.Hinweise, "An diesem Bahnhof gab es im Zeitraum keine geplanten Umstiege zwischen den gewählten Verkehrsmitteln.")
-	}
-	return ant, nil
+	return liste[:min(len(liste), n)], wacklig[:min(len(wacklig), n)]
 }
 
 // quantilWert liefert den Wert, unter dem der Anteil q der Werte liegt; ohne Werte nil.

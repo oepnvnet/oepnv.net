@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.28 (17.12.2026)
+
+- `/karte/anschluesse`: `haeufig` und `wacklig` stehen bei gleicher Anfrage in gleicher Reihenfolge; Gleichstände
+  ordnet das Paar (Von, Herkunft, Nach, Ziel). Vorher hing die Reihenfolge an einer Map (#27).
+
 - `/reise/zeiten`: Jede Fahrt nennt die Fahrten ihres Plans als `abschnitte` (Linie, Von, Nach, Soll und Ist, Ausfall)
   und mit `gerissen` den Halt `riss`, an dem der Plan riss; die Seite kann eine Verbindung mit Umstieg so Schritt für
   Schritt zeigen. Fuhr der Reisende mit einem Verkehrsmittel ohne Echtzeit, ist der Ausgang unbekannt

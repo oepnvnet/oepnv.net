@@ -2,8 +2,11 @@ package rekonstruktion
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,5 +41,31 @@ func TestAnschluesse(t *testing.T) {
 	}
 	if _, err := neu(0).Anschluesse(context.Background(), "Bahnhof", "gestern", "heute"); err == nil || !strings.Contains(err.Error(), "Zeitraum") {
 		t.Fatalf("falscher Zeitraum: %v", err)
+	}
+}
+
+// Paare mit gleichem Sortierwert stehen in fester Reihenfolge, egal in welcher Folge sie aus der Map kommen (#27).
+func TestAnschluesseFesteReihenfolge(t *testing.T) {
+	paare := []Anschluss{
+		{Von: "RE1", Herkunft: "A", Nach: "S1", Ziel: "X", Geplant: 4, Gehalten: 2},
+		{Von: "RE1", Herkunft: "B", Nach: "S1", Ziel: "X", Geplant: 4, Gehalten: 2},
+		{Von: "RE", Herkunft: "A", Nach: "1S1", Ziel: "X", Geplant: 4, Gehalten: 2}, // Von+Nach wie oben
+		{Von: "RE1", Herkunft: "A", Nach: "S1", Ziel: "Y", Geplant: 4, Gehalten: 2},
+		{Von: "RB2", Herkunft: "C", Nach: "S2", Ziel: "Z", Geplant: 8, Gehalten: 8},
+	}
+	var erst string
+	for i := range 50 {
+		liste := slices.Clone(paare)
+		rand.New(rand.NewPCG(uint64(i), 1)).Shuffle(len(liste), func(a, b int) { liste[a], liste[b] = liste[b], liste[a] })
+		h, w := ordneAnschluesse(liste, 10, 3)
+		s := fmt.Sprint(h, w)
+		if erst == "" {
+			erst = s
+			if len(w) != 4 || w[0].Von != "RE" || w[1].Herkunft != "A" || w[1].Ziel != "X" || w[3].Herkunft != "B" || h[0].Von != "RB2" {
+				t.Fatalf("Reihenfolge: häufig %v, wacklig %v", h, w)
+			}
+		} else if s != erst {
+			t.Fatalf("Mischung %d ergibt eine andere Reihenfolge:\n%s\n%s", i, erst, s)
+		}
 	}
 }
