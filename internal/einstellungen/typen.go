@@ -545,6 +545,7 @@ type Auskunft struct {
 	StartseiteTakt          Dauer    `toml:"startseite_takt"`            // Zahlen der Startseite höchstens so oft neu berechnen
 	LiveTakt                Dauer    `toml:"live_takt"`                  // Livezahlen („Zahlen“: Datenpunkte je Sekunde) höchstens so oft messen
 	LiveFenster             Dauer    `toml:"live_fenster"`               // die Rate je Sekunde gilt für die Messungen dieses Zeitraums
+	DatenstandTakt          Dauer    `toml:"datenstand_takt"`            // so oft den Datenstand je Quelle aus ClickHouse lesen (Metrik fahrtenschreiber_daten_stand_sekunden); 0: aus
 	StartseiteTage          int      `toml:"startseite_tage"`            // so viele Betriebstage zeigt die Startseite
 	StartseiteToleranz      Dauer    `toml:"startseite_toleranz"`        // pünktlich bis zu dieser Verspätung (Startseite)
 	Gattungen               []string `toml:"gattungen"`                  // "Gattung|Bereich|Verkehrsarten|Muster" für Startseite und Editor; die erste passende Regel gilt

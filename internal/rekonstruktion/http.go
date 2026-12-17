@@ -66,6 +66,7 @@ func (a *Auskunft) Handler() http.Handler {
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(collectors.NewGoCollector())
 	datenbank.RegistriereMetriken(reg)
+	a.registriereMetriken(reg)
 	if a.sperre != nil {
 		a.sperre.Registriere(reg)
 	}
@@ -179,7 +180,7 @@ func (a *Auskunft) Handler() http.Handler {
 	for _, r := range a.intern {
 		r(mux)
 	}
-	return mux
+	return misst(mux)
 }
 
 // seitenRouten: die Oberfläche und ihre Schnittstellen, intern wie öffentlich gleich. Die Oberfläche meidet /reise,
@@ -269,7 +270,7 @@ func (a *Auskunft) OeffentlicherHandler() http.Handler {
 	mux := http.NewServeMux()
 	a.seitenRouten(mux)
 	mux.HandleFunc("/", nichtGefunden)
-	var gezaehlt http.Handler = a.zaehlen(mux)
+	var gezaehlt http.Handler = a.zaehlen(misst(mux))
 	if a.sperre != nil {
 		gezaehlt = a.sperre.Handler(gezaehlt) // vor der Zählung: abgewiesene Anfragen zählen nicht als Besuch
 	}

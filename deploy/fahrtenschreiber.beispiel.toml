@@ -176,6 +176,7 @@ karte_cache_alt = "10m"                     # … für ältere Lagen (0 bis 24h)
 startseite_takt = "1m"                      # Zahlen der Startseite höchstens so oft neu berechnen (10s bis 24h)
 live_takt = "2s"                            # Livezahlen der Sicht „Zahlen“ höchstens so oft messen (1s bis 1m)
 live_fenster = "3m"                         # die Rate je Sekunde gilt für die Messungen dieses Zeitraums; die Quellen liefern in Paketen (5s bis 10m, mindestens live_takt)
+datenstand_takt = "1m"                      # so oft den Datenstand je Quelle aus ClickHouse lesen, für /metrics und die Statusseite (10s bis 1h, 0: aus)
 startseite_tage = 7                         # Betriebstage auf der Startseite (1 bis 90)
 startseite_toleranz = "5m"                  # pünktlich bis zu dieser Verspätung (0 bis 1h)
 vorladen = true                             # Echtzeit des laufenden Tags beim Start laden

@@ -224,7 +224,9 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 	for i, d := range tage {
 		ant.Tage = append(ant.Tage, d.String())
 		schluessel := fmt.Sprintf("%d|%s|%s|%d|%d-%d|%d", k.Stand, k.Von, k.Nach, k.Raster, k.VonH, k.BisH, d)
-		if f, ok := a.reise.hole(schluessel); ok {
+		f, ok := a.reise.hole(schluessel)
+		speicherReiseZeiten.Zugriff(ok)
+		if ok {
 			ergebnis[i] = f
 			sage(d.String(), "aus dem Zwischenspeicher", i, ReiseSchritt{TagAnteil: 1, Fertig: len(minuten)})
 			continue
@@ -238,9 +240,12 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			reiseTageWartend.Add(1)
 			select {
 			case sem <- struct{}{}:
+				reiseTageWartend.Add(-1)
 			case <-tagCtx.Done():
+				reiseTageWartend.Add(-1)
 				fehler[i] = tagCtx.Err()
 				return
 			}

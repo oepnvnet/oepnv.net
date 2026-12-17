@@ -121,6 +121,144 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
   letzten Erfolg je Strom. Nach einem Neustart wartet jede Quelle bis zum Ende
   ihres laufenden Intervalls.
 
+## Metriken
+
+Sammler (`status.adresse`, Vorgabe Port 8080), Verarbeiter (`verarbeiter.adresse`, 8081) und Auskunft
+(`auskunft.adresse`, 8082) liefern unter `/metrics` Werte im Format von Prometheus. Die Dienste `gleise` und
+`strassen` haben keinen Port und keine Metriken. Alle Namen beginnen mit `fahrtenschreiber_`, Zähler enden auf
+`_gesamt` (die Länder-Sperre auf `_total`), Zeitpunkte sind Unix-Sekunden: das Alter steht in PromQL als
+`time() - fahrtenschreiber_letzter_erfolg_sekunden`.
+
+Labels haben feste Wertemengen. `quelle` ist der Name einer Quelle aus der Konfiguration, nie eine Adresse, ein Strom
+oder ein Bahnhof. `route` ist das Muster im ServeMux (`GET /karte/tafel`, `GET /ort/{name}`), jede Adresse ohne
+eigenes Muster zählt als `unbekannt` (Pfade mit einem Teil wie `/wp-login.php` fallen unter
+`GET /{datei}` der Oberfläche, Klasse 4xx). `abfrage` ist der feste Name einer Stelle im Code, die ClickHouse fragt (Liste
+unten). Die Reihen einer Quelle, Route oder Abfrage werden beim ersten Gebrauch einmal aufgelöst; danach kostet eine
+Messung eine atomare Operation, auch je Abruf und je Datensatz.
+
+Histogramme mit Grenzen (in Sekunden oder Bytes):
+
+| Histogramm | Grenzen |
+|---|---|
+| `http_anfrage_sekunden` | 0,001 0,0025 0,005 0,01 0,025 0,05 0,1 0,25 0,5 1 2,5 5 10 20 (gemessen: Mittel 5 ms, 95 % unter 44 ms, Ausreißer bis 17 s) |
+| `http_antwort_bytes` | 256 1 KiB 4 KiB 16 KiB 64 KiB 256 KiB 1 MiB 4 MiB |
+| `clickhouse_abfrage_sekunden` | 0,001 0,0025 0,005 0,01 0,025 0,05 0,1 0,25 1 5 30 |
+| `clickhouse_einfuegen_sekunden` | 0,005 0,01 0,025 0,05 0,1 0,25 0,5 1 2,5 10 30 |
+| `abruf_dauer_sekunden` | 0,01 0,025 0,05 0,1 0,25 0,5 1 2,5 5 10 30 60 |
+| `takt_verspaetung_sekunden` | 0,001 0,01 0,1 0,5 1 5 15 30 60 120 300 |
+| `tag_laden_sekunden` | 0,5 1 2,5 5 10 30 60 120 300 600 |
+| `zustand_sichern_sekunden` | 0,01 0,05 0,1 0,25 0,5 1 2,5 5 10 30 |
+
+### Sammler
+
+| Name (ohne `fahrtenschreiber_`) | Labels | Bedeutung |
+|---|---|---|
+| `abrufe_gesamt` | quelle, ergebnis (erfolg, fehler) | gespeicherte Datensätze je Ergebnis |
+| `bytes_roh_gesamt` | quelle | Bytes der Antworten vor Abgleich und Kompression |
+| `bytes_gespeichert_gesamt` | quelle | Bytes im Rohspeicher |
+| `letzter_erfolg_sekunden` | quelle | Zeitpunkt des letzten erfolgreichen Abrufs |
+| `luecke_offen` | quelle | 1, solange eine Lücke offen ist |
+| `restbudget` | quelle | verbleibende Abrufe des UTC-Tages (nur Quellen mit Budget) |
+| `speicher_belegt_prozent` | | Belegung des Datenträgers mit dem Rohspeicher |
+| `abruf_dauer_sekunden` | quelle | Dauer jedes HTTP-Versuchs, Wiederholungen einzeln |
+| `abruf_ergebnisse_gesamt` | quelle, ergebnis | HTTP-Versuche je Ergebnis: ok, unveraendert (304 oder gleicher Inhalt), http_4xx, http_429, http_5xx, netz, zu_gross, ungueltig |
+| `schutzschalter_offen` | quelle | 1, solange die Quelle nach `schutzschalter_nach` Fehlschlägen pausiert |
+| `pause_bis_sekunden` | quelle | Ende der laufenden oder letzten Pause (Schutzschalter, 429, Tagesbudget); offen, solange größer als `time()` |
+| `fehler_in_folge` | quelle | Fehlschläge in Folge seit dem letzten Erfolg |
+| `takt_verspaetung_sekunden` | quelle | so viel später als geplant begann ein Takt; wächst, wenn ein Takt länger als sein Intervall braucht |
+| `takt_offen` | quelle | Abrufe des laufenden Takts, die noch ausstehen |
+| `zustand_datei_bytes` | | Größe von `abruf.json` nach dem letzten Sichern |
+| `zustand_datei_eintraege` | | Ströme in `abruf.json` |
+| `zustand_sichern_sekunden` | | Dauer des Sicherns von `abruf.json` |
+
+### Verarbeiter
+
+| Name | Labels | Bedeutung |
+|---|---|---|
+| `verarbeitet_datensaetze` | quelle | verarbeitete Datensätze seit dem Start |
+| `verarbeitet_quarantaene` | quelle | Datensätze in der Quarantäne seit dem Start |
+| `verarbeitet_letzte_zeit_sekunden` | quelle | Zeit des zuletzt verarbeiteten Datensatzes; `time() - x` ist der Rückstand in Sekunden |
+| `verarbeitet_fehler` | quelle | 1, solange die Verarbeitung der Quelle gestört ist |
+| `verarbeitet_zeilen_gesamt` | quelle, tabelle | nach ClickHouse geschriebene Zeilen |
+| `verarbeitet_uebersprungen_gesamt` | quelle | beim Fortsetzen übersprungene, schon verarbeitete Datensätze |
+| `verarbeitet_rueckstand_bytes` | quelle | ungelesene Bytes im aktuellen Segment beim letzten Sichern (das Segment kennt keine Zahl der Datensätze; ältere Tage zeigt `verarbeitet_letzte_zeit_sekunden`) |
+| `verarbeitet_fehler_gesamt` | quelle, art | Fehler je Art: parser (Quarantäne), beschaedigt (Quarantäne), schreiben (Einfügen gescheitert, Durchlauf beginnt neu), durchlauf (anderer Abbruch) |
+
+Dazu die Werte des ClickHouse-Zugriffs (unten) und die Go-Laufzeit (`go_*`).
+
+### Auskunft
+
+| Name | Labels | Bedeutung |
+|---|---|---|
+| `http_anfrage_sekunden` | route, klasse (1xx bis 5xx) | Dauer einer Anfrage an internem und öffentlichem Port |
+| `http_antwort_bytes` | route | Größe der Antwort, nach gzip |
+| `http_laufend` | | Anfragen in Arbeit |
+| `zwischenspeicher_zugriffe_gesamt` | speicher, ergebnis (treffer, fehlgriff) | Zugriffe je Zwischenspeicher: tage (Echtzeit eines Tages), karte (Kartenlagen), reise_zeiten (Ergebnisse je Paar und Tag), abfrage (Antworten des Abfrage-Editors und der Sichten) |
+| `tage_im_speicher` | | Tage mit Echtzeit im Arbeitsspeicher |
+| `tage_im_speicher_bytes` | | geschätzter Speicher dieser Tage (Änderungen, Listen, Verzeichnisse; ohne Fahrplan) |
+| `tag_laden_sekunden` | art (datei, clickhouse) | Dauer des Ladens eines Tages |
+| `reise_zeiten_auftraege_laufend` | | laufende Rechnungen von `/reise/zeiten` (höchstens `reise_zeiten_auftraege`) |
+| `reise_zeiten_tage_laufend` | | Tage, die gerade gerechnet werden (höchstens `reise_zeiten_gleichzeitig`) |
+| `reise_zeiten_tage_wartend` | | Tage, die auf einen Platz zum Rechnen warten |
+| `reise_zeiten_abgewiesen_gesamt` | | Anfragen, die wegen `reise_zeiten_auftraege` abgewiesen wurden |
+| `daten_stand_sekunden` | quelle | Zeit des jüngsten verarbeiteten Datensatzes je Quelle, wie ClickHouse ihn kennt (`verarbeitung_stand.letzte_zeit`); die Auskunft liest ihn alle `auskunft.datenstand_takt` (Vorgabe 1 Minute, 0 schaltet ab), nie je Anfrage |
+| `sperre_abgewiesen_total` | land | von der Länder-Sperre abgewiesene Anfragen |
+| `sperre_netze` | land, familie | Netze je gesperrtem Land |
+
+Dazu die Werte des ClickHouse-Zugriffs und die Go-Laufzeit.
+
+### ClickHouse-Zugriff (Verarbeiter und Auskunft)
+
+| Name | Labels | Bedeutung |
+|---|---|---|
+| `clickhouse_abfrage_sekunden` | abfrage | Dauer einer Abfrage bis zum Ende ihrer Zeilen |
+| `clickhouse_abfrage_fehler_gesamt` | abfrage | fehlgeschlagene Abfragen; vom Aufrufer abgebrochene zählen nicht |
+| `clickhouse_zeilen_gelesen_gesamt` | abfrage | vom Server gelesene Zeilen (Fortschritt der Abfrage) |
+| `clickhouse_bytes_gelesen_gesamt` | abfrage | vom Server gelesene Bytes, unkomprimiert |
+| `clickhouse_einfuegen_sekunden` | tabelle | Dauer eines Bündels INSERT |
+| `clickhouse_einfuegen_zeilen_gesamt` | tabelle | geschriebene Zeilen |
+
+Jede Stelle, die ClickHouse fragt, braucht einen Namen: eine Paketvariable
+`var abfrageX = datenbank.Benenne("x")`, die beim Aufruf mitgeht (`ch.Zeilen(ctx, abfrageX, sql, …)`). Ohne Namen
+nimmt die Verbindung keine Anweisung an; der Test `TestAbfrageNamenFest` prüft im ganzen Code, dass `Benenne` nur
+feste Texte in Paketvariablen bekommt und kein Name doppelt vorkommt. Die Namen:
+
+- datenbank: `ankunft_lauf_stand`, `ankunft_partition`, `ankunft_tag_loeschen`, `ankunft_umbau`, `datenbank_anlegen`,
+  `datenstand`, `gtfs_inhalte`, `gtfs_versionen`, `leser_einrichten`, `loeschen`, `schema`, `unverdichtete_tage`,
+  `verarbeitung_stand`, `verdichten`, `verdichtet_zaehlen`
+- Auskunft (rekonstruktion): `aufzeichnungsbeginn`, `baustellen`, `fahrplan_fahrten`, `fahrplan_fahrtinhalte`,
+  `fahrplan_haltestellen`, `fahrplan_kalender`, `fahrplan_kalender_ausnahmen`, `fahrplan_linien`, `fakten_stand`,
+  `fremde_fahrten`, `fremde_halte`, `fremde_linien`, `fremde_zeilen`, `gefragte_reisen`, `iris_gattungen`,
+  `juengste_aenderungen`, `lade_echtzeit`, `lade_fremd`, `lade_iris`, `lies_reisezeiten`, `live_echtzeit`,
+  `live_tabellen`, `meldungen`, `neueste_version`, `soll_fahrten`, `statistik_autobahn`, `statistik_echtzeit`,
+  `statistik_tabellen`, `tafel_gleise`, `tageszahlen`, `tageszahlen_gattungen`, `wetterwarnungen`
+- Abfrage-Editor und Sichten (abfrage): `abdeckung_ankunft`, `abdeckung_echtzeit`, `anlagen_aus`, `anlagen_ausfaelle`,
+  `anlagen_ausfall_grund`, `anlagen_beginn`, `anlagen_bestand`, `anlagen_meldungen_am`, `anlagen_stammdaten`,
+  `anlagen_verlauf`, `bahnhoefe_im_netz`, `bahnhof_lage`, `bahnsteige_am`, `editor_datenstand`, `editor_frage`,
+  `editor_werte`, `editor_zusatz`, `entstehung`, `erkunden_karte`, `erkunden_kennzahlen`, `erkunden_pivot`,
+  `erkunden_rangliste`, `erkunden_verlauf`, `evas_fuer`, `gleiswechsel_je_bahnhof`, `gleiswechsel_je_stunde`,
+  `lade_fertig`, `lade_verlaufpunkte`, `leih_bestand`, `linien_liste`, `linienverlauf`, `netz_werte`, `nutzung_je_tag`,
+  `nutzung_rangliste`, `nutzung_suchen`, `nutzung_verteilt`, `orte_gemeinden`, `orte_standort`, `plan_netz`,
+  `plan_version`, `puffer_am`, `suche_orte`, `ursachen`, `verbindungen_plan`, `verbindungen_werte`, `wetter_zu`,
+  `zahlen_gattungen`, `zahlen_stufen`, `zahlen_tag`, `zahlen_verlauf`, `zusaetze`, `zusammenhang_land`,
+  `zusammenhang_warnung`, `zusammenhang_woche`
+- Befehle: `messbericht`, `gleise_haltestellen`, `gleise_linien`, `linien_ohne_gleis` (ohne `/metrics`)
+
+### Zahl der Reihen
+
+Ein Histogramm kostet je Labelwert seine Grenzen plus drei Reihen (`+Inf`, `_sum`, `_count`). Gerechnet mit
+25 Quellen (`deploy/fahrtenschreiber.beispiel.toml`), etwa 70 Routen und gut 100 Abfragenamen; Reihen entstehen erst
+beim ersten Gebrauch.
+
+| Dienst | üblich | höchstens | größte Posten |
+|---|---|---|---|
+| Sammler | 1 100 | 1 250 | `abruf_dauer_sekunden` und `takt_verspaetung_sekunden` je 15 bzw. 14 × Quellen |
+| Verarbeiter | 900 | 1 000 | `clickhouse_einfuegen_*` je Tabelle (rund 30 × 15), `verarbeitet_zeilen_gesamt` (Quelle × Tabelle, rund 100) |
+| Auskunft | 4 300 | 7 500 | `http_anfrage_sekunden` (Route × Klasse × 17), `clickhouse_abfrage_*` (Abfrage × 17), `http_antwort_bytes` (Route × 11) |
+
+Neue Quellen, Routen oder Abfragestellen erhöhen die Zahl entsprechend; Pfade, Bahnhöfe, Ströme und Eingaben
+der Besucher nie.
+
 ## Verarbeitung in ClickHouse
 
 - Dienste in `deploy/compose.yml`: `clickhouse` (Daten unter `FS_CLICKHOUSE_DATEN`,
