@@ -20,7 +20,7 @@ Der interne Projektname und der Name des Programms lauten `fahrtenschreiber`.
 |---|---|
 | `sammler` | ruft über 17 Quellen laufend Daten ab (GTFS, GTFS-RT, IRIS, GBFS, DWD, Autobahn, NINA und weitere) und legt jede Antwort verlustfrei im Rohspeicher ab |
 | `verarbeiter` | schreibt die Rohdaten nach ClickHouse: Fahrplan, Echtzeit, Meldungen, Anlagenstatus, Stammdaten |
-| `auskunft` | rekonstruiert Reisen („von A nach B ab T“) mit Soll, realistischem Reisenden und rückblickend bestmöglicher Ankunft; liefert Karte, Erkunden-Sicht, Abfrage-Editor und Zahlen als Weboberfläche |
+| `auskunft` | rekonstruiert Reisen („von A nach B ab T“) mit Soll, realistischem Reisenden und rückblickend bestmöglicher Ankunft; liefert die Schnittstellen und die gebaute Oberfläche aus [oepnvnet/frontend](https://github.com/oepnvnet/frontend) |
 | `gleise` | rechnet Strecken auf den Gleisen und Straßen von OpenStreetMap für die Karte |
 
 Alle Bausteine stecken in einem Programm (`cmd/fahrtenschreiber`). Der Befehl wählt den Dienst, etwa
@@ -58,8 +58,8 @@ Gute Einstiege:
 
 ## Eigene Instanz betreiben
 
-`docker compose` im Ordner `deploy` startet alle Dienste. Die Schritte stehen in
-[docs/betrieb.md](docs/betrieb.md). Beachte:
+`docker compose` im Ordner `deploy` startet alle Dienste, `deploy/oberflaeche.sh` holt die gebaute Oberfläche. Die
+Schritte stehen in [docs/betrieb.md](docs/betrieb.md). Beachte:
 
 - Für viele Quellen brauchst du eigene Zugangsdaten, etwa über den DB API Marketplace. Dieses Repository
   enthält keine Daten und keine Schlüssel. Zugangsdaten gehören in `deploy/.env`, die Datei liegt nie im Git.
@@ -78,7 +78,7 @@ Gute Einstiege:
 | [docs/entscheidungen.md](docs/entscheidungen.md) | Alle Entscheidungen mit Begründung |
 | [docs/superpowers/specs](docs/superpowers/specs) | Entwürfe der Teilprojekte |
 | [docs/recherche](docs/recherche) | Datenquellen, Namen, Quellenkatalog |
-| [PRODUCT.md](PRODUCT.md) und [DESIGN.md](DESIGN.md) | Zielgruppen, Haltung und Gestaltung der Oberfläche |
+| [PRODUCT.md](PRODUCT.md) | Zielgruppen und Haltung; die Gestaltung steht in [oepnvnet/style](https://github.com/oepnvnet/style) |
 | [CHANGELOG.md](CHANGELOG.md) | Änderungen je Version |
 
 ## Lizenz

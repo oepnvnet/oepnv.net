@@ -12,6 +12,7 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
 | Platte vergrößern | Platte im Hypervisor vergrößern, in der VM `sudo xfs_growfs /daten`, im laufenden Betrieb |
 | Zugangsdaten | nur in `deploy/.env` (Rechte 600) und im Passwortmanager des Betreibers, nie im Git |
 | Aktualisieren | auf dem Server in `deploy/` `sudo bash aktualisieren.sh` (siehe „Ausrollen und Wächter“) |
+| Oberfläche | `<Daten>/oberflaeche/aktuell`, geholt von `deploy/oberflaeche.sh` (siehe „Oberfläche“) |
 
 ## Einrichtung auf einem neuen Server
 
@@ -22,9 +23,10 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
    ```
 3. `deploy/.env.beispiel` nach `deploy/.env` kopieren und ausfüllen.
 4. `deploy/fahrtenschreiber.beispiel.toml` nach `deploy/fahrtenschreiber.toml` kopieren und Quellen einschalten, für die ein Zugang besteht.
-5. Prüfen und starten:
+5. Oberfläche holen, prüfen und starten:
    ```bash
    cd /srv/fahrtenschreiber/repo/deploy
+   sudo bash oberflaeche.sh
    docker compose run --rm sammler einstellungen
    docker compose up -d --build
    curl -s 127.0.0.1:8080/health
@@ -61,8 +63,8 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
   (`rohspeicher.zustand_sichern`; rund 0,5 MB/s statt 11 MB/s). Ein später doch wieder abgerufener Strom beginnt wie ein neuer;
   ein Absturz verliert höchstens fünf Minuten Gedächtnis und legt dann einzelne Antworten doppelt ab.
 - Ausrollen und Wächter (seit 18.10.2026): Alle Dienste lesen dieselbe `deploy/fahrtenschreiber.toml`, jeder mit dem Image vom Tag seiner letzten Erstellung. Ein neuer Schlüssel bricht Dienste mit altem Image beim nächsten Neustart ab („… ist eine unbekannte Einstellung“) und Docker startet sie im Minutentakt neu. So stand der Verarbeiter vom 17.10.2026 12:36 UTC (Beenden durch den Kernel wegen Speichermangels) bis zum 18.10.2026 20:26 UTC still, weil am 15.10. nur die Auskunft neu erstellt worden war (Schlüssel `auskunft.sperr_*`).
-  - **Ausrollen von GitHub:** Im Ordner `deploy` des Servers `sudo bash aktualisieren.sh` (ohne Angabe das höchste Tag `vX.Y.Z`) oder `sudo bash aktualisieren.sh v0.2.1` für einen bestimmten Stand, auch einen älteren. Das Skript holt die Tags von GitHub, bringt die Dateien auf den Stand des Tags (Dateien des Betreibers wie `deploy/.env` und `deploy/fahrtenschreiber.toml` bleiben), sichert das laufende Image als `fahrtenschreiber:vor-aktualisierung-<Zeitstempel>` (die letzten `AKTUALISIEREN_BILDER_BEHALTEN` bleiben, Vorgabe 3) und ruft `ausrollen.sh` auf. Beim ersten Lauf legt es im Ordner einen Git-Checkout an. Einstellungen: `AKTUALISIEREN_QUELLE` (Vorgabe `https://github.com/oepnvnet/server.git`, bei einem eigenen Fork dessen Adresse), `AKTUALISIEREN_AUSROLLEN` (`nein` holt nur die Dateien), `AKTUALISIEREN_BILD`, `AKTUALISIEREN_BILDER_BEHALTEN`, gesetzt in der Umgebung oder in `/etc/default/fahrtenschreiber-wachter`. Rückweg: `docker tag fahrtenschreiber:vor-aktualisierung-<Zeitstempel> fahrtenschreiber:lokal`, dann `sudo docker compose up -d --force-recreate` im Ordner `deploy`.
-  - **Ausrollen von Hand:** Dateien nach `/opt/fahrtenschreiber/repo` kopieren (`tar … | ssh fahrtenschreiber 'sudo tar -x -C /opt/fahrtenschreiber/repo --no-same-owner'`), dann im Ordner `deploy` `sudo bash ausrollen.sh`. Das Skript baut das Image, erstellt ALLE Dienste neu, die vom Stand der Dateien abweichen, prüft, dass jeder Container dasselbe Image nutzt und jede Statusseite gesund antwortet, kürzt den Build-Cache (`AUSROLLEN_CACHE`, Vorgabe 3 GB) und aktualisiert den Wächter. Es endet mit Fehler, wenn eine Prüfung scheitert.
+  - **Ausrollen von GitHub:** Im Ordner `deploy` des Servers `sudo bash aktualisieren.sh` (ohne Angabe das höchste Tag `vX.Y.Z`) oder `sudo bash aktualisieren.sh v0.2.1` für einen bestimmten Stand, auch einen älteren. Das Skript holt die Tags von GitHub, bringt die Dateien auf den Stand des Tags (Dateien des Betreibers wie `deploy/.env` und `deploy/fahrtenschreiber.toml` bleiben), sichert das laufende Image als `fahrtenschreiber:vor-aktualisierung-<Zeitstempel>` (die letzten `AKTUALISIEREN_BILDER_BEHALTEN` bleiben, Vorgabe 3) und ruft `ausrollen.sh` auf (das auch die Oberfläche holt). Beim ersten Lauf legt es im Ordner einen Git-Checkout an. Einstellungen: `AKTUALISIEREN_QUELLE` (Vorgabe `https://github.com/oepnvnet/server.git`, bei einem eigenen Fork dessen Adresse), `AKTUALISIEREN_AUSROLLEN` (`nein` holt nur die Dateien), `AKTUALISIEREN_BILD`, `AKTUALISIEREN_BILDER_BEHALTEN`, gesetzt in der Umgebung oder in `/etc/default/fahrtenschreiber-wachter`. Rückweg: `docker tag fahrtenschreiber:vor-aktualisierung-<Zeitstempel> fahrtenschreiber:lokal`, dann `sudo docker compose up -d --force-recreate` im Ordner `deploy`.
+  - **Ausrollen von Hand:** Dateien nach `/opt/fahrtenschreiber/repo` kopieren (`tar … | ssh fahrtenschreiber 'sudo tar -x -C /opt/fahrtenschreiber/repo --no-same-owner'`), dann im Ordner `deploy` `sudo bash ausrollen.sh`. Das Skript baut das Image, holt die Oberfläche (`oberflaeche.sh`, ein Fehler dabei lässt den bisherigen Stand stehen und bricht nicht ab), erstellt ALLE Dienste neu, die vom Stand der Dateien abweichen, prüft, dass jeder Container dasselbe Image nutzt und jede Statusseite gesund antwortet, kürzt den Build-Cache (`AUSROLLEN_CACHE`, Vorgabe 3 GB) und aktualisiert den Wächter. Es endet mit Fehler, wenn eine Prüfung scheitert.
   - **Wächter:** systemd-Timer `fahrtenschreiber-wachter` (alle 5 Minuten, `deploy/wachter.sh`; eingerichtet mit `installiere-wachter.sh`, das `ausrollen.sh` selbst aufruft). Je Lauf: (1) `docker compose up -d` gleicht jeden Dienst mit abweichendem Image oder abweichenden Dateien (compose.yml, `.env`) an, ein Dienst mit altem Image heilt sich so von selbst; (2) Meldung bei Neustartschleifen (mindestens `WACHTER_NEUSTARTS` Neustarts seit dem letzten Lauf), beim Beenden durch den Kernel (Speichermangel, gefunden im Kernel-Log) und bei Diensten, die nicht laufen oder fehlen; (3) Meldung, sobald ein Dienst `WACHTER_SPEICHER_PROZENT` (85) seiner Speichergrenze belegt, vor dem Beenden; (4) Meldung, wenn eine Statusseite (Sammler, Verarbeiter, Auskunft) zwei Läufe in Folge nicht gesund antwortet; Zustände melden auch ihr Ende („Behoben“). Meldungen gehen über den Befehl `fahrtenschreiber melde` an `benachrichtigung.ziele` (Mail), derselbe Befund höchstens alle sechs Stunden. Jede Meldung nennt Ursache und nächsten Schritt.
   - **Einstellungen:** `/etc/default/fahrtenschreiber-wachter` (Vorlage `deploy/wachter.beispiel`, alle Werte dort beschrieben). Wartung: `sudo touch /etc/fahrtenschreiber/wachter.aus` hält den Wächter an, Löschen der Datei setzt ihn fort. Beachten: Der Wächter startet Dienste, die jemand von Hand angehalten hat, und erstellt nach jeder Änderung an `.env` oder `compose.yml` die betroffenen Dienste neu (so geschah es bei den ersten Läufen). Probelauf ohne Meldungen: `sudo env WACHTER_TROCKEN=1 bash wachter.sh`; Verlauf: `sudo journalctl -u fahrtenschreiber-wachter`.
   - **Grenzen:** Ein echter Speichermangel lässt sich nicht von selbst beheben; Docker startet den Dienst neu und der Wächter meldet es mit dem Hinweis, `FS_<DIENST>_SPEICHER` in `deploy/.env` anzuheben (`GOMEMLIMIT` auf rund 80 Prozent der Grenze). In `compose.yml` liegt `GOMEMLIMIT` jedes Dienstes bei rund 80 Prozent von `mem_limit`.
@@ -304,7 +306,7 @@ und rückblickend bestmöglich.
   Roboter und Link-Vorschauen (`statistik.bots`) und Besucher mit „Do Not Track“ oder Global Privacy Control
   (`statistik.dnt`) zählen nicht. Die Adresse kommt aus der Kopfzeile `statistik.ip_kopf` (der Proxy setzt `X-Real-Ip`).
   Nach einem Neustart des Dienstes beginnt der Tag mit neuem Zufallswert; wer vorher und nachher kommt, zählt zweimal.
-- Gezählt wird: Besucher und Aufrufe der Startseite, Gerät (Mobil, Computer), Herkunft der Verweisung (nur der
+- Gezählt wird: Besucher und Aufrufe der Seiten (`/`, `/ort/…`, `/verbindung`, `/zahlen`), Gerät (Mobil, Computer), Herkunft der Verweisung (nur der
   Rechnername), gewählte Sichten, Modus (normal, Experte), ausgewählte Suchtreffer (nur der Treffer, nie der getippte Text),
   gefragte Verbindungen (nur Haltestellen mit Namen; Adressen und Koordinaten zählen ohne Namen), geöffnete Abfahrtstafeln,
   geteilte und geöffnete Teilen-Links und die Vorschau-Abrufe der Messenger, Einschalten von 3D.
@@ -380,17 +382,17 @@ und rückblickend bestmöglich.
 
 ## Suchmaschinen und Teilen
 
-- Startseite: Titel, Beschreibung, Kanon und Vorschau aus `editor.ansicht_name`, `editor.seo_titel`,
-  `editor.seo_beschreibung` und `editor.seo_adresse` (Platzhalter `%%…%%` in `app.html`, gesetzt beim Start),
+- Seiten der Oberfläche: Titel, Beschreibung, Kanon und Vorschau aus `editor.ansicht_name`, `editor.seo_titel`,
+  `editor.seo_beschreibung` und `editor.seo_adresse` (Platzhalter `%%…%%` in `index.html` der Oberfläche, gesetzt beim Ausliefern),
   `editor.quellcode_url` (Link „Quellcode“ in der Kopfzeile, neben dem Hinweis „Betrieben mit oepnv.net“; bei einer veränderten Fassung auf deren Quellcode setzen),
   dazu Open Graph, Twitter-Karte und strukturierte Daten (schema.org `WebApplication`). Vorschaubild der Startseite:
   `/vorschau.png` (der Tag, den die Anwendung beim Öffnen zeigt, für ganz Deutschland).
 - `/robots.txt` erlaubt alles und nennt `/sitemap.xml`; die Sitemap nennt die Startseite unter `seo_adresse`.
-- Teilen: Der Knopf oben rechts öffnet einen Dialog mit Vorschaubild und eigenem Text. Der Link
-  `/teilen/{z}` trägt die Ansicht und den Text als base64url-JSON (Feld `n`), höchstens `teilen_max_laenge` Zeichen;
-  den Anker (#…) sieht kein Server. Die Seite dahinter nennt Titel, Beschreibung und `og:image`
-  (`/teilen/{z}/vorschau.png`), steht auf `noindex` und leitet Menschen sofort in die Ansicht. Ein kaputter Link
-  führt auf `/`.
+- Teilen: Der Link `/teilen/{z}` trägt die Ansicht (Tage `v` und `b`, Toleranz `t`, Filter `f`) und einen eigenen Text
+  (Feld `n`) als base64url-JSON, höchstens `teilen_max_laenge` Zeichen. Die Seite dahinter nennt Titel, Beschreibung und
+  `og:image` (`/teilen/{z}/vorschau.png`), steht auf `noindex` und leitet Menschen sofort weiter: mit genau einem
+  Bahnhof oder einer Gemeinde als Filter nach `/ort/<Name>`, sonst auf `/`; ein einzelner Tag kommt als `?tag=` mit.
+  Ein kaputter Link führt auf `/`.
 - Vorschaubilder: 1200 × 630 PNG, gezeichnet in Go (`abfrage/teilbild.go`, Schrift Archivo unter SIL OFL in
   `abfrage/schrift/`). Im Speicher bis zu `teilen_bilder` Bilder; Zwischenspeichern für Browser und Netzwerke
   `teilen_cache_frisch` (Zeitraum bis heute) bzw. `teilen_cache_alt`. Der eigene Text wird von Steuerzeichen befreit,
@@ -539,12 +541,12 @@ Halt, ohne Namen der Bahnhöfe; nur Fahrten der Verkehrsklassen `iris_echtzeit_k
 die auf mehrere Fahrten passen, bleiben ungenutzt. Messung am 08.10.2026: von 6.545 Fernverkehrshalten ohne
 Echtzeit fanden 5.798 (89 %) ihre IRIS-Meldung, 41 waren mehrdeutig. In `ankunft.echtzeit_quelle` steht `iris`.
 
-## Startseite
+## Kennzahlen der Aufzeichnung
 
-https://oepnv.net/ zeigt Kennzahlen der Aufzeichnung: Datensätze und Platz je
+`GET /start/zahlen` liefert Kennzahlen der Aufzeichnung: Datensätze und Platz je
 Tabelle, Pünktlichkeit, Verspätung und Ausfälle der letzten `auskunft.startseite_tage` Tage
 (aus `ankunft`), Echtzeit je Quelle am laufenden Tag, aktive Autobahn-Baustellen und -Sperrungen,
-NINA-Warnungen. Die Zahlen kommen aus `GET /start/zahlen`; die Auskunft berechnet sie höchstens
+NINA-Warnungen. Die Auskunft berechnet sie höchstens
 jede `auskunft.startseite_takt` im Hintergrund neu. Aus zwei Messungen ergibt sich der Zuwachs je
 Sekunde, mit dem die Seite die Zähler live weiterzählt.
 
@@ -563,15 +565,37 @@ unverändert, weil die Zuordnung bei jeder Abfrage aus `linie` und `route_type` 
 
 ## Oberfläche
 
-- `/` Normalansicht: hell, in Sätzen (Warum es hakt, Wo Verspätung entsteht, Wann es gut läuft, So kommst du gut an); Daten aus `/erkunden/abfrage` und `/muster/*`.
-- `/karte` Expertenmodus: eine Karte mit dem Umschalter Lage · Erkunden · Abfrage (`?ansicht=erkunden|abfrage`). Erkunden und Abfrage laufen eingebettet in der Werkbank; `/erkunden` und `/editor` leiten ohne Einbettung dorthin um, ein geteilter Erkunden-Link behält seinen Zustand (`&e=`).
-- Rahmen und Kopfleiste: `/gestalt/rahmen.css`, `/gestalt/rahmen.js`; Panel „Der Tag“: `/gestalt/tag.js`; gemeinsamer Datenteil: `/gestalt/gemeinsam.js`. Gestaltung in `DESIGN.md`.
-- Die CSP (`auskunft.oeffentlich_csp`) braucht `child-src 'self'` für die Werkbank.
-- Frühere Adressen `/entwurf/*` leiten auf `/` um.
+Die Oberfläche ist ein eigenes Projekt: https://github.com/oepnvnet/frontend (Svelte), gestaltet mit
+https://github.com/oepnvnet/style. `npm run build` baut sie zu statischen Dateien in `dist/`; die Auskunft liefert sie
+aus dem Ordner `auskunft.oberflaeche_ordner` (Vorgabe `/oberflaeche/aktuell`), am internen wie am öffentlichen Port.
+
+| Adresse | Antwort |
+|---|---|
+| `/`, `/ort/<Name>`, `/verbindung`, `/zahlen` | `index.html` mit gesetzten Platzhaltern, `Cache-Control: no-cache`; was gewählt ist, steht hinter dem Fragezeichen |
+| `/assets/…` | Dateien mit Hash im Namen, `Cache-Control: public, max-age=31536000, immutable` |
+| `/favicon.svg` und andere Dateien der obersten Ebene | unverändert, `Cache-Control: no-cache` |
+| `/editor`, `/erkunden`, `/karte` (302), `/entwurf/…` (301) | Weiterleitung auf `/`; `/karte/…` bleiben Schnittstellen |
+
+- Die Daten kommen aus den Schnittstellen unter `/start/`, `/erkunden/`, `/muster/`, `/karte/`, `/reise/`, `/editor/` und
+  `/teilen/`. Die Oberfläche meidet `/reise`, das am internen Port die Reise als JSON liefert.
+- Die Auskunft prüft je Anfrage, ob sich `index.html` geändert hat, und liest sie dann neu. Ein neu entpackter Stand gilt
+  ohne Neustart.
+- Fehlt `index.html`, startet die Auskunft trotzdem und schreibt eine Warnung ins Log („Die Oberfläche fehlt: …“). Die
+  Seiten antworten dann mit 503 und demselben Satz, die Schnittstellen laufen weiter.
+- Ausrollen: `deploy/oberflaeche.sh` holt `frontend.tar.gz` aus dem neuesten Release von `oepnvnet/frontend`
+  (`OBERFLAECHE_QUELLE`), entpackt es nach `${FS_DATEN}/oberflaeche/stand-<Zeit>` und hängt den Verweis `aktuell` in einem
+  Schritt auf den neuen Stand. Die letzten `OBERFLAECHE_BEHALTEN` Stände (2) bleiben liegen, damit offene Seiten ihre
+  Dateien finden. Misslingt der Abruf, bleibt der bisherige Stand. `ausrollen.sh` ruft das Skript bei jedem Ausrollen
+  auf; eine neue Oberfläche allein: `sudo bash oberflaeche.sh` im Ordner `deploy`. `compose.yml` bindet
+  `${FS_DATEN}/oberflaeche` schreibgeschützt unter `/oberflaeche` ein.
+- Das Archiv `frontend.tar.gz` enthält den Inhalt von `dist/` mit `index.html` auf oberster Ebene
+  (`tar -czf frontend.tar.gz -C dist .`).
+- Einige Abschnitte unten nennen noch Sichten, Knöpfe und Fenster der früher eingebetteten Seite (Expertenmodus, Sicht
+  „Zahlen“, Erkunden, Abfrage-Editor). Ihre Schnittstellen und Einstellungen gelten weiter.
 
 ## Verspätungskarte
 
-Die Auskunft liefert unter `/karte` eine Karte mit echten Daten: Bahnhöfe und
+Die Auskunft liefert unter `/karte/…` die Daten einer Karte: Bahnhöfe und
 Halte nach mittlerer Verspätung, Abschnitte zwischen zwei Halten nach
 Verspätungszuwachs, dazu Autobahn-Baustellen und NINA-Warnungen. Die Grundkarte
 ist im Bedienfeld wählbar (`karte_stile`): OpenFreeMap (OpenStreetMap, weltweit)
@@ -579,14 +603,14 @@ ist die Vorgabe, im Dunkelmodus die dunkle Variante (`karte_stil_dunkel`);
 basemap.de (BKG) zeigt nur Deutschland. Die Wahl merkt sich der Browser. Bis Zoomstufe 8 zeigt die Karte Züge und S-Bahnen, darüber
 auch U-Bahn, Tram und Bus.
 
-**Öffentlich:** Ein Reverse-Proxy beendet TLS und leitet zum Port 8083 der Auskunft. Dieser Port liefert nur `/karte`, `/karte/*` und `/editor`, dazu
+**Öffentlich:** Ein Reverse-Proxy beendet TLS und leitet zum Port 8083 der Auskunft. Dieser Port liefert die Oberfläche und ihre Schnittstellen, dazu
 Sicherheitsköpfe (`auskunft.oeffentlich_csp`); `/reise`, `/health` und `/metrics`
 gibt es nur intern auf Port 8082. Der Port 8083 wird in `.env` mit
 `FS_AUSKUNFT_OEFFENTLICH=0.0.0.0:8083` freigegeben (Vorgabe `127.0.0.1:8083`).
 
 **Länder-Sperre** (seit 15.10.2026, `auskunft.sperr_*`): Besucher aus den Ländern in `auskunft.sperr_laender` bekommen am öffentlichen Port 403 mit `sperr_text`. Die Netze eines Landes holt die Auskunft aus den Listen von ipdeny.com (`sperr_quelle_v4`, `sperr_quelle_v6`), legt sie in `sperr_ordner` ab (auf dem Server `/tage/sperrlisten`) und holt sie alle `sperr_auffrischen` neu; misslingt ein Abruf, gilt die bisherige Liste weiter, eine Fehlerseite ersetzt sie nie. Die Adresse des Besuchers steht in der Kopfzeile `sperr_ip_kopf` (der Proxy setzt `X-Real-Ip`). Zähler `fahrtenschreiber_sperre_abgewiesen_total{land}` und `fahrtenschreiber_sperre_netze{land,familie}` auf Port 8082 unter `/metrics`; Log „Sperrliste geladen“. Weitere Länder: Code in `sperr_laender` ergänzen und die Auskunft neu starten. Eigene Adressen, die immer durchkommen sollen, in `sperr_ausnahmen`. Die Listen sind nach Ländern geführt und nie ganz genau: ein Besucher mit VPN außerhalb des Landes kommt durch, selten trifft es Adressen in anderen Ländern.
 
-**Adresse https://oepnv.net:** Die Instanz von oepnv.net zeigt nur Karte und Editor. Die Schreibweisen `opnv.net`, `www.opnv.net` und `www.oepnv.net` leiten dauerhaft (308) mit Pfad und Query auf `oepnv.net` weiter.
+**Adresse https://oepnv.net:** Die Schreibweisen `opnv.net`, `www.opnv.net` und `www.oepnv.net` leiten dauerhaft (308) mit Pfad und Query auf `oepnv.net` weiter.
 
 Die Schieberegler für Tag und Uhrzeit beginnen beim ersten Abruf der Echtzeit
 (`aufzeichnung_ab` in `/karte/konfig`, 06.10.2026, 02:09). Abspielen hält bei der aktuellen Zeit an
@@ -615,7 +639,7 @@ Aufruf vom Arbeitsplatz über einen Tunnel (auch für die internen Pfade):
 ssh -N -L 18082:127.0.0.1:8082 fahrtenschreiber
 ```
 
-Danach `http://127.0.0.1:18082/karte` öffnen.
+Danach `http://127.0.0.1:18082/` öffnen.
 
 | Pfad | Liefert |
 |---|---|
@@ -719,7 +743,7 @@ Eine Runde von Hand: `docker compose run --rm --no-deps strassen gleise -netz st
 
 ## Erkunden
 
-https://oepnv.net/erkunden zeigt den gewählten Ausschnitt (Zeitraum, Filter als Chips)
+Die Schnittstellen unter `/erkunden/` liefern den gewählten Ausschnitt (Zeitraum, Filter als Chips)
 mit Kacheln (Pünktlichkeit, Verspätung, Ausfälle, Halte, Echtzeitanteil), Verlauf je Tag oder Stunde und
 Bestenlisten je Dimension (`editor.erkunden_dimensionen`). Klick auf einen Wert filtert, mit Umschalttaste
 schließt er aus; der Zustand steht in der Adresse. Reiter „Karte“ (Bahnhöfe, Farbe nach Kennzahl) und
@@ -770,7 +794,7 @@ Umstellung (Plan 4, Phase 3).
 
 ## Abfrage-Editor
 
-https://oepnv.net/editor beantwortet Fragen zu Pünktlichkeit,
+Die Schnittstellen unter `/editor/` beantworten Fragen zu Pünktlichkeit,
 Verspätung und Ausfällen, aufgeteilt nach bis zu `editor.max_dimensionen` Dimensionen (Vorgabe 5): Tag, Monat,
 Kalenderwoche, Stunde, Tageszeit, Wochentag, Werktag, Uhrzeit, Verkehrsmittel, Gattung, Fern- oder Nahverkehr,
 Betreiber, Linie, Bahnhof, Richtung, Bundesland, Kreis, Gemeinde, Tagesart, Feiertag, Schulferien, Wetterwarnung, Wetterereignis, Lage im Laufweg, Status des Halts, Verspätungsklasse, Vorlauf der

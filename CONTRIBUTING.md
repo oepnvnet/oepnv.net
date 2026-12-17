@@ -51,7 +51,8 @@ Tests mit weiteren Voraussetzungen (Netz, große Dateien) nennen ihre Umgebungsv
 | `internal/sammler`, `internal/abruf`, `internal/quellen` | Abruf der Datenquellen |
 | `internal/verarbeitung` | Parser und Schreiben nach ClickHouse |
 | `internal/rekonstruktion` | Reisen rekonstruieren |
-| `internal/editor`, `internal/abfrage` | Weboberfläche und Abfrage-Editor |
+| `internal/oberflaeche` | liefert die gebaute Oberfläche aus [oepnvnet/frontend](https://github.com/oepnvnet/frontend) aus |
+| `internal/abfrage` | Schnittstellen für Erkunden, Abfrage-Editor, Muster und Teilen |
 | `deploy` | Docker, Compose, Beispielkonfiguration, Wächter |
 | `docs` | Betrieb, Entscheidungen, Entwürfe, Recherche |
 

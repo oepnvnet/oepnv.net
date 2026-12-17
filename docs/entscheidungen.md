@@ -3,6 +3,16 @@
 Fortlaufendes Protokoll der Entscheidungen des Maintainers, neueste oben. Jede
 Entscheidung nennt Datum, Frage, Wahl und Begründung.
 
+## 17.12.2026 · Oberfläche als eigenes Projekt
+
+Entscheidung des Maintainers: Die eingebettete Oberfläche entfällt, die neue lebt in https://github.com/oepnvnet/frontend.
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E30 | Auslieferung | gebaute Dateien aus einem Ordner auf der Platte (`auskunft.oberflaeche_ordner`), nicht im Programm eingebettet | die Oberfläche hat einen eigenen Build und eigene Versionen; ein neuer Stand braucht keinen Neustart |
+| E31 | Ausrollen | `deploy/oberflaeche.sh` holt `frontend.tar.gz` aus dem neuesten Release von `oepnvnet/frontend`, je Stand ein Ordner, Verweis `aktuell` | Wechsel in einem Schritt; der vorige Stand bleibt für offene Seiten |
+| E32 | Teilen-Links | Ziel aus den geprüften Werten: ein Bahnhof oder eine Gemeinde nach `/ort/<Name>`, sonst `/`, ein Tag als `?tag=` | die neue Oberfläche liest keinen Zustand aus dem Anker |
+
 ## 08.10.2026 · Plattenplatz: ZIPs inhaltsgleich, gtfs.de-Echtzeit aus, Faktentabelle je Tag
 
 Auftrag des Maintainers: „guckmal ob du die daten irgendwie besser deduplizieren kannst“, dann „2x ja - und ja

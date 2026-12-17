@@ -17,7 +17,7 @@ Der Einstieg erzählt für alle; dahinter liegt das volle Werkzeug, ohne Seitenw
 
 ## Product Purpose
 
-fahrtenschreiber zeichnet den öffentlichen Verkehr in Deutschland lückenlos auf (Sollfahrplan, Echtzeit, Ausfälle, Gleiswechsel, Meldungen, Aufzugsstörungen). Ziel (Maintainer, 08.10.2026): **verstehen, warum es hakt, und Muster erkennen, mit denen man trotzdem das Beste herausholt.** Es geht ausdrücklich nicht darum, die Bahn oder Verkehrsunternehmen an den Pranger zu stellen.
+oepnv.net zeichnet den öffentlichen Verkehr in Deutschland lückenlos auf (Sollfahrplan, Echtzeit, Ausfälle, Gleiswechsel, Meldungen, Aufzugsstörungen). Ziel (Maintainer, 08.10.2026): **verstehen, warum es hakt, und Muster erkennen, mit denen man trotzdem das Beste herausholt.** Es geht ausdrücklich nicht darum, die Bahn oder Verkehrsunternehmen an den Pranger zu stellen.
 
 Die vier Leitfragen:
 1. Warum hakt es? (Ursachen: Folgeverspätung, Engpässe, Bau, Technik, Wetter, Einwirkung von außen)
@@ -33,16 +33,16 @@ Eigene, vollständige Aufzeichnung aller Verkehrsmittel bundesweit (DELFI, IRIS,
 
 ## Operating Context
 
-- Öffentlich unter https://oepnv.net; die Auskunft liefert die Seiten aus dem Go-Programm aus (`internal/editor/web`).
-- Bisherige Flächen: Startseite mit Kennzahlen, Verspätungskarte mit Abspielen über den Tag, Erkunden (Kacheln, Verlauf, Bestenlisten, Karte, Pivot), Abfrage-Editor mit Sätzen und Vorlagen.
-- Zustand steckt in der URL (Hash), Links lassen sich teilen.
+- Öffentlich unter https://oepnv.net. Die Oberfläche ist ein eigenes Projekt (https://github.com/oepnvnet/frontend); die Auskunft liefert ihre gebauten Dateien aus und beantwortet die Schnittstellen.
+- Seiten: Überblick (`/`), Ort (`/ort/<Name>`), Reise (`/verbindung`), Zahlen (`/zahlen`).
+- Was gewählt ist, steht hinter dem Fragezeichen der Adresse; Links lassen sich teilen.
 
 ## Capabilities and Constraints
 
 - Kennzahlen: Pünktlichkeit (Toleranz einstellbar), mittlere Verspätung, 90-%-Wert, Ausfallquote, Anteil mit Echtzeit, Zahl der Halte.
 - Rund 30 Dimensionen: Gattung, Linie, Zug- oder Fahrtnummer, Bahnhof, Bundesland, Landkreis, Gemeinde, Tageszeit, Wochentag, Tagesart, Feiertag, Ferien, Wetterwarnung, Echtzeitquelle und weitere; Suche nach Linien auch über Halt und Ort.
 - Karte: Verspätung je Bahnhof und Abschnitt auf OSM-Gleisen, Prognose für die Zukunft, Durchfahrten, Autobahn-Baustellen, NINA-Warnungen; ODbL- und DELFI-Namensnennung ist Pflicht.
-- **Stack:** einfache HTML-Dateien ohne Build-Schritt, ausgeliefert vom Go-Programm; Bibliotheken per CDN (MapLibre, Perspective). Kein npm/Bundler.
+- **Stack:** Svelte 5 mit Vite in https://github.com/oepnvnet/frontend, Bausteine aus https://github.com/oepnvnet/style; `npm run build` erzeugt statische Dateien, die die Auskunft ausliefert.
 - **Zwei Modi (Vorgabe des Maintainers):** Normalansicht hell, einfach, wenige Zahlen, Sätze statt Tabellen. Ein Schalter öffnet den Expertenmodus: dunkel, alle Zahlen, Filter, Pivot und Satz-Editor. Der Wechsel wirkt wie ein Head-up-Display, das einfährt: weich und filmisch, ausdrücklich ohne Kitsch („lieber etwas weniger, dafür smooth“, 08.10.2026). Am 11.10.2026: „mach das umschalten auf den experten modus dramatischer“.
 - **Mobil voll nutzbar.**
 - Bestehende Adressen `/karte`, `/erkunden`, `/editor` sind keine Pflicht (der Maintainer hat sie nicht als Vorgabe gewählt); Weiterleitungen sind erlaubt.
@@ -50,7 +50,7 @@ Eigene, vollständige Aufzeichnung aller Verkehrsmittel bundesweit (DELFI, IRIS,
 
 ## Brand Commitments
 
-- Name „ÖPNV Fahrtenschreiber“ (seit 11.10.2026, Einstellung `editor.ansicht_name`), als Wortmarke „ÖPNV“ klein und gesperrt vor „Fahrten“ + „schreiber“.
+- Name „oepnv.net“ (Einstellung `editor.ansicht_name`); Marke und Gestaltung in https://github.com/oepnvnet/style.
 - Sprache Deutsch, sachlich, Du-Form gegenüber dem Maintainer; Texte ohne Negativabgrenzungen („X, nicht Y“).
 - Haltung nach außen (Suchmaschinen, Teilen, Vorschaubilder; Vorgabe des Maintainers vom 12.10.2026): „Lass die Daten sprechen“ (`editor.seo_motto`). Bus und Bahn fahren meist zuverlässig, schlecht läuft es punktuell und oft nur gefühlt; die Texte zeigen, was die Aufzeichnung zeigt, ohne Verspätungen in den Vordergrund zu rücken. Zahlen positiv lesen: „9 von 10 waren pünktlich“.
 

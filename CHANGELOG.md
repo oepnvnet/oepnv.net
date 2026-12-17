@@ -5,6 +5,19 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Die Oberfläche ist jetzt ein eigenes Projekt (https://github.com/oepnvnet/frontend). Die Auskunft liefert ihre gebauten
+  Dateien aus dem Ordner `auskunft.oberflaeche_ordner` (Vorgabe `/oberflaeche/aktuell`): `/`, `/ort/<Name>`,
+  `/verbindung` und `/zahlen` bekommen `index.html`, dazu `/assets/` und `/favicon.svg`. Ein neuer Stand gilt ohne
+  Neustart; fehlt er, antworten die Seiten mit 503 und einem Hinweis. Die eingebettete Seite unter `/gestalt/` entfällt,
+  `/editor`, `/erkunden`, `/karte` und `/entwurf/` führen auf `/`.
+- Neu: `deploy/oberflaeche.sh` holt `frontend.tar.gz` aus dem neuesten Release von `oepnvnet/frontend` und legt es nach
+  `${FS_DATEN}/oberflaeche`; `ausrollen.sh` ruft es bei jedem Ausrollen auf, `compose.yml` bindet den Ordner in die
+  Auskunft ein. Einstellungen: `OBERFLAECHE_QUELLE`, `OBERFLAECHE_BEHALTEN`.
+- Teilen-Links führen mit genau einem Bahnhof oder einer Gemeinde nach `/ort/<Name>`, sonst auf `/`; der Feed der
+  Aufzüge und Rolltreppen verlinkt `/ort/<Bahnhof>`.
+- `statistik.ohne_dauer` nennt die neuen Muster (`GET /assets/`, `GET /{datei}`, die Seiten) statt `GET /gestalt/`. Wer
+  den Wert in `fahrtenschreiber.toml` gesetzt hat, passt ihn an.
+
 ## 0.3.3 (17.12.2026)
 
 ## 0.3.2 (17.12.2026)
