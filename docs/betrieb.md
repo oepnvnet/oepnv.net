@@ -1746,7 +1746,8 @@ Die Entscheidungen stehen in `docs/entscheidungen.md` (E60 bis E68).
    /konfig/fahrtenschreiber.toml -quelle dwd_radolan` (Vorgabe `-von` = `umwelt.ab`, `-bis` = gestern; `-pause`
    Abstand zwischen zwei Abrufen, Vorgabe aus `max_pro_minute` der Quelle, mindestens 1 s). Der Nachtrag legt jede
    Antwort unter `<rohspeicher.pfad>/<quelle>.nachtrag/` ab; ein zweiter Lauf setzt fort und überspringt, was schon da
-   ist, eine Sperrdatei verhindert zwei Läufe zugleich. Auf 429 wartet er nach `Retry-After` und fragt erneut.
+   ist (Dateien ohne Zeit im Namen, etwa „recent“ des DWD, holt er wieder, wenn sie vor dem Tag nach `-bis` abgerufen
+   wurden), eine Sperrdatei verhindert zwei Läufe zugleich. Auf 429 wartet er nach `Retry-After` und fragt erneut.
    Quellen mit `nachtrag_kuerzen = "csv"` (DWD 10 Minuten: `recent` hält rund 500 Tage je Station) legen nur die
    Zeilen ab `-von` ab.
 2. `[quellen.<name>] aktiv = true` je Quelle; der Sammler ruft sie nach ihrem Zeitplan ab (`uhrzeiten`, siehe unten).
