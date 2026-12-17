@@ -136,7 +136,11 @@ func (a *Auskunft) Aktualisiere(ctx context.Context) error {
 				return err
 			}
 		}
+		// Musterindex für Tafel, Karte und Suche, bevor die erste Anfrage kommt; neben den Fußwegen gebaut (je rund 1,3 s)
+		indexFertig := make(chan struct{})
+		go func() { p.index(); close(indexFertig) }()
 		n := NeuesNetz(p, a.e)
+		<-indexFertig
 		if a.e.SpeicherZurueckgeben {
 			defer debug.FreeOSMemory() // nach dem Tausch: der alte Fahrplan ist dann frei
 		}

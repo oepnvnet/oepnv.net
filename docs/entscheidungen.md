@@ -11,6 +11,7 @@ Messung des Betriebs am 17.12.2026: Neustart 48 s, davon 23 s Fahrplan; Bahntafe
 | # | Punkt | Festlegung | Grund |
 |---|---|---|---|
 | E33 | Fahrplan nach dem Neustart | vorbereiteter Fahrplan als Datei neben den Tagesdateien, gültig je Version und Einstellungen der Vorbereitung; ClickHouse nur bei neuer Version | aus ClickHouse 17 bis 20 s und 4,6 GiB gelesen, aus der Datei 2,2 s; dasselbe Muster wie die Tagesdateien, keine neue Einstellung |
+| E34 | Fahrten an einem Bahnhof und im Zeitfenster | Index nach Haltemuster für den ganzen Fahrplan (Fahrten je Muster nach erster Abfahrt, Muster je Bahnhof) plus Bitliste je Tag, statt einer Liste je Tag und Halt | 294.000 Muster statt 40 Mio. Halte: 50 MiB für alle Tage; eine Liste je Halt und Tag hätte 16,5 Mio. Einträge je Tag gebraucht. Tafel 230 → 3 ms |
 
 ## 17.12.2026 · Oberfläche als eigenes Projekt
 

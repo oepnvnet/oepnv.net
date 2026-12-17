@@ -17,6 +17,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -117,29 +119,37 @@ func BenchmarkAufnahmeBahntafel(b *testing.B) {
 		if _, err := a.Bahntafel(context.Background(), name, t, "ab", "", nil); err != nil { // lädt die Tage
 			b.Fatal(err)
 		}
-		b.Run(name, func(b *testing.B) {
-			for b.Loop() {
-				if _, err := a.Bahntafel(context.Background(), name, t, "ab", "", nil); err != nil {
-					b.Fatal(err)
+		for _, aus := range []bool{true, false} {
+			b.Run(fmt.Sprintf("%s/ohne_index=%v", name, aus), func(b *testing.B) {
+				musterIndexAus = aus
+				defer func() { musterIndexAus = false }()
+				for b.Loop() {
+					if _, err := a.Bahntafel(context.Background(), name, t, "ab", "", nil); err != nil {
+						b.Fatal(err)
+					}
 				}
-			}
-		})
+			})
+		}
 	}
 }
 
 func BenchmarkAufnahmeKartenlage(b *testing.B) {
 	a := aufnahmeAuskunft(b)
 	t := aufnahmeZeit(b, a, "2026-12-15 13:37")
-	b.Run("ganz Deutschland, ohne Zwischenspeicher", func(b *testing.B) {
-		for b.Loop() {
-			a.karte.mu.Lock()
-			a.karte.lagen, a.karte.reihe = map[kartenSchluessel]*Kartenlage{}, nil
-			a.karte.mu.Unlock()
-			if _, err := a.Kartenlage(context.Background(), t, true, verkehrAus("")); err != nil {
-				b.Fatal(err)
+	for _, aus := range []bool{true, false} {
+		b.Run(fmt.Sprintf("ganz Deutschland, ohne Zwischenspeicher/ohne_index=%v", aus), func(b *testing.B) {
+			musterIndexAus = aus
+			defer func() { musterIndexAus = false }()
+			for b.Loop() {
+				a.karte.mu.Lock()
+				a.karte.lagen, a.karte.reihe = map[kartenSchluessel]*Kartenlage{}, nil
+				a.karte.mu.Unlock()
+				if _, err := a.Kartenlage(context.Background(), t, true, verkehrAus("")); err != nil {
+					b.Fatal(err)
+				}
 			}
-		}
-	})
+		})
+	}
 }
 
 func BenchmarkAufnahmeReiseEinzeln(b *testing.B) {
@@ -148,11 +158,135 @@ func BenchmarkAufnahmeReiseEinzeln(b *testing.B) {
 	if _, err := a.Reise(context.Background(), "Kassel Hbf", "Göttingen", ab); err != nil {
 		b.Fatal(err)
 	}
-	for b.Loop() {
-		if _, err := a.Reise(context.Background(), "Kassel Hbf", "Göttingen", ab); err != nil {
-			b.Fatal(err)
+	for _, aus := range []bool{true, false} {
+		b.Run(fmt.Sprintf("ohne_index=%v", aus), func(b *testing.B) {
+			musterIndexAus = aus
+			defer func() { musterIndexAus = false }()
+			for b.Loop() {
+				if _, err := a.Reise(context.Background(), "Kassel Hbf", "Göttingen", ab); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// aufnahmeAntworten berechnet Tafeln, Fahrten an Halten und Kartenlagen für eine feste Auswahl von Bahnhöfen und
+// Zeiten und schreibt sie zeilenweise als JSON nach w.
+func aufnahmeAntworten(tb testing.TB, a *Auskunft, w io.Writer) {
+	p := a.p
+	namen := map[string]bool{}
+	for h := range p.Halte {
+		namen[p.Halte[ort(p, int32(h))].Name] = true
+	}
+	alle := make([]string, 0, len(namen))
+	for n := range namen {
+		alle = append(alle, n)
+	}
+	slices.Sort(alle)
+	var auswahl []string
+	for i := 0; i < len(alle); i += max(1, len(alle)/80) {
+		auswahl = append(auswahl, alle[i])
+	}
+	auswahl = append(auswahl, "Hamburg Hbf", "Köln Hbf", "Berlin Hbf", "München Hbf", "Göttingen", "Kassel Hbf", "Frankfurt (Main) Hbf")
+	zeiten := []string{"2026-12-14 00:10", "2026-12-14 06:30", "2026-12-15 08:00", "2026-12-15 17:45", "2026-12-15 23:50"}
+	enc := json.NewEncoder(w)
+	ctx := context.Background()
+	for _, z := range zeiten {
+		t := aufnahmeZeit(tb, a, z)
+		for _, name := range auswahl {
+			for _, art := range []string{"ab", "an"} {
+				for _, wissen := range []string{"", "stand"} {
+					for _, verkehr := range []map[string]bool{nil, verkehrAus("zug,sbahn")} {
+						tafel, err := a.Bahntafel(ctx, name, t, art, wissen, verkehr)
+						if err != nil {
+							enc.Encode(map[string]any{"tafel": name, "zeit": z, "fehler": err.Error()})
+							continue
+						}
+						enc.Encode(map[string]any{"tafel": name, "zeit": z, "art": art, "wissen": wissen, "verkehr": verkehr != nil, "antwort": tafel})
+					}
+				}
+			}
+		}
+		for _, ist := range []bool{true, false} {
+			k, err := a.Kartenlage(ctx, t, ist, verkehrAus(""))
+			if err != nil {
+				tb.Fatal(err)
+			}
+			halte, kanten, nh, nk := k.GeoJSON([4]float64{-180, -90, 180, 90}, 1<<30, 0)
+			enc.Encode(map[string]any{"karte": z, "ist": ist, "halte": geordnet(halte["features"]), "kanten": geordnet(kanten["features"]), "nh": nh, "nk": nk})
+			halte, kanten, nh, nk = k.GeoJSON([4]float64{9.8, 53.45, 10.15, 53.65}, 1<<30, 11)
+			enc.Encode(map[string]any{"karte_hamburg": z, "ist": ist, "halte": geordnet(halte["features"]), "kanten": geordnet(kanten["features"]), "nh": nh, "nk": nk})
+		}
+		for _, paar := range [][2]string{{"Kassel Hbf", "Göttingen"}, {"Hamburg Hbf", "Berlin Hbf"}, {"Köln Hbf", "Frankfurt (Main) Hbf"}, {"München Hbf", "Augsburg Hbf"}} {
+			ant, err := a.Reise(ctx, paar[0], paar[1], t)
+			if err != nil {
+				enc.Encode(map[string]any{"reise": paar, "zeit": z, "fehler": err.Error()})
+				continue
+			}
+			enc.Encode(map[string]any{"reise": paar, "zeit": z, "antwort": ant})
+		}
+		for i, name := range auswahl {
+			if i%10 != 0 {
+				continue
+			}
+			for h := range p.Halte {
+				if p.Halte[h].Name == name && p.Halte[h].Station < 0 {
+					n, liste, err := a.HaltFahrten(ctx, p.Halte[h].ID, t, true, verkehrAus(""))
+					if err != nil {
+						tb.Fatal(err)
+					}
+					enc.Encode(map[string]any{"halt": p.Halte[h].ID, "zeit": z, "name": n, "fahrten": geordnet(liste)})
+					break
+				}
+			}
 		}
 	}
+}
+
+// geordnet gibt die Elemente einer Liste als JSON in fester Reihenfolge: Gleichstände in Sortierungen und Maps
+// ordnen sonst bei jedem Lauf anders.
+func geordnet[T any](liste T) []string {
+	b, _ := json.Marshal(liste)
+	var roh []json.RawMessage
+	json.Unmarshal(b, &roh)
+	aus := make([]string, len(roh))
+	for i, x := range roh {
+		aus[i] = string(x)
+	}
+	slices.Sort(aus)
+	return aus
+}
+
+// TestAufnahmeMusterIndexGleich vergleicht Tafeln, Fahrten an Halten und Kartenlagen mit und ohne Musterindex.
+func TestAufnahmeMusterIndexGleich(t *testing.T) {
+	a := aufnahmeAuskunft(t)
+	antworten := func(aus bool) []string {
+		musterIndexAus = aus
+		defer func() { musterIndexAus = false }()
+		a.karte.mu.Lock()
+		a.karte.lagen, a.karte.reihe = map[kartenSchluessel]*Kartenlage{}, nil
+		a.karte.mu.Unlock()
+		var b strings.Builder
+		aufnahmeAntworten(t, a, &b)
+		return strings.Split(b.String(), "\n")
+	}
+	alt, neu := antworten(true), antworten(false)
+	if len(alt) != len(neu) {
+		t.Fatalf("%d Antworten statt %d", len(neu), len(alt))
+	}
+	falsch := 0
+	for i := range alt {
+		if alt[i] != neu[i] {
+			if falsch++; falsch <= 3 {
+				t.Errorf("Antwort %d weicht ab:\nohne Index %.600s\nmit Index  %.600s", i, alt[i], neu[i])
+			}
+		}
+	}
+	if falsch > 0 {
+		t.Fatalf("%d von %d Antworten weichen ab", falsch, len(alt))
+	}
+	t.Logf("%d Antworten gleich", len(alt))
 }
 
 func BenchmarkAufnahmeFahrplanDatei(b *testing.B) {
@@ -165,7 +299,10 @@ func BenchmarkAufnahmeFahrplanDatei(b *testing.B) {
 		}
 		lesen := time.Since(start)
 		NeuesNetz(p, a.e)
+		netz := time.Since(start) - lesen
+		baueMusterIndex(p)
 		b.ReportMetric(lesen.Seconds(), "s_lesen")
-		b.ReportMetric((time.Since(start) - lesen).Seconds(), "s_netz")
+		b.ReportMetric(netz.Seconds(), "s_netz")
+		b.ReportMetric((time.Since(start) - lesen - netz).Seconds(), "s_index")
 	}
 }

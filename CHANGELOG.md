@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Die Bahntafel antwortet in 1,4 bis 3,7 ms statt 0,22 bis 0,24 s (gemessen mit dem Fahrplan vom Dezember 2026), die
+  Kartenlage für ganz Deutschland in 0,27 statt 0,43 s: ein Index nach Haltemuster findet die Fahrten, die einen
+  Bahnhof bedienen oder im Zeitfenster fahren, statt alle Fahrten des Tages durchzugehen. Er belegt 50 MiB.
+
 ## 0.3.15 (17.12.2026)
 
 - Die Auskunft legt den vorbereiteten Fahrplan neben die Tagesdateien (`auskunft.tag_dateien`) und liest ihn nach einem
