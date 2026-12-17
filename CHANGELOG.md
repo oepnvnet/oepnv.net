@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.10.0 (17.12.2026)
+
 - `GET /muster/zahlen`: je Gattung die geplante Strecke (`km_geplant`, `km_gefahren` ohne Ausfälle, Länge einer Fahrt im
   Mittel und Median, Abstand der Halte, Reisegeschwindigkeit laut Plan, Anteil entlang Gleis oder Straße gemessen),
   dazu `laengen_stufen` (Pünktlichkeit nach Länge der Fahrt, `editor.zahlen_strecke_stufen_km`) und `drittel`
