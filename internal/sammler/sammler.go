@@ -35,6 +35,34 @@ type Sammler struct {
 	reg       *prometheus.Registry
 	melder    status.Melder
 	client    *abruf.Client
+
+	zustandBytes     prometheus.Gauge
+	zustandEintraege prometheus.Gauge
+	zustandDauer     prometheus.Observer
+}
+
+// sichereZustand schreibt das Gedächtnis des Abrufs und hält Größe und Dauer in den Metriken fest.
+func (s *Sammler) sichereZustand() error {
+	beginn := time.Now()
+	z := s.client.Zustand()
+	if err := abruf.SichereZustand(s.zustandDatei(), z); err != nil {
+		return err
+	}
+	s.zustandDauer.Observe(time.Since(beginn).Seconds())
+	s.zustandEintraege.Set(float64(len(z)))
+	if info, err := os.Stat(s.zustandDatei()); err == nil {
+		s.zustandBytes.Set(float64(info.Size()))
+	}
+	return nil
+}
+
+func (s *Sammler) registriereZustandMetriken() {
+	zb := prometheus.NewGauge(prometheus.GaugeOpts{Name: "fahrtenschreiber_zustand_datei_bytes", Help: "Größe der Zustandsdatei abruf.json nach dem letzten Sichern"})
+	ze := prometheus.NewGauge(prometheus.GaugeOpts{Name: "fahrtenschreiber_zustand_datei_eintraege", Help: "Ströme in der Zustandsdatei nach dem letzten Sichern"})
+	zd := prometheus.NewHistogram(prometheus.HistogramOpts{Name: "fahrtenschreiber_zustand_sichern_sekunden", Help: "Dauer des Sicherns der Zustandsdatei",
+		Buckets: []float64{0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30}})
+	s.reg.MustRegister(zb, ze, zd)
+	s.zustandBytes, s.zustandEintraege, s.zustandDauer = zb, ze, zd
 }
 
 // beschneide entfernt Einträge, deren letzter Versuch vor vor liegt (rohspeicher.zustand_behalten).
@@ -66,6 +94,7 @@ func Baue(e einstellungen.Einstellungen, getenv func(string) string, log *slog.L
 		return nil, err
 	}
 	s := &Sammler{e: e, log: log, reg: prometheus.NewRegistry(), melder: melder, client: client}
+	s.registriereZustandMetriken()
 	zst, err := abruf.LadeZustand(s.zustandDatei())
 	if err != nil {
 		return nil, err
@@ -113,6 +142,7 @@ func Baue(e einstellungen.Einstellungen, getenv func(string) string, log *slog.L
 	}
 	s.zustand = status.NeuerZustand(time.Now().UTC(), intervalle, s.meldeImHintergrund, e.Benachrichtigung.Wiederholsperre.D(), s.reg)
 	s.planer = planer.Neu(client, s.zustand, planer.EchteUhr{}, log)
+	s.planer.SetzeMetriken(planer.NeueMetriken(s.reg))
 	if e.Rohspeicher.GleicheInhalteEinmal {
 		s.planer.SetzeInhaltsvergleich(client.GleicherInhalt)
 	}
@@ -157,7 +187,7 @@ func (s *Sammler) Lauf(ctx context.Context) error {
 	_ = srv.Shutdown(abschalt)
 	var fehler []error
 	s.client.BeschneideZustand(time.Now().UTC().Add(-s.e.Rohspeicher.ZustandBehalten.D()))
-	if err := abruf.SichereZustand(s.zustandDatei(), s.client.Zustand()); err != nil {
+	if err := s.sichereZustand(); err != nil {
 		fehler = append(fehler, err)
 	}
 	for _, sch := range s.schreiber {
@@ -180,7 +210,7 @@ func (s *Sammler) sichereZustandLaufend(ctx context.Context) {
 			return
 		case <-t.C:
 			s.client.BeschneideZustand(time.Now().UTC().Add(-s.e.Rohspeicher.ZustandBehalten.D()))
-			if err := abruf.SichereZustand(s.zustandDatei(), s.client.Zustand()); err != nil {
+			if err := s.sichereZustand(); err != nil {
 				s.log.Error("Zustand des Abrufs ließ sich nicht sichern", "fehler", err)
 			}
 		}

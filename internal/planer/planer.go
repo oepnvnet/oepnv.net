@@ -51,6 +51,8 @@ type LaufZustand struct {
 	fehlerInFolge int
 	pauseBis      time.Time
 	lueckeOffen   bool
+	schalterOffen bool             // Pause durch den Schutzschalter (Metrik)
+	m             *quellenMetriken // Reihen der Quelle, beim ersten Takt aufgelöst; nil ohne Metriken
 	// hostPause: Hosts, die mit einer Abrufgrenze (429) antworteten, und das Ende ihrer Pause
 	// (quellen.<name>.kontingent_je_host)
 	hostPause map[string]time.Time
@@ -92,7 +94,11 @@ type Planer struct {
 	log   *slog.Logger
 	// gleich meldet Antworten, deren Inhalt der zuletzt gespeicherten des Stroms gleicht (nil: aus)
 	gleich func(strom string, inhalt []byte) bool
+	m      *Metriken // nil: ohne Metriken
 }
+
+// SetzeMetriken zählt Abrufe, Pausen und Takte in m. Vor Starte aufrufen.
+func (p *Planer) SetzeMetriken(m *Metriken) { p.m = m }
 
 // SetzeInhaltsvergleich legt Antworten mit unverändertem Inhalt als „unverändert“ ab
 // (rohspeicher.gleiche_inhalte_einmal), etwa täglich neu geladene Fahrpläne ohne ETag.
@@ -135,17 +141,26 @@ func (p *Planer) lauf(ctx context.Context, l Lauf) {
 		if bis := z.pauseBis.Sub(jetzt); bis > warte {
 			warte = bis
 		}
+		geplant := jetzt.Add(warte) // braucht ein Takt länger als das Intervall, liegt der nächste schon zurück
 		if p.uhr.Schlafe(ctx, warte) != nil {
 			return
 		}
+		z.m.takt(p.uhr.Jetzt().Sub(geplant))
 	}
 }
 
 // Takt führt einen Abrufzyklus einer Quelle aus.
 func (p *Planer) Takt(ctx context.Context, l Lauf, z *LaufZustand) {
+	if z.m == nil {
+		z.m = p.m.fuer(l.Name)
+	}
 	jetzt := p.uhr.Jetzt()
 	if jetzt.Before(z.pauseBis) {
 		return
+	}
+	if z.schalterOffen {
+		z.schalterOffen = false
+		z.m.setze(schalterG, 0)
 	}
 	anfragen, err := l.Quelle.Anfragen(ctx, jetzt)
 	if err != nil {
@@ -154,10 +169,12 @@ func (p *Planer) Takt(ctx context.Context, l Lauf, z *LaufZustand) {
 		p.fehlschlag(l, z, err.Error(), jetzt)
 		return
 	}
-	for _, a := range anfragen {
+	defer z.m.setze(offenG, 0)
+	for i, a := range anfragen {
 		if ctx.Err() != nil {
 			return
 		}
+		z.m.setze(offenG, float64(len(anfragen)-i))
 		host := hostVon(a.URL)
 		if z.hostPausiert(host, jetzt) {
 			continue
@@ -197,7 +214,10 @@ func (p *Planer) Takt(ctx context.Context, l Lauf, z *LaufZustand) {
 			art = rohspeicher.ArtUnveraendert
 		}
 		p.speichere(l, rohspeicher.Datensatz{Zeit: jetzt, Strom: a.Strom, Art: art, Status: erg.Status, Meta: erg.Meta, Inhalt: erg.Inhalt}, true, "")
-		z.fehlerInFolge = 0
+		if z.fehlerInFolge != 0 {
+			z.fehlerInFolge = 0
+			z.m.setze(inFolgeG, 0)
+		}
 		p.schliesseLuecke(l, z, jetzt)
 	}
 }
@@ -208,14 +228,18 @@ func (p *Planer) hole(ctx context.Context, l Lauf, z *LaufZustand, a abruf.Anfra
 		if !p.freigabe(ctx, l, z) {
 			return abruf.Ergebnis{}, nil, false
 		}
+		beginn := p.uhr.Jetzt()
 		erg, err := p.holer.Hole(ctx, a)
+		dauer := p.uhr.Jetzt().Sub(beginn)
 		if err == nil {
+			z.m.abruf(dauer, ergebnisVon(erg, nil))
 			return erg, nil, true
 		}
 		var f *abruf.Fehler
 		if !errors.As(err, &f) {
 			f = &abruf.Fehler{Art: abruf.FehlerNetz, Meldung: err.Error()}
 		}
+		z.m.abruf(dauer, ergebnisVon(erg, f))
 		if !f.Wiederholbar() || versuch >= l.E.Wiederholungen || ctx.Err() != nil {
 			return abruf.Ergebnis{}, f, true
 		}
@@ -260,10 +284,14 @@ func (p *Planer) freigabe(ctx context.Context, l Lauf, z *LaufZustand) bool {
 // fehlschlag zählt einen Fehlschlag. Rückgabe true: Schutzschalter offen, Takt abbrechen.
 func (p *Planer) fehlschlag(l Lauf, z *LaufZustand, meldung string, jetzt time.Time) bool {
 	z.fehlerInFolge++
+	z.m.setze(inFolgeG, float64(z.fehlerInFolge))
 	if z.fehlerInFolge < l.E.SchutzschalterNach {
 		return false
 	}
 	z.fehlerInFolge = 0
+	z.schalterOffen = true
+	z.m.setze(inFolgeG, 0)
+	z.m.setze(schalterG, 1)
 	p.pausiere(l, z, jetzt.Add(l.E.SchutzschalterPause.D()), "schutzschalter",
 		fmt.Sprintf("%s: %d Fehlschläge in Folge, Abrufe pausieren für %s. Letzter Fehler: %s", l.Name, l.E.SchutzschalterNach, l.E.SchutzschalterPause.D(), meldung), jetzt)
 	return true
@@ -294,6 +322,7 @@ func (p *Planer) pausiereHost(l Lauf, z *LaufZustand, host string, bis time.Time
 
 func (p *Planer) pausiere(l Lauf, z *LaufZustand, bis time.Time, grund, meldung string, jetzt time.Time) {
 	z.pauseBis = bis
+	z.m.setze(pauseBisG, float64(bis.Unix()))
 	p.log.Warn(meldung, "quelle", l.Name, "pause_bis", bis)
 	if z.lueckeOffen {
 		return
