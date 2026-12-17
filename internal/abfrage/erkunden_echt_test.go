@@ -29,12 +29,17 @@ func TestErkundenEcht(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ch.Schliesse()
-	if err := ch.Loesche(ctx, "ankunft", "fahrplan = ?", "erkunden_test"); err != nil {
-		t.Fatal(err)
-	}
 	// Tag 1 und 2; ICE 1 (Berlin Hbf, Hamburg Hbf) meist spät, RE1 (Berlin Hbf) pünktlich
 	var zeilen [][]any
 	tage := []time.Time{time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC)}
+	for _, tag := range tage {
+		if err := ch.LoescheAnkunftTag(ctx, tag); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// zwei Runden des Faktenschreibers: erst die ICE, dann die RE (Wert von geschrieben)
+	runden := []time.Time{time.Date(2026, 10, 7, 10, 0, 0, 0, time.UTC), time.Date(2026, 10, 7, 10, 10, 0, 0, time.UTC)}
+	geschrieben := runden[0]
 	fuege := func(tag time.Time, fahrt, linie string, rt uint16, station, name, land string, verspaetung int32, stunde uint8, quelle string) {
 		soll := tag.Add(time.Duration(stunde) * time.Hour)
 		lage := map[uint8]string{8: "start", 9: "ziel"}[stunde]
@@ -42,18 +47,33 @@ func TestErkundenEcht(t *testing.T) {
 		ist := soll.Add(time.Duration(verspaetung) * time.Second)
 		zeilen = append(zeilen, []any{tag, fahrt, uint16(stunde), soll, &ist, verspaetung, "gefahren", uint8(1), (*int32)(nil),
 			stunde, uint16(stunde) * 60, uint8(tag.Weekday()), linie, "", "Ziel", "zug", rt, "DB", station, name, name, float32(52.5), float32(13.4),
-			land, "erkunden_test", time.Now().UTC().Truncate(time.Second), "test", quelle, lage, kreis, gemeinde, ags, map[bool]string{true: "Werktag, Schulferien", false: "Werktag, Schulzeit"}[land == "Hamburg"], "", map[bool]string{true: "Herbstferien"}[land == "Hamburg"],
+			land, "erkunden_test", geschrieben, "test", quelle, lage, kreis, gemeinde, ags, map[bool]string{true: "Werktag, Schulferien", false: "Werktag, Schulzeit"}[land == "Hamburg"], "", map[bool]string{true: "Herbstferien"}[land == "Hamburg"],
 			map[bool]string{true: "Moderate", false: "keine"}[land == "Hamburg"], map[bool]string{true: "STARKES GEWITTER"}[land == "Hamburg"]})
 	}
+	// je Tag und Runde schreiben und gleich einrechnen, wie der Faktenschreiber; Faktor 100: die zweite Runde bleibt als
+	// Teilsumme neben der ersten stehen, die Leser der verdichteten Tabellen summieren beide
+	runde := func(tag, r time.Time) {
+		t.Helper()
+		if err := ch.Schreibe(ctx, "ankunft", zeilen); err != nil {
+			t.Fatal(err)
+		}
+		zeilen = nil
+		if b, err := ch.VerdichteRunde(ctx, tag, r, false, false, 100); err != nil || len(b.NeuGebaut) > 0 {
+			t.Fatalf("Runde %s am %s: %+v %v", r, tag, b, err)
+		}
+	}
 	for _, tag := range tage {
+		geschrieben = runden[0]
 		for i := range 300 {
 			fuege(tag, fmt.Sprint("ice", i), "ICE 1", 101, "S1", "Berlin Hbf", "Berlin", int32(600+i), 8, "delfi_original_rt")
 			fuege(tag, fmt.Sprint("ice", i), "ICE 1", 101, "S2", "Hamburg Hbf", "Hamburg", int32(400+i), 9, "gtfsde_rt")
+		}
+		runde(tag, runden[0])
+		geschrieben = runden[1]
+		for i := range 300 {
 			fuege(tag, fmt.Sprint("re", i), "RE1", 2, "S1", "Berlin Hbf", "Berlin", int32(i%120), 8, "vbb_rt")
 		}
-	}
-	if err := ch.Schreibe(ctx, "ankunft", zeilen); err != nil {
-		t.Fatal(err)
+		runde(tag, runden[1])
 	}
 	e := einstellungen.Vorgaben().Editor
 	e.Mindestfahrten, e.VerlaufStundenTage, e.ListeAnzahl, e.Zwischenspeicher, e.Verdichten = 10, 1, 5, 0, false
@@ -143,13 +163,8 @@ func TestErkundenEcht(t *testing.T) {
 		t.Fatalf("Verspätungsklassen: %v", klassen)
 	}
 
-	// verdichtete Tabellen: gleiche Antworten wie aus ankunft
-	for _, tag := range tage {
-		if err := ch.VerdichteAnkunft(ctx, tag); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if fehlend, err := ch.UnverdichteteTage(ctx); err != nil || len(fehlend) != 0 {
+	// verdichtete Tabellen (oben Runde für Runde eingerechnet): gleiche Antworten wie aus ankunft
+	if fehlend, err := ch.AbweichendeTage(ctx); err != nil || len(fehlend) != 0 {
 		t.Logf("unverdichtete Tage (ankunft_lauf der übrigen Tests): %v %v", fehlend, err)
 	}
 	for _, er := range []Erkundung{
@@ -220,5 +235,31 @@ func TestErkundenEcht(t *testing.T) {
 	b2, err := d.Karte(ctx, Kartenfrage{Kennzahl: "puenktlichkeit", Von: "2026-10-05", Bis: "2026-10-06", Filter: []Filter{nurTest}})
 	if err != nil || len(b2) != 2 || b2[0].Name != "Berlin Hbf" || b2[0].Halte != 1200 || *b2[0].Kennzahl != *b[0].Kennzahl {
 		t.Fatalf("Karte verdichtet: %+v %v", b2, err)
+	}
+
+	// Lage eines Bahnhofs mit zwei Stationen: je Schlüssel einmal gezählt, auch wenn ein offener Tag für Station A
+	// zwei Teilsummen hat (Runden) und für Station B eine. Mittel 51, nicht 50,67.
+	lageTag := time.Date(2026, 10, 4, 0, 0, 0, 0, time.UTC)
+	if err := ch.LoescheAnkunftTag(ctx, lageTag); err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range []struct {
+		station, linie string
+		lat            float32
+		runde          time.Time
+	}{{"A", "X", 50, runden[0]}, {"B", "Y", 52, runden[0]}, {"A", "X", 50, runden[1]}} {
+		soll := lageTag.Add(8 * time.Hour)
+		zeilen = append(zeilen, []any{lageTag, fmt.Sprint("lage", i), uint16(0), soll, &soll, int32(0), "gefahren", uint8(1), (*int32)(nil), uint8(8), uint16(480), uint8(7),
+			r.linie, "", "Ziel", "zug", uint16(2), "DB", r.station, "Teststadt Hbf", "Teststadt Hbf", r.lat, float32(9), "Hessen", "erkunden_test", r.runde,
+			"test", "rt", "start", "Kreis", "Teststadt", "06000000", "Werktag", "", "", "keine", ""})
+		if i != 0 {
+			runde(lageTag, r.runde)
+		}
+	}
+	if lat, _, err := d.bahnhofLage(ctx, "Teststadt Hbf", "2026-10-04", "2026-10-04"); err != nil || lat != 51 {
+		t.Fatalf("Lage von Teststadt Hbf: %v %v, erwartet 51", lat, err)
+	}
+	if err := ch.LoescheAnkunftTag(ctx, lageTag); err != nil {
+		t.Fatal(err)
 	}
 }

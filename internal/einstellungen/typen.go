@@ -157,40 +157,41 @@ type Editor struct {
 	AbTag               string   `toml:"ab_tag"`                 // frühester Betriebstag für ankunft (JJJJ-MM-TT)
 
 	// Seite /erkunden
-	ErkundenTage            int      `toml:"erkunden_tage"`             // Vorgabe-Zeitraum in Tagen bis zum letzten Datenstand
-	ErkundenDimensionen     []string `toml:"erkunden_dimensionen"`      // Bestenlisten in dieser Reihenfolge (Schlüssel aus dem Verzeichnis)
-	ListeAnzahl             int      `toml:"liste_anzahl"`              // Werte je Bestenliste, bis „mehr zeigen“
-	ListeMax                int      `toml:"liste_max"`                 // höchstens so viele Werte je Bestenliste
-	VerlaufStundenTage      int      `toml:"verlauf_stunden_tage"`      // Verlauf je Stunde bis zu so vielen Tagen, darüber je Tag
-	KarteMaxBahnhoefe       int      `toml:"karte_max_bahnhoefe"`       // Bahnhöfe auf der Karte (die mit den meisten Halten)
-	OrteAnzahl              int      `toml:"orte_anzahl"`               // Überblick im Expertenmodus: so viele Gemeinden (die mit den meisten Halten) zeigt die Karte
-	LinienverlaufRichtungen int      `toml:"linienverlauf_richtungen"`  // Verspätung entlang der Linie: so viele Richtungen (die mit den meisten Fahrten)
-	LinienverlaufMinFahrten int      `toml:"linienverlauf_min_fahrten"` // eine Richtung braucht so viele Fahrten im Zeitraum
-	ZusammenhangMinHalte    int      `toml:"zusammenhang_min_halte"`    // Wetter, Ferien und Pünktlichkeit: eine Gruppe braucht so viele Halte
-	WocheMinHalte           int      `toml:"woche_min_halte"`           // Muster über die Woche: eine Stunde eines Wochentags braucht so viele Halte
-	ZahlenFruehMin          int      `toml:"zahlen_frueh_min"`          // Abdeckung je Quelle: mehr als so viele Minuten zu früh gilt als Ausreißer der Quelle
-	ZahlenTage              int      `toml:"zahlen_tage"`               // Sicht „Zahlen“: Verlauf über so viele Tage bis zum gewählten
-	ZahlenKlassenMin        []int    `toml:"zahlen_klassen_min"`        // Stufen der Verspätung in Minuten über der Toleranz, aufsteigend
-	ZahlenSpitzeMaxMin      int      `toml:"zahlen_spitze_max_min"`     // größte Verspätung des Tages nur bis hierhin; darüber gelten Werte als Fehler der Quelle
-	ZahlenDauerStunden      []int    `toml:"zahlen_dauer_stunden"`      // Stufen der Ausfalldauer von Aufzügen und Rolltreppen in Stunden, aufsteigend
-	ZahlenBahnhoefe         int      `toml:"zahlen_bahnhoefe"`          // so viele Bahnhöfe mit den meisten Ausfällen nennt die Sicht
-	NetzMaxHalte            int      `toml:"netz_max_halte"`            // Halte der Auswahl auf der Karte (/erkunden/netz), die meistbefahrenen
-	NetzMaxKanten           int      `toml:"netz_max_kanten"`           // Strecken zwischen Halten der Auswahl auf der Karte
-	NetzMaxPlanzeilen       int      `toml:"netz_max_planzeilen"`       // Zeilen der Laufwege aus dem Fahrplan je Abfrage (Halte je Fahrtmuster)
-	NetzMaxVerlaeufe        int      `toml:"netz_max_verlaeufe"`        // so viele Verläufe (shapes) liest eine Abfrage für Wege abseits der Gleise, die meistgefahrenen; 0: keine
-	NetzNamenTage           int      `toml:"netz_namen_tage"`           // Namen der Linien laut Fahrplan aus den Ankünften so vieler Tage bis zum gewählten („25“ heißt dort „ICE 25“)
-	NetzUmwegProzent        int      `toml:"netz_umweg_prozent"`        // Weg über durchfahrene Bahnhöfe höchstens so viel Prozent der Luftlinie, sonst Verlauf oder gerade
-	NetzGleisSucheMax       int      `toml:"netz_gleis_suche_max"`      // so viele Bahnhöfe besucht die Suche nach dem Weg über durchfahrene Bahnhöfe höchstens; 0: aus
-	NetzGleisStufe          int      `toml:"netz_gleis_stufe"`          // Stufe der Streckendatei für Wege auf Gleisen (0: am feinsten)
-	NetzVerlaufToleranzM    int      `toml:"netz_verlauf_toleranz_m"`   // Meter: Wege werden so weit vereinfacht (kleiner: genauer, mehr Daten)
-	NetzFahrplan            string   `toml:"netz_fahrplan"`             // Quelle des Fahrplans für die Laufwege (gtfs_fahrt, gtfs_fahrtinhalt, gtfs_haltestelle)
-	NetzLaufwegDimensionen  []string `toml:"netz_laufweg_dimensionen"`  // Auswahl in diesen Dimensionen zeigt den ganzen Laufweg, sonst nur die Halte der Auswahl
-	PivotDimensionen        []string `toml:"pivot_dimensionen"`         // im Pivot wählbare Dimensionen
-	PivotMaxZeilen          int      `toml:"pivot_max_zeilen"`          // vorsummierte Zeilen je Pivot höchstens
-	ParallelJeAnfrage       int      `toml:"parallel_je_anfrage"`       // Teilabfragen einer Anfrage nebeneinander
-	Warten                  Dauer    `toml:"warten"`                    // so lange auf einen freien Platz warten, sonst „belegt“
-	Verdichten              bool     `toml:"verdichten"`                // verdichtete Tabellen je Tag bauen und für /erkunden nutzen
-	PerspectiveURL          string   `toml:"perspective_url"`           // Adresse der Perspective-Pakete; {paket} wird client, viewer, viewer-datagrid, viewer-charts
+	ErkundenTage             int      `toml:"erkunden_tage"`             // Vorgabe-Zeitraum in Tagen bis zum letzten Datenstand
+	ErkundenDimensionen      []string `toml:"erkunden_dimensionen"`      // Bestenlisten in dieser Reihenfolge (Schlüssel aus dem Verzeichnis)
+	ListeAnzahl              int      `toml:"liste_anzahl"`              // Werte je Bestenliste, bis „mehr zeigen“
+	ListeMax                 int      `toml:"liste_max"`                 // höchstens so viele Werte je Bestenliste
+	VerlaufStundenTage       int      `toml:"verlauf_stunden_tage"`      // Verlauf je Stunde bis zu so vielen Tagen, darüber je Tag
+	KarteMaxBahnhoefe        int      `toml:"karte_max_bahnhoefe"`       // Bahnhöfe auf der Karte (die mit den meisten Halten)
+	OrteAnzahl               int      `toml:"orte_anzahl"`               // Überblick im Expertenmodus: so viele Gemeinden (die mit den meisten Halten) zeigt die Karte
+	LinienverlaufRichtungen  int      `toml:"linienverlauf_richtungen"`  // Verspätung entlang der Linie: so viele Richtungen (die mit den meisten Fahrten)
+	LinienverlaufMinFahrten  int      `toml:"linienverlauf_min_fahrten"` // eine Richtung braucht so viele Fahrten im Zeitraum
+	ZusammenhangMinHalte     int      `toml:"zusammenhang_min_halte"`    // Wetter, Ferien und Pünktlichkeit: eine Gruppe braucht so viele Halte
+	WocheMinHalte            int      `toml:"woche_min_halte"`           // Muster über die Woche: eine Stunde eines Wochentags braucht so viele Halte
+	ZahlenFruehMin           int      `toml:"zahlen_frueh_min"`          // Abdeckung je Quelle: mehr als so viele Minuten zu früh gilt als Ausreißer der Quelle
+	ZahlenTage               int      `toml:"zahlen_tage"`               // Sicht „Zahlen“: Verlauf über so viele Tage bis zum gewählten
+	ZahlenKlassenMin         []int    `toml:"zahlen_klassen_min"`        // Stufen der Verspätung in Minuten über der Toleranz, aufsteigend
+	ZahlenSpitzeMaxMin       int      `toml:"zahlen_spitze_max_min"`     // größte Verspätung des Tages nur bis hierhin; darüber gelten Werte als Fehler der Quelle
+	ZahlenDauerStunden       []int    `toml:"zahlen_dauer_stunden"`      // Stufen der Ausfalldauer von Aufzügen und Rolltreppen in Stunden, aufsteigend
+	ZahlenBahnhoefe          int      `toml:"zahlen_bahnhoefe"`          // so viele Bahnhöfe mit den meisten Ausfällen nennt die Sicht
+	NetzMaxHalte             int      `toml:"netz_max_halte"`            // Halte der Auswahl auf der Karte (/erkunden/netz), die meistbefahrenen
+	NetzMaxKanten            int      `toml:"netz_max_kanten"`           // Strecken zwischen Halten der Auswahl auf der Karte
+	NetzMaxPlanzeilen        int      `toml:"netz_max_planzeilen"`       // Zeilen der Laufwege aus dem Fahrplan je Abfrage (Halte je Fahrtmuster)
+	NetzMaxVerlaeufe         int      `toml:"netz_max_verlaeufe"`        // so viele Verläufe (shapes) liest eine Abfrage für Wege abseits der Gleise, die meistgefahrenen; 0: keine
+	NetzNamenTage            int      `toml:"netz_namen_tage"`           // Namen der Linien laut Fahrplan aus den Ankünften so vieler Tage bis zum gewählten („25“ heißt dort „ICE 25“)
+	NetzUmwegProzent         int      `toml:"netz_umweg_prozent"`        // Weg über durchfahrene Bahnhöfe höchstens so viel Prozent der Luftlinie, sonst Verlauf oder gerade
+	NetzGleisSucheMax        int      `toml:"netz_gleis_suche_max"`      // so viele Bahnhöfe besucht die Suche nach dem Weg über durchfahrene Bahnhöfe höchstens; 0: aus
+	NetzGleisStufe           int      `toml:"netz_gleis_stufe"`          // Stufe der Streckendatei für Wege auf Gleisen (0: am feinsten)
+	NetzVerlaufToleranzM     int      `toml:"netz_verlauf_toleranz_m"`   // Meter: Wege werden so weit vereinfacht (kleiner: genauer, mehr Daten)
+	NetzFahrplan             string   `toml:"netz_fahrplan"`             // Quelle des Fahrplans für die Laufwege (gtfs_fahrt, gtfs_fahrtinhalt, gtfs_haltestelle)
+	NetzLaufwegDimensionen   []string `toml:"netz_laufweg_dimensionen"`  // Auswahl in diesen Dimensionen zeigt den ganzen Laufweg, sonst nur die Halte der Auswahl
+	PivotDimensionen         []string `toml:"pivot_dimensionen"`         // im Pivot wählbare Dimensionen
+	PivotMaxZeilen           int      `toml:"pivot_max_zeilen"`          // vorsummierte Zeilen je Pivot höchstens
+	ParallelJeAnfrage        int      `toml:"parallel_je_anfrage"`       // Teilabfragen einer Anfrage nebeneinander
+	Warten                   Dauer    `toml:"warten"`                    // so lange auf einen freien Platz warten, sonst „belegt“
+	Verdichten               bool     `toml:"verdichten"`                // verdichtete Tabellen je Tag bauen und für /erkunden nutzen
+	VerdichtenZusammenfassen float64  `toml:"verdichten_zusammenfassen"` // offenen Tag einer verdichteten Tabelle zusammenfassen, sobald er so viel mal so viele Zeilen hat wie nach dem letzten Mal
+	PerspectiveURL           string   `toml:"perspective_url"`           // Adresse der Perspective-Pakete; {paket} wird client, viewer, viewer-datagrid, viewer-charts
 
 	// Darstellung der Anwendung unter / (die Seite liest sie aus /erkunden/verzeichnis, Feld ansicht)
 	AnsichtName                    string   `toml:"ansicht_name"`                       // Name der Anwendung in Seitentitel, Quellenangaben, Feeds und Mails

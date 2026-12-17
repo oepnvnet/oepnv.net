@@ -231,8 +231,9 @@ nimmt die Verbindung keine Anweisung an; der Test `TestAbfrageNamenFest` prüft 
 feste Texte in Paketvariablen bekommt und kein Name doppelt vorkommt. Die Namen:
 
 - datenbank: `ankunft_lauf_stand`, `ankunft_partition`, `ankunft_tag_loeschen`, `ankunft_umbau`, `datenbank_anlegen`,
-  `datenstand`, `gtfs_inhalte`, `gtfs_versionen`, `leser_einrichten`, `loeschen`, `schema`, `unverdichtete_tage`,
-  `verarbeitung_stand`, `verdichten`, `verdichtet_zaehlen`
+  `datenstand`, `gtfs_inhalte`, `gtfs_versionen`, `leser_einrichten`, `loeschen`, `schema`, `verarbeitung_stand`,
+  `verdichten`, `verdichten_runde`, `verdichten_zusammenfassen`, `verdichtung_abweichend`, `verdichtung_bautabellen`,
+  `verdichtung_doppelte`, `verdichtung_stand`
 - Auskunft (rekonstruktion): `aufzeichnungsbeginn`, `baustellen`, `fahrplan_fahrten`, `fahrplan_fahrtinhalte`,
   `fahrplan_haltestellen`, `fahrplan_kalender`, `fahrplan_kalender_ausnahmen`, `fahrplan_linien`, `fakten_stand`,
   `fremde_fahrten`, `fremde_halte`, `fremde_linien`, `fremde_zeilen`, `gefragte_reisen`, `iris_gattungen`,
@@ -938,7 +939,7 @@ schließt er aus; der Zustand steht in der Adresse. Reiter „Karte“ (Bahnhöf
 | Teil | Wo |
 |---|---|
 | Schnittstelle | `GET /erkunden/verzeichnis`, `POST /erkunden/abfrage` (Kacheln, Verlauf, Listen), `POST /erkunden/karte`, `POST /erkunden/pivot` (CSV) |
-| Verdichtung | `ankunft_linie` (je Tag, Stunde, Linie, Bundesland, Echtzeitquelle), `ankunft_bahnhof` (je Tag, Bahnhof, Linie) und `ankunft_tag` (eine Zeile je Tag mit den einzeln gezählten Fahrten); der Faktenschreiber baut einen Tag nach jeder Runde neu (`editor.verdichten`) und holt fehlende Tage nach. Beim Nachholen entstehen nur die Tabellen, die für den Tag noch keine Zeilen haben (so füllt sich eine neu hinzugekommene Tabelle für alle alten Tage, ohne die anderen noch einmal zu bauen) |
+| Verdichtung | `ankunft_linie` (je Tag, Stunde, Linie, Bundesland, Echtzeitquelle), `ankunft_bahnhof` (je Tag, Bahnhof, Linie) und `ankunft_tag` (eine Zeile je Tag mit den einzeln gezählten Fahrten); der Faktenschreiber rechnet nach jeder Runde nur deren neue Zeilen ein (`editor.verdichten`, Ablauf unter „Verdichtung je Runde“) |
 | Tabellenwahl | je Teilabfrage die kleinste Tabelle mit allen Spalten (`spalten` je Dimension, `ausdruck_verdichtet` je Kennzahl im Verzeichnis), sonst `ankunft` |
 | Grenzen | wie der Editor (Benutzer `editor`), dazu `editor.parallel_je_anfrage`, `editor.warten`, `editor.liste_max`, `editor.karte_max_bahnhoefe`, `editor.pivot_max_zeilen` |
 
@@ -946,8 +947,39 @@ schließt er aus; der Zustand steht in der Adresse. Reiter „Karte“ (Bahnhöf
   `ankunft_bahnhof`): volle Anfrage mit 9 Listen 0,3–0,4 s, Karte 0,08 s, Pivot 0,05 s.
 - Die Verteilung `verteilung` zählt gefahrene Halte mit Echtzeit je angefangener Verspätungsminute (0 bis 60,
   61 = mehr): Pünktlichkeit für jede Toleranz bis 60 min exakt; der 90-%-Wert hat Minutengenauigkeit.
-- Neu verdichten eines Tages: Zeilen des Tages in `ankunft_linie` und `ankunft_bahnhof` löschen; die nächste
-  Runde holt ihn nach.
+- Neu verdichten eines Tages: Zeilen des Tages in `ankunft_linie`, `ankunft_bahnhof` oder `ankunft_tag` löschen
+  (`ALTER TABLE … DROP PARTITION 'JJJJ-MM-TT'`) und die Auskunft neu starten; der Abgleich beim Start baut ihn neu.
+
+### Verdichtung je Runde
+
+Der Faktenschreiber schreibt alle 10 Minuten (`editor.schreibtakt`) die Fahrten nach `ankunft`, die inzwischen vorbei
+sind; jede Fahrt genau einmal, alle ihre Halte in einer Runde, alle Zeilen einer Runde mit demselben `geschrieben`.
+
+- Nach jeder Runde mit neuen Zeilen rechnet er nur diese Zeilen in die drei verdichteten Tabellen ein: je Tabelle ein
+  `INSERT … SELECT … FROM ankunft WHERE tag = … AND geschrieben = …` (Abfrage `verdichten_runde`). Ein offener Tag hat
+  so je Schlüssel mehrere Zeilen mit Teilsummen; alle Leser summieren (`sum`, `sumForEach`), die Antworten sind
+  dieselben wie mit einer Zeile je Schlüssel. Wer Zeilen zählt oder mittelt, gruppiert vorher nach den Schlüsseln
+  (`datenbank.VerdichtungsGruppen`).
+- Danach prüft er den Tag (`verdichtung_stand`): Die Summe von `halte` jeder verdichteten Tabelle muss gleich der Zahl
+  der Zeilen in `ankunft` sein. Weicht sie ab (Runde zwischen `ankunft` und Verdichtung abgebrochen, Neustart, neue
+  Tabelle), baut er die Tabelle für den Tag aus `ankunft FINAL` neu wie früher (Bautabelle, `REPLACE PARTITION`). Hat
+  `ankunft` doppelte Zeilen (eine abgebrochene Runde schrieb Fahrten, die die nächste noch einmal schrieb), legt
+  `OPTIMIZE TABLE ankunft PARTITION … FINAL` sie vorher zusammen (Log „doppelte Zeilen in ankunft zusammengelegt“).
+- Zusammenfassen: Hat eine Tabelle für den Tag `editor.verdichten_zusammenfassen`-mal (Vorgabe 2) so viele Zeilen wie
+  nach dem letzten Zusammenfassen, legt er sie zu einer Zeile je Schlüssel zusammen (aus der Tabelle selbst, nicht aus
+  `ankunft`; Abfrage `verdichten_zusammenfassen`, Tausch der Partition). Ebenso, sobald der Tag abgeschlossen ist, und
+  in der ersten Runde eines Tages nach dem Start. Ein abgeschlossener Tag hat damit genau die Zeilen des Neuaufbaus.
+- Beim Start gleicht er einmal alle Tage ab (`verdichtung_abweichend`, eine Abfrage über alle Tage, rund 0,5 s bei
+  73 Tagen) und baut nur abweichende neu. Das ist auch der Umzug einer bestehenden Datenbank: Tabellen und Spalten
+  bleiben gleich, eine Datenbank mit vollständig gebauten Tagen passt schon. Bricht eine Runde ab, prüft die nächste
+  den Tag zuerst.
+- `fakten-neu` löscht einen Tag auch aus den verdichteten Tabellen; die folgenden Runden rechnen ihn neu ein.
+- Messung mit den 269 Runden des 15.12.2026 (16,5 Mio. Zeilen in `ankunft`, Kopie vom Live-Stand, lokales
+  ClickHouse 25.8 mit 4 Kernen): Neuaufbau je Runde 3.422 s ClickHouse-Zeit, 378 Mio. geschriebene Zeilen
+  (64,8 GiB), je Runde im Median 12,8 s; je Runde einrechnen 153 s, 33,9 Mio. Zeilen (6,1 GiB), Median 0,22 s, dazu
+  43 s Merges im Hintergrund. Die Tabellen des abgeschlossenen Tages gleichen dem Neuaufbau Zeile für Zeile.
+- Erste Runde mit Zeilen nach einem Start oder Fehler: Sie prüft gegen `count() FINAL` (rund 0,5 s für einen Tag), denn
+  eine abgebrochene Runde kann Fahrten geschrieben haben, die die nächste noch einmal schreibt.
 - Die CSP der öffentlichen Seiten erlaubt `cdn.jsdelivr.net`, `blob:` und `'wasm-unsafe-eval'` für Perspective.
 
 ### Fahrten ohne Sollzeiten
