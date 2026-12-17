@@ -43,7 +43,7 @@ func (c *ClickHouse) TeileAnkunftNachTagen(ctx context.Context, log *slog.Logger
 	return nil
 }
 
-// LoescheAnkunftTag entfernt die Zeilen eines Tages aus ankunft (DROP PARTITION, sofort von der Platte) und
+// LoescheAnkunftTag entfernt die Zeilen eines Tages aus ankunft und den verdichteten Tabellen (DROP PARTITION, sofort von der Platte) und
 // setzt seinen Stand in ankunft_lauf zurück, damit der Faktenschreiber den Tag neu schreibt.
 func (c *ClickHouse) LoescheAnkunftTag(ctx context.Context, tag time.Time) error {
 	var schluessel string
@@ -57,6 +57,13 @@ func (c *ClickHouse) LoescheAnkunftTag(ctx context.Context, tag time.Time) error
 	if err := c.conn.Exec(ctx, abfrageAnkunftTagLoeschen, "ALTER TABLE ankunft DROP PARTITION '"+d+"'"); err != nil {
 		return fmt.Errorf("Der %s lässt sich nicht aus ankunft löschen: %w", d, err)
 	}
+	// die verdichteten Tabellen rechnen die neu geschriebenen Zeilen Runde für Runde ein; sie beginnen leer
+	for _, v := range Verdichtungen {
+		if err := c.conn.Exec(ctx, abfrageAnkunftTagLoeschen, "ALTER TABLE "+v.Tabelle+" DROP PARTITION '"+d+"'"); err != nil {
+			return fmt.Errorf("Der %s lässt sich nicht aus %s löschen: %w", d, v.Tabelle, err)
+		}
+	}
+	c.vergissBasis(tag)
 	// Stand zurück auf 0; geschrieben mindestens eine Sekunde nach dem letzten Stand, sonst entschiede argMax zufällig
 	var letzter time.Time
 	if err := c.conn.QueryRow(ctx, abfrageAnkunftLaufStand, "SELECT max(geschrieben) FROM ankunft_lauf WHERE tag = ?", tag).Scan(&letzter); err != nil {

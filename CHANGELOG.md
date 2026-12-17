@@ -5,6 +5,14 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Der Faktenschreiber baut die verdichteten Tabellen (`ankunft_tag`, `ankunft_linie`, `ankunft_bahnhof`) nicht mehr nach
+  jeder Runde für jeden offenen Tag aus `ankunft FINAL` neu, sondern rechnet nur die Zeilen der Runde ein und legt einen
+  Tag zusammen, sobald er auf das Doppelte gewachsen oder abgeschlossen ist. Gemessen an einem Tag: 153 s statt 3.422 s
+  ClickHouse-Zeit, 34 Mio. statt 378 Mio. geschriebene Zeilen. Die Antworten der Sichten bleiben gleich. Neue
+  Einstellung `editor.verdichten_zusammenfassen` (Vorgabe 2). Beim ersten Start gleicht der Faktenschreiber alle Tage mit
+  `ankunft` ab und baut nur abweichende neu; Tabellen und Spalten ändern sich nicht.
+- `fakten-neu` löscht einen Tag auch aus den verdichteten Tabellen.
+
 ## 0.3.15 (17.12.2026)
 
 - Die Auskunft legt den vorbereiteten Fahrplan neben die Tagesdateien (`auskunft.tag_dateien`) und liest ihn nach einem
@@ -27,6 +35,8 @@ in Konfiguration, Datenformat oder API.
 - Der nächtliche Antwort-Abgleich bricht bei leeren Antworten nicht mehr ab: Eine leere Antwort oder eine Antwort nach
   einer leeren packt er ohne Bezug. Segmente, die deshalb liegen blieben (etwa `vbn_rt` vom 05.11.2026), legt die
   nächste Nacht ab (#18).
+
+
 
 ## 0.3.11 (17.12.2026)
 
