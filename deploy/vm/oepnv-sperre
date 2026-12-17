@@ -1,0 +1,47 @@
+#!/bin/sh
+# Firewall der VM für oepnv.net, ohne einen Container anzufassen (installiert als /usr/local/sbin/oepnv-sperre).
+#
+#   oepnv-sperre an      Regeln setzen (mehrfacher Aufruf schadet nicht)
+#   oepnv-sperre aus     Regeln entfernen
+#   oepnv-sperre zeige   gesetzte Regeln mit Zählern
+#
+# - Die Ports 8083 (Auskunft des laufenden Stapels) und 8090 (Eingang) veröffentlicht Docker auf allen Adressen der
+#   VM. Der Weg der Besucher braucht davon nur die Umlenkung aus dem VPN (wt0) und Prüfungen über 127.0.0.1, die
+#   Docker im Prozess docker-proxy bedient und die hier nicht vorbeikommen. Neue Verbindungen, die Docker auf diese
+#   Ports umlenkt und die nicht aus wt0 kommen, verwirft DOCKER-USER: aus dem privaten Netz der VM und aus anderen
+#   Docker-Netzen. Verbindungen innerhalb eines Docker-Netzes (Eingang zu auskunft:8083) sind keine Umlenkung und
+#   bleiben offen.
+# - Auf der Schnittstelle nach außen nimmt die VM neue TCP-Verbindungen nur für SSH (22) an; LLMNR (5355) ist zu.
+#   UDP bleibt sonst offen, NetBird braucht es für WireGuard.
+set -eu
+aussen=${OEPNV_AUSSEN:-$(ip -4 route show default | awk '{print $5; exit}')}
+[ -n "$aussen" ] || { echo "Schnittstelle nach außen nicht gefunden (OEPNV_AUSSEN setzen)" >&2; exit 1; }
+k="-m comment --comment oepnv-sperre"
+
+regeln() {
+  cat <<REGELN
+DOCKER-USER ! -i wt0 -p tcp -m conntrack --ctstate DNAT --ctorigdstport 8083 -m conntrack --ctstate NEW $k -j DROP
+DOCKER-USER ! -i wt0 -p tcp -m conntrack --ctstate DNAT --ctorigdstport 8090 -m conntrack --ctstate NEW $k -j DROP
+INPUT -i $aussen -p tcp ! --dport 22 -m conntrack --ctstate NEW $k -j DROP
+INPUT -i $aussen -p udp --dport 5355 $k -j DROP
+REGELN
+}
+
+case "${1:-}" in
+  an)
+    # DOCKER-USER legt Docker an; beim Start der VM kann die Kette noch fehlen
+    iptables -w -N DOCKER-USER 2>/dev/null || true
+    regeln | while read -r kette rest; do
+      # shellcheck disable=SC2086
+      iptables -w -C "$kette" $rest 2>/dev/null || iptables -w -I "$kette" 1 $rest
+    done ;;
+  aus)
+    regeln | while read -r kette rest; do
+      # shellcheck disable=SC2086
+      while iptables -w -D "$kette" $rest 2>/dev/null; do :; done
+    done ;;
+  zeige)
+    iptables -w -L INPUT -v -n | grep -E 'Chain|oepnv-sperre' || true
+    iptables -w -L DOCKER-USER -v -n | grep -E 'Chain|oepnv-sperre' || true ;;
+  *) echo "Aufruf: oepnv-sperre an|aus|zeige" >&2; exit 2 ;;
+esac

@@ -1,0 +1,15 @@
+# Firewall der VM (deploy/vm/oepnv-sperre). Läuft nach Docker und NetBird und mit Docker neu, damit die Regeln einen
+# Neustart von Docker überstehen. Einrichten und Rückweg: deploy/vm/sperre-anwenden.sh
+[Unit]
+Description=oepnv.net: Firewall der VM (Ports 8083 und 8090 nur aus dem VPN, von außen nur SSH)
+After=docker.service netbird.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/oepnv-sperre an
+ExecStop=/usr/local/sbin/oepnv-sperre aus
+
+[Install]
+WantedBy=multi-user.target docker.service
