@@ -1,0 +1,23 @@
+# Anfragen für vergleich.sh (Teil anfragen): je Zeile Methode, Pfad und bei POST der JSON-Körper.
+# {tag} ist der Vergleichstag (JJJJ-MM-TT), {vortag} der Tag davor. Jede Anfrage ist auf einen abgeschlossenen Tag
+# festgelegt, damit beide Seiten vollständige Daten haben; Anfragen nach „jetzt“ gehören nicht hierher.
+# Bahnhöfe und Orte so, wie die Oberfläche sie schickt (Namen aus /editor/werte).
+
+GET /start/zahlen?tag={tag}
+GET /muster/zahlen?tag={tag}
+GET /muster/zusammenhang?tag={tag}
+GET /karte/prognosen?tag={tag}
+GET /karte/tafel?bahnhof=Hamburg+Hbf&art=abfahrt&zeit={tag}+17:00
+GET /karte/tafel?bahnhof=K%C3%B6ln+Hbf&art=ankunft&zeit={tag}+08:00
+GET /karte/tafel?bahnhof=Kassel+Hbf&art=abfahrt&zeit={tag}+12:00&verkehr=stadtbahn,bus,faehre,sonst
+GET /karte/anschluesse?bahnhof=Hannover+Hbf&von={tag}&bis={tag}
+GET /karte/lage?zeit={tag}+13:37&rahmen=9.7,53.4,10.3,53.7&zoom=11
+GET /reise/einzeln?von=Kassel+Hbf&nach=G%C3%B6ttingen&ab={tag}+08:00
+POST /erkunden/pivot {"von":"{tag}","bis":"{tag}","filter":[],"toleranz_min":5,"dimensionen":["stunde"]}
+POST /erkunden/pivot {"von":"{tag}","bis":"{tag}","filter":[],"toleranz_min":15,"dimensionen":["stunde"]}
+POST /erkunden/orte {"von":"{tag}","bis":"{tag}","filter":[],"toleranz_min":5}
+POST /erkunden/abfrage {"kennzahl":"puenktlichkeit","von":"{tag}","bis":"{tag}","verlauf":true,"filter":[{"dimension":"bahnhof","operator":"ist","werte":["Leipzig Hbf"]}],"listen":[{"dimension":"gattung","anzahl":20,"reihenfolge":"meiste"}]}
+POST /editor/werte {"dimension":"bahnhof","suche":"Leip","frage":{"von":"{tag}","bis":"{tag}"}}
+POST /muster/puffer {"von":"{tag}","bis":"{tag}","bahnhof":"Hannover Hbf"}
+POST /muster/anlagen {"von":"{tag}","bis":"{tag}","bahnhof":"Berlin Hbf"}
+POST /muster/bahnsteige {"von":"{tag}","bis":"{tag}","bahnhof":"Berlin Hbf"}
