@@ -28,9 +28,9 @@ Zeiten des nächsten Laufs unter derselben trip_id; die Verspätung entsprach de
 
 | # | Punkt | Festlegung | Grund |
 |---|---|---|---|
-| E50 | Erkennen statt Quelle sperren | ein Abruf, der einen Halt vor dem zuletzt passierten mehr als 5 Minuten später meldet, und alle späteren Abrufe der Fahrt zählen nicht | die Angaben bis dahin stimmen; eine gesperrte Quelle hätte Ulm ganz ohne Echtzeit gelassen. Dasselbe Muster zeigen die Ringbahn in Berlin und spät nachgeschickte Abrufe anderer Feeds |
-| E51 | Grenzen | passiert erst 5 Minuten nach der gemeldeten Zeit, Widerspruch ab 5 Minuten | mit 2 Minuten Nachlauf strich die Regel bei der S-Bahn Berlin verfeinerte Prognosen (Zug lief später als eine Prognose, die vier Minuten zurücklag); ein anderer Lauf liegt einen Takt (10 bis 30 Minuten) daneben |
-| E52 | Ort | in `Zeitleiste.Lage`, nicht im Verarbeiter | wirkt gleich für Fakten, Tafel, Karte und Reise und für alte Tage aus den Tagesdateien, ohne die Rohdaten oder ClickHouse umzuschreiben |
+| E53 | Erkennen statt Quelle sperren | ein Abruf, der einen Halt vor dem zuletzt passierten mehr als 5 Minuten später meldet, und alle späteren Abrufe der Fahrt zählen nicht | die Angaben bis dahin stimmen; eine gesperrte Quelle hätte Ulm ganz ohne Echtzeit gelassen. Dasselbe Muster zeigen die Ringbahn in Berlin und spät nachgeschickte Abrufe anderer Feeds |
+| E54 | Grenzen | passiert erst 5 Minuten nach der gemeldeten Zeit, Widerspruch ab 5 Minuten | mit 2 Minuten Nachlauf strich die Regel bei der S-Bahn Berlin verfeinerte Prognosen (Zug lief später als eine Prognose, die vier Minuten zurücklag); ein anderer Lauf liegt einen Takt (10 bis 30 Minuten) daneben |
+| E55 | Ort | in `Zeitleiste.Lage`, nicht im Verarbeiter | wirkt gleich für Fakten, Tafel, Karte und Reise und für alte Tage aus den Tagesdateien, ohne die Rohdaten oder ClickHouse umzuschreiben |
 
 ## 17.12.2026 · Reise: Abschnitte und unbekannter Ausgang
 
