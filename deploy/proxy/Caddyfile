@@ -10,16 +10,28 @@
 		# vertraut gilt, reicht Caddy die Kopfzeile unverändert weiter; die Auskunft liest daraus die erste Adresse.
 		trusted_proxies static private_ranges 100.64.0.0/10
 	}
+	# Kennzahlen der Anfragen (caddy_http_*) für Prometheus, ohne Aufteilung nach Namen: per_host würde jeden
+	# erfundenen Namen unter *.oepnv.net als eigene Reihe zählen
+	metrics
+}
+
+# Kennzahlen für Prometheus (deploy/monitoring). Der Port ist weder veröffentlicht noch umgelenkt, also nur aus den
+# Docker-Netzen des Eingangs erreichbar.
+:2020 {
+	metrics /metrics
 }
 
 # Namen der internen Dienste. Jeder Name unter oepnv.net, der hier nicht steht, zeigt die öffentliche Seite.
 :80 {
-	# Jeder Name bekommt hier seinen Dienst, sobald es ihn gibt:
-	#   @grafana host grafana.oepnv.net
-	#   handle @grafana { reverse_proxy grafana:3000 }
+	# Anmeldung (authentik, deploy/anmeldung). Erreicht über das Netz des Eingangs unter dem Namen oepnv-anmeldung.
+	@anmeldung host auth.oepnv.net
+	handle @anmeldung {
+		header X-Robots-Tag noindex
+		reverse_proxy oepnv-anmeldung:9000
+	}
 
 	# Vergebene Namen ohne Dienst: zeigt, dass die Anfrage ankommt, über welches Protokoll und von wem
-	@frei host auth.oepnv.net grafana.oepnv.net prometheus.oepnv.net next.oepnv.net status.oepnv.net
+	@frei host grafana.oepnv.net prometheus.oepnv.net next.oepnv.net status.oepnv.net
 	handle @frei {
 		header Cache-Control no-store
 		header X-Robots-Tag noindex

@@ -1,0 +1,120 @@
+# Anmeldung für die internen Dienste von oepnv.net: authentik unter auth.oepnv.net (Server, Worker, PostgreSQL).
+# Eigenes Compose-Projekt in /opt/oepnv-anmeldung, Daten unter /daten/oepnv/anmeldung; ausrollen.sh und zurueck.sh.
+# authentik braucht seit 2025.10 kein Redis mehr, alles liegt in PostgreSQL.
+#
+# Der Eingang (Caddy, deploy/proxy) erreicht den Server über das Netz oepnv-proxy_default unter dem Namen
+# oepnv-anmeldung; TLS endet vorher am NetBird-Proxy. Der Server vertraut nur dem Eingang (TRUSTED_PROXY_CIDRS) und
+# übernimmt von ihm Host, X-Forwarded-Proto und X-Forwarded-For: so zeigen alle Weiterleitungen auf
+# https://auth.oepnv.net und die Ereignisse nennen die Adresse des Besuchers.
+#
+# Grenzen: zusammen 1,4 GB Speicher und 2,5 Kerne. Abbilder mit Digest, damit "pull" genau das geprüfte Abbild holt.
+name: oepnv-anmeldung
+
+x-protokoll: &protokoll
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+x-authentik: &authentik
+  image: ghcr.io/goauthentik/server:2026.11.0@sha256:2621c13c611ef730d1c8bbc807bd4d7e2e786738347352f1c9cc05dcbd005398
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    AUTHENTIK_POSTGRESQL__HOST: postgresql
+    AUTHENTIK_POSTGRESQL__NAME: authentik
+    AUTHENTIK_POSTGRESQL__USER: authentik
+    AUTHENTIK_POSTGRESQL__PASSWORD: ${PG_PASS:?PG_PASS in .env setzen}
+    AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?AUTHENTIK_SECRET_KEY in .env setzen}
+    # nur der Eingang darf X-Forwarded-For und X-Forwarded-Proto setzen
+    AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS: 172.31.90.0/24
+    # nichts nach außen melden, keine Bilder von Gravatar
+    AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+    AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
+    AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+    AUTHENTIK_AVATARS: initials
+    # wenige Prozesse: zwei Benutzer, ein paar Anmeldungen am Tag
+    AUTHENTIK_WEB__WORKERS: "1"
+    AUTHENTIK_WEB__THREADS: "4"
+    AUTHENTIK_WORKER__PROCESSES: "1"
+    AUTHENTIK_WORKER__THREADS: "2"
+  volumes:
+    - /daten/oepnv/anmeldung/daten:/data
+    - ./blueprints:/blueprints/oepnv:ro
+  depends_on:
+    postgresql:
+      condition: service_healthy
+  read_only: true
+  tmpfs:
+    - /tmp
+  shm_size: 64m
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging: *protokoll
+
+services:
+  postgresql:
+    image: postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
+    restart: unless-stopped
+    # als Benutzer postgres des Abbilds (70), damit der Container keine Rechte zum Wechseln braucht
+    user: "70:70"
+    environment:
+      POSTGRES_DB: authentik
+      POSTGRES_USER: authentik
+      POSTGRES_PASSWORD: ${PG_PASS:?PG_PASS in .env setzen}
+    volumes:
+      - /daten/oepnv/anmeldung/postgres:/var/lib/postgresql/data
+    read_only: true
+    tmpfs:
+      - /var/run/postgresql:mode=1777
+      - /tmp:mode=1777
+    shm_size: 64m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d authentik -U authentik"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    cpus: 0.5
+    mem_limit: 256m
+    logging: *protokoll
+    networks: [intern]
+
+  server:
+    <<: *authentik
+    command: server
+    healthcheck:
+      test: ["CMD", "ak", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    cpus: 1
+    mem_limit: 640m
+    networks:
+      intern: {}
+      eingang:
+        ipv4_address: 172.31.90.10
+        aliases: [oepnv-anmeldung]
+
+  worker:
+    <<: *authentik
+    command: worker
+    healthcheck:
+      test: ["CMD", "ak", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    cpus: 1
+    mem_limit: 512m
+    networks: [intern]
+
+networks:
+  intern: {}
+  # Netz des Eingangs (deploy/proxy); feste Adresse, damit sie nie mit der des Eingangs (172.31.90.2) zusammenfällt
+  eingang:
+    name: oepnv-proxy_default
+    external: true
