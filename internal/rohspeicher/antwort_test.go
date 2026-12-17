@@ -146,3 +146,36 @@ func TestAntwortAbgleichOhneProgramm(t *testing.T) {
 		t.Fatal("Zwischendatei .neu ist liegen geblieben")
 	}
 }
+
+// Zwei leere Antworten hintereinander im selben Strom: zstd 1.5.7 bricht mit --patch-from ab, wenn Bezug und
+// Antwort leer sind (#18). Gegen eine leere vorige Antwort packt der Abgleich ohne Bezug.
+func TestAntwortAbgleichZweiLeere(t *testing.T) {
+	programm := zstdProgramm(t)
+	dir := t.TempDir()
+	s := neuerTestSchreiber(t, dir, "protobuf", time.Hour)
+	alle := []Datensatz{
+		{Zeit: t0, Strom: "a", Art: ArtAntwort, Status: 200, Inhalt: []byte("erste Antwort")},
+		{Zeit: t0.Add(time.Minute), Strom: "a", Art: ArtAntwort, Status: 200},
+		{Zeit: t0.Add(2 * time.Minute), Strom: "a", Art: ArtAntwort, Status: 200},
+		{Zeit: t0.Add(3 * time.Minute), Strom: "a", Art: ArtAntwort, Status: 200, Inhalt: []byte("wieder etwas")},
+	}
+	for _, d := range alle {
+		schreibe(t, s, d)
+	}
+	if err := s.Schliesse(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := LegeAntwortenAb(context.Background(), antwortOptionen(t, dir, programm, 19)); err != nil {
+		t.Fatal(err)
+	}
+	dek, _ := NeuerDekompressor(nil)
+	gelesen, err := liesAlle(t, SegmentPfad(dir, "q", t0), dek.MitAntwortFenster(64))
+	if err != nil || len(gelesen) != len(alle) {
+		t.Fatalf("%d Datensätze, %v", len(gelesen), err)
+	}
+	for i := range alle {
+		if !gleicherDatensatz(gelesen[i], alle[i]) {
+			t.Fatalf("Datensatz %d weicht ab: %+v", i, gelesen[i])
+		}
+	}
+}
