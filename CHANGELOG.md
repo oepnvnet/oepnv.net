@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.9.0 (17.12.2026)
+
 - Die Seiten `/zug/<Name>`, `/linie/<Name>` und `/karte` der Oberfläche bekommen `index.html` mit eigenem Titel,
   Beschreibung und Kanon; `/karte` leitete auf die Startseite. Die Sitemap schreibt Orte wie ihren Kanon
   (`Frankfurt%20(Oder)` statt `Frankfurt%20%28Oder%29`).
