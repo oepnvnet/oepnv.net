@@ -836,7 +836,7 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
   `editor.quellcode_url` (Link „Quellcode“ in der Kopfzeile, neben dem Hinweis „Betrieben mit oepnv.net“; bei einer veränderten Fassung auf deren Quellcode setzen),
   dazu Open Graph, Twitter-Karte und strukturierte Daten (schema.org `WebApplication`). Vorschaubild der Startseite:
   `/vorschau.png` (der Tag, den die Anwendung beim Öffnen zeigt, für ganz Deutschland).
-- Je Seite (seit Version @@VERSION@@): `%%TITEL%%`, `%%BESCHREIBUNG%%`, `%%KANON%%` und `%%BILD%%` setzt die Auskunft für
+- Je Seite (seit Version 0.3.25): `%%TITEL%%`, `%%BESCHREIBUNG%%`, `%%KANON%%` und `%%BILD%%` setzt die Auskunft für
   jede Anfrage nach der Adresse. Der Kanon ist `seo_adresse` plus die Adresse in der Form der Oberfläche
   (`src/lib/weg.svelte.js`): nur die Parameter, die die Seite kennt, mit gültigen Werten, ohne Vorgaben, in fester
   Reihenfolge. Titel: Startseite mit `tag` „Pünktlichkeit am 16. Dezember 2026“; `/ort/<Name>` „<Name>: wie pünktlich
@@ -852,7 +852,7 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
   `og:image` (`/teilen/{z}/vorschau.png`), steht auf `noindex` und leitet Menschen sofort weiter: mit genau einem
   Bahnhof oder einer Gemeinde als Filter nach `/ort/<Name>`, ohne Filter auf `/` (ein einzelner Tag kommt in beiden als
   `?tag=` mit), mit anderen Filtern oder einem Zeitraum nach `/erkunden?von=…&bis=…&<dimension>=…&nicht_<dimension>=…`
-  (seit Version @@VERSION@@; Form der Adressen wie in der Oberfläche).
+  (seit Version 0.3.25; Form der Adressen wie in der Oberfläche).
   Ein kaputter Link führt auf `/`.
 - Vorschaubilder: 1200 × 630 PNG, gezeichnet in Go (`abfrage/teilbild.go`, Schrift Archivo unter SIL OFL in
   `abfrage/schrift/`). Im Speicher bis zu `teilen_bilder` Bilder; im Speicher bleiben Bilder mit dem laufenden Tag

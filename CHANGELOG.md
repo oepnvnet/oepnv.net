@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.25 (17.12.2026)
+
 - Die Seiten `/lage`, `/erkunden` und `/abfrage` der Oberfläche bekommen `index.html` (`/erkunden` leitete auf `/`
   weiter). Teilen-Links mit anderen Filtern als einem Ort führen nach `/erkunden` mit den Filtern als lesbaren
   Parametern statt auf die Startseite. Die Sitemap nennt alle Seiten und die 100 Gemeinden mit den meisten Halten
