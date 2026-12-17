@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stand ausrollen: Image bauen, ALLE Dienste auf den Stand der Dateien bringen, prüfen, Build-Cache kürzen.
+# Stand ausrollen: Image bauen, Oberfläche holen, ALLE Dienste auf den Stand der Dateien bringen, prüfen, Build-Cache kürzen.
 # Aufruf auf dem Server im Ordner deploy (nach dem Kopieren der Dateien): sudo bash ausrollen.sh
 #
 # Alle Dienste lesen dieselbe fahrtenschreiber.toml. Ein Dienst mit altem Image bricht nach einem Neustart mit
@@ -21,6 +21,8 @@ flock -w 900 9 || {
 
 echo "Ausrollen beginnt: $(date '+%F %T %Z')"
 docker compose build sammler >/dev/null
+# die Oberfläche kommt als Release von github.com/oepnvnet/frontend; misslingt das, bleibt der bisherige Stand
+bash ./oberflaeche.sh || echo "Ausrollen geht mit der bisherigen Oberfläche weiter."
 ausgabe=$(docker compose up -d --remove-orphans 2>&1) || {
   echo "$ausgabe" >&2
   echo "FEHLER: docker compose up -d ist fehlgeschlagen. Meldung oben lesen; häufig fehlt eine Variable in deploy/.env oder compose.yml hat einen Fehler." >&2

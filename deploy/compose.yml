@@ -69,7 +69,7 @@ services:
     environment:
       GOMEMLIMIT: ${FS_AUSKUNFT_GOMEMLIMIT:-4800MiB}
       FS__AUSKUNFT__ADRESSE: "0.0.0.0:8082" # im Container; nach außen nur über ports
-      FS__AUSKUNFT__OEFFENTLICH_ADRESSE: "0.0.0.0:8083" # nur Karte und Editor-Vorschau, für den vorgeschalteten Proxy
+      FS__AUSKUNFT__OEFFENTLICH_ADRESSE: "0.0.0.0:8083" # Oberfläche und ihre Schnittstellen, für den vorgeschalteten Proxy
       FS__AUSKUNFT__TAG_DATEIEN: "/tage" # Echtzeit abgeschlossener Tage für einen schnellen Neustart
     depends_on: [clickhouse]
     volumes:
@@ -78,6 +78,8 @@ services:
       - ${FS_DATEN:-/srv/fahrtenschreiber/daten}/gleise:/gleise:ro
       # Echtzeit abgeschlossener Tage (auskunft.tag_dateien); Verzeichnis vorher anlegen, Eigentümer 65532
       - ${FS_DATEN:-/srv/fahrtenschreiber/daten}/tage:/tage
+      # gebaute Oberfläche (auskunft.oberflaeche_ordner = /oberflaeche/aktuell); oberflaeche.sh legt neue Stände hinein
+      - ${FS_DATEN:-/srv/fahrtenschreiber/daten}/oberflaeche:/oberflaeche:ro
     ports:
       - "${FS_AUSKUNFT_STATUS:-127.0.0.1:8082}:8082"
       - "${FS_AUSKUNFT_OEFFENTLICH:-127.0.0.1:8083}:8083"

@@ -36,3 +36,6 @@
 # Bild, das vor dem Ausrollen als Rückweg gesichert wird, und wie viele gesicherte Bilder bleiben
 #AKTUALISIEREN_BILD=fahrtenschreiber:lokal
 #AKTUALISIEREN_BILDER_BEHALTEN=3
+# oberflaeche.sh (läuft bei jedem Ausrollen): Adresse der gebauten Oberfläche und wie viele Stände liegen bleiben
+#OBERFLAECHE_QUELLE=https://github.com/oepnvnet/frontend/releases/latest/download/frontend.tar.gz
+#OBERFLAECHE_BEHALTEN=2
