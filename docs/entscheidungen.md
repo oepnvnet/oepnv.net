@@ -3,6 +3,23 @@
 Fortlaufendes Protokoll der Entscheidungen des Maintainers, neueste oben. Jede
 Entscheidung nennt Datum, Frage, Wahl und Begründung.
 
+## 17.12.2026 · Statusseite und Härtung der VM
+
+Anlass: öffentliche Statusseite unter status.oepnv.net (Entscheidung von Linus: öffentlich, ohne Mail und Push) und
+Härtung der VM vor dem Wechsel auf den zweiten Stapel.
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E50 | Quelle der Statusseite | nur Prometheus, gelesen von einem eigenen Go-Dienst im Takt (30 s, Verlauf 5 min); Besucher lösen keine Abfrage aus | die Seite muss stehen, wenn oepnv.net ausfällt; Prometheus darf von außen nicht belastbar sein. Kosten: 0,0008 Kerne, 6 MiB, 45 ms Abfragezeit je 30 s |
+| E51 | Ob die Seite antwortet | Blackbox-Exporter ruft https://oepnv.net/ alle 30 s über den ganzen Weg der Besucher ab; Kennung mit „monitor“, zählt nicht als Besucher | `up` der Auskunft sagt nur, dass ihr interner Port antwortet, nicht ob ein Besucher die Seite bekommt |
+| E52 | Wann eine Quelle gestört ist | aus ihrem üblichen Abstand (sechsmal der Median des Alters über 7 Tage, mindestens 10 min, seltene Quellen 26 h) statt einer Liste je Quelle | die Abstände stehen in der Konfiguration des jeweiligen Stapels; aus den Messwerten gilt die Grenze für beide Stapel, ohne eine Datei des Stapels einzubinden |
+| E53 | Störungen | aus den Proben abgeleitet (erste gestörte bis erste gute), keine Texte von Hand | Linus: keine handgeschriebenen Störungstexte nötig |
+| E54 | Seite | Svelte mit `@oepnvnet/style` im Server-Repo neben dem Dienst, ein Abbild für beides | Seite und JSON ändern sich zusammen; kein Release des Frontends nötig, und die Seite hängt nicht an dessen Auslieferung |
+| E55 | Ports 8083 und 8090 | Firewall in `DOCKER-USER` (umgelenkte Verbindungen nur aus `wt0`) statt anderer Bindungen in Compose | eine andere Bindung hieße, die Container des Eingangs und der laufenden Auskunft neu zu erstellen; der Notweg über 8083 aus `wt0` bleibt so erhalten. Die Compose-Dateien des Eingangs binden 8090 künftig an 127.0.0.1 |
+| E56 | Eingang von außen | auf eth0 neue TCP-Verbindungen nur für SSH, UDP offen | nichts anderes muss von dort erreichbar sein; NetBird braucht UDP |
+| E57 | Wechsel mit Rückweg | jede Regel kommt mit einem Zeitgeber, der sie nach 60 s herausnimmt, wenn die Prüfung von außen nicht gelingt | Regeln am Weg der Besucher dürfen ihn nie länger als eine Minute stören, auch wenn die SSH-Verbindung abreißt |
+| E58 | Container des Eingangs | nicht neu erstellt; Digest, no-new-privileges und Protokollgrenze stehen in Compose und gelten beim Wechsel auf nginx | ein neuer Container trennt laufende Verbindungen des NetBird-Proxys |
+| E59 | root per SSH, Neustart, Docker-Updates | offen (#58, #59, #60) | brauchen Linus oder ein Fenster |
 ## 17.12.2026 · Reise: Abschnitte und unbekannter Ausgang
 
 Anlass: Fahrten ohne Echtzeit zählten in `/reise/zeiten` als pünktlich, weil der Reisende dort das Soll erlebt. Auf

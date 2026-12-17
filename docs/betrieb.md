@@ -13,7 +13,7 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
 | Zugangsdaten | nur in `deploy/.env` (Rechte 600) und im Passwortmanager des Betreibers, nie im Git |
 | Aktualisieren | auf dem Server in `deploy/` `sudo bash aktualisieren.sh` (siehe „Ausrollen und Wächter“) |
 | Oberfläche | `<Daten>/oberflaeche/aktuell`, geholt von `deploy/oberflaeche.sh` (siehe „Oberfläche“) |
-| Eingang, Anmeldung, Überwachung | eigene Compose-Projekte `/opt/oepnv-proxy`, `/opt/oepnv-anmeldung`, `/opt/oepnv-monitoring`, `/opt/oepnv-next` (siehe „Eingang und interne Namen“ und folgende) |
+| Eingang, Anmeldung, Überwachung | eigene Compose-Projekte `/opt/oepnv-proxy`, `/opt/oepnv-anmeldung`, `/opt/oepnv-monitoring`, `/opt/oepnv-next`, `/opt/oepnv-status` (siehe „Eingang und interne Namen“ und folgende); Firewall und Härtung unter „Härtung der VM“ |
 
 ## Einrichtung auf einem neuen Server
 
@@ -302,7 +302,7 @@ Seite (Auskunft, Port 8083).
 | next.oepnv.net | neue Oberfläche (`/opt/oepnv-next`) | nur mit Sitzung |
 | grafana.oepnv.net | Grafana (`/opt/oepnv-monitoring`) | nur mit Sitzung, dann Anmeldung per OIDC |
 | prometheus.oepnv.net | Prometheus (`/opt/oepnv-monitoring`) | nur mit Sitzung |
-| status.oepnv.net | Testzeile (zeigt Protokoll und Adresse des Besuchers) | öffentlich |
+| status.oepnv.net | Statusseite (`/opt/oepnv-status`); `/eingang-pruefen` nennt dem Aufrufer seine Adresse, wie sie beim Eingang ankommt | öffentlich |
 
 Die Dienste hängen am Netz des Eingangs (`oepnv-proxy_default`, 172.31.90.0/24) mit festen Adressen ab 172.31.90.10
 und Namen (`oepnv-anmeldung`, `oepnv-prometheus`, `oepnv-grafana`, `oepnv-next`); der Container des Eingangs bleibt
@@ -318,8 +318,8 @@ bash deploy/anmeldung/eingang-neu-laden.sh
 Das Skript prüft, dass https://oepnv.net/ vorher mit 200 antwortet, prüft die neue Datei mit `caddy validate` im
 Container, sichert die laufende als `/opt/oepnv-proxy/Caddyfile.vorher`, schreibt die neue in die bestehende Datei
 (der Container bindet die Datei selbst ein und sähe eine ersetzte nicht) und lädt mit `caddy reload` neu. Danach prüft
-es https://oepnv.net/ und, solange status.oepnv.net die Testzeile zeigt, dass dort die öffentliche Adresse der VM als
-Besucher steht. Misslingt eine Prüfung, schreibt es die gesicherte Datei zurück und lädt erneut. Die letzten zehn
+es https://oepnv.net/ und, dass https://status.oepnv.net/eingang-pruefen die öffentliche Adresse der VM als Besucher
+nennt (sonst ginge `X-Forwarded-For` verloren). Misslingt eine Prüfung, schreibt es die gesicherte Datei zurück und lädt erneut. Die letzten zehn
 Stände liegen als `Caddyfile.<Zeitstempel>` daneben. Den Container des Eingangs nie neu starten oder neu erstellen und
 `oepnv-proxy-eingang` nicht anfassen: beides trennt laufende Verbindungen.
 
@@ -400,6 +400,7 @@ Compose-Projekt `/opt/oepnv-monitoring` (`deploy/monitoring`), Daten unter `/dat
 | Grafana 13.4 | Dashboards | 384 MB, 1 Kern | Eingang (172.31.90.12) |
 | node_exporter | Werte der VM | 128 MB, 0,25 Kern | Netz des Hosts, hört nur auf 172.31.91.1:9100 |
 | cAdvisor | Werte je Container | 128 MB, 0,25 Kern | eigenes Netz |
+| Blackbox-Exporter 0.30 | ruft alle 30 s https://oepnv.net/ von außen ab (Job `seite`, für die Statusseite) | 32 MB, 0,1 Kern | eigenes Netz, ins Internet |
 
 Was Prometheus liest (`deploy/monitoring/prometheus/prometheus.yml`):
 
@@ -436,7 +437,7 @@ Reihen, kürzt die Grenze die Zeit, statt die Platte zu füllen.
 
 Kosten am 17.12.2026 (cAdvisor, Mittel über 10 Minuten): Überwachung 0,02 Kerne und 315 MB (Grafana 214, Prometheus
 67, cAdvisor 23, node_exporter 11), authentik 0,03 Kerne und 527 MB, next 11 MB. cAdvisor allein kostet 0,3 % eines
-Kerns.
+Kerns, der Blackbox-Exporter 0,03 % und 10 MB.
 
 ```bash
 bash deploy/monitoring/ausrollen.sh                        # Dateien, Abbilder, starten, alle Ziele prüfen
@@ -447,6 +448,118 @@ ssh oepnv sudo bash /opt/oepnv-monitoring/zurueck.sh       # Stand vor dem letzt
 des zweiten Stapels nicht erreicht; fehlende Ziele des zweiten Stapels nennt es nur. Ordner, die in Container
 eingebunden sind (`prometheus`, `grafana`, bei authentik `blueprints`), leeren und füllen die Skripte nur: ein ersetzter
 Ordner bliebe im laufenden Container der alte. Deshalb bindet `compose.yml` immer nur ganze Ordner ein.
+
+## Statusseite
+
+status.oepnv.net zeigt öffentlich und ohne Anmeldung, ob die Seite antwortet, ob die Quellen ankommen, ob die
+Verarbeitung nachkommt und ob die Zahlen aktuell sind, dazu je Teil 90 Tage als Reihe von Tagen und die Störungen,
+die sich aus den Messwerten ergeben. Niemand schreibt Störungstexte; keine Mails, keine Push-Meldungen.
+
+| Merkmal | Wert |
+|---|---|
+| Code | Dienst `cmd/statusseite`, Logik `internal/statusseite`, Seite (Svelte mit `@oepnvnet/style`) `internal/statusseite/seite` |
+| Compose-Projekt | `/opt/oepnv-status` (`deploy/status`), Container `oepnv-status-status-1`, 172.31.90.14 im Netz des Eingangs, Name `oepnv-status`, kein Port auf der VM |
+| Abbild | gebaut auf der VM aus dem eingecheckten Stand (`oepnv-status:<Commit>`), in `.env` über seine ID (`STATUS_ABBILD=sha256:…`); Grundabbilder im Dockerfile über den Digest |
+| Grenzen | 64 MB, 0,25 Kern, 64 Prozesse, `GOMEMLIMIT` 48 MiB; Wurzel nur lesbar, alle Fähigkeiten entzogen, no-new-privileges, Protokolle 3 × 10 MB |
+| Abhängig von | nur Prometheus (`oepnv-prometheus:9090`); fällt die öffentliche Seite aus, zeigt sie das |
+| Stapel | `STATUS_STAPEL` in `/opt/oepnv-status/.env` (Vorgabe `live`): das Label `stack` des Stapels hinter oepnv.net |
+| Kosten (17.12.2026) | 0,0008 Kerne, 6 MiB; Abfragen an Prometheus je 30 s zusammen 45 ms, Verlauf je 5 min 12 ms |
+
+```bash
+bash deploy/status/ausrollen.sh                       # Stand HEAD bauen (ein Kern, 2 GB), starten, prüfen; sonst zurück
+ssh oepnv sudo bash /opt/oepnv-status/zurueck.sh      # Abbild und compose.yml vor dem letzten Ausrollen
+```
+
+Seite und Schnittstelle: `GET /` liefert die Seite mit dem Stand als JSON im HTML (kein zweiter Abruf, kein
+Flackern), `GET /status.json` denselben Stand, beide `Cache-Control: public, max-age=30` mit ETag. Der Dienst fragt
+Prometheus selbst alle 30 Sekunden (Zustand) und alle 5 Minuten (Verlauf der letzten halben Stunde); Besucher lösen
+keine Abfrage aus. Beim Start liest er 90 Tage in Stücken von 10 Tagen. Die Antwort nennt nur Zustände, Zeiten und die
+Namen der Quellen, wie Besucher sie kennen („Echtzeit VBB“, Liste in `internal/statusseite/quellen.go`), keine Dienste,
+Adressen, Kennzahlen oder etwas über Besucher; der Dienst schreibt kein Zugriffsprotokoll.
+
+Was als gestört gilt (`internal/statusseite/bewertung.go`):
+
+| Teil | gut | gestört | ausgefallen |
+|---|---|---|---|
+| Seite | Abruf von https://oepnv.net/ (Blackbox, alle 30 s) gelingt | | in 5 Minuten misslingt mehr als jeder fünfte Abruf; ohne Blackbox-Werte zählt `up` der Auskunft |
+| Aufzeichnung | jede Quelle kam innerhalb ihrer Grenze | einige Quellen nicht | alle nicht, oder der Sammler ist für Prometheus nicht erreichbar |
+| Verarbeitung | Rückstand (letzter Abruf minus zuletzt verarbeiteter Datensatz) unter 15 Minuten | bei einigen Quellen mehr, oder `verarbeitet_fehler` | bei allen, oder der Verarbeiter ist nicht erreichbar |
+| Auswertung | was die Auskunft in ClickHouse sieht (`daten_stand_sekunden`), liegt höchstens 20 Minuten hinter dem letzten Abruf | bei einigen Quellen mehr | bei allen |
+
+Die Grenze einer Quelle folgt aus ihrem üblichen Abstand: der Median ihres Alters über 7 Tage ist etwa der halbe
+Abstand, sechsmal der Median (drei ausgefallene Abrufe, wie `status.gesund_nach_intervallen`) gilt als gestört,
+mindestens 10 Minuten; Quellen, die seltener als stündlich kommen, frühestens nach 26 Stunden. Der letzte Abruf ist
+der jüngere von `letzter_erfolg_sekunden` (Sammler) und `verarbeitet_letzte_zeit_sekunden`, denn der Sammler kennt nach
+einem Neustart Quellen erst nach ihrem nächsten Abruf. Ein Teil, den der Stapel nie meldet, fehlt auf der Seite: die
+Auswertung erscheint erst mit einer Auskunft ab 0.3.7 (beim laufenden Stapel also nach dem Wechsel).
+
+Verlauf und Störungen: eine Probe je 5 Minuten. Ein Tag (Europe/Berlin) ist schlecht ab 15 Minuten Ausfall, zäh bei
+jeder anderen Störung, ohne Probe leer. Eine Störung reicht von der ersten gestörten Probe bis zur ersten guten;
+Proben ohne Messwerte unterbrechen sie nicht. Die Seite zeigt gute Tage grau, gestörte farbig, Tage ohne Messung als
+niedrigen Strich (`Tagesreihe` in oepnvnet/style). Messwerte gibt es seit dem 17.12.2026 (Beginn der Überwachung);
+Prometheus behält 90 Tage, so weit reicht auch der Verlauf.
+
+Fällt Prometheus aus, zeigt die Seite nach 3 Minuten „Gerade keine Messwerte“ und die Zeit der letzten Messung. Zum
+Ausprobieren auf dem Rechner: Tunnel `ssh -L 19090:172.31.90.11:9090 oepnv`, dann in `internal/statusseite/seite`
+`npm run build` und `STATUS_PROMETHEUS=http://127.0.0.1:19090 STATUS_SEITE=dist STATUS_ADRESSE=127.0.0.1:8095 go run ../../../cmd/statusseite`.
+
+Beim Wechsel von oepnv.net auf den zweiten Stapel: in `/opt/oepnv-status/.env` `STATUS_STAPEL=zweit` setzen und
+`docker compose -f /opt/oepnv-status/compose.yml up -d` (der Verlauf davor bleibt der des laufenden Stapels).
+
+## Härtung der VM
+
+Stand 17.12.2026. Dateien unter `deploy/vm`.
+
+Firewall (`oepnv-sperre`, systemd-Unit `oepnv-sperre.service`, startet nach Docker und NetBird und mit Docker neu):
+
+- Docker veröffentlicht 8083 (öffentlicher Port der laufenden Auskunft, `FS_AUSKUNFT_OEFFENTLICH=0.0.0.0:8083`) und
+  8090 (Eingang) auf allen Adressen der VM. Nach den Regeln von Docker waren sie für das private Netz der VM (eth0,
+  10.60.0.0/24) offen; aus jedem Docker-Netz über die Adressen der VM erreichbar (geprüft), an der Länder-Sperre vorbei
+  und mit selbst gesetztem `X-Forwarded-For`. Eine Regel in `DOCKER-USER` verwirft jetzt neue Verbindungen, die Docker auf diese Ports umlenkt
+  und die nicht aus `wt0` kommen. Der Weg der Besucher (Umlenkung aus `wt0` auf den Eingang) und der Notweg
+  (`systemctl stop oepnv-proxy-eingang`: `wt0` direkt auf 8083) bleiben offen, ebenso `127.0.0.1:8083` und
+  `127.0.0.1:8090` auf der VM (docker-proxy) und Verbindungen innerhalb eines Docker-Netzes (Eingang zu `auskunft:8083`).
+  Kein Container wurde dafür neu erstellt.
+- Auf eth0 nimmt die VM neue TCP-Verbindungen nur für SSH an (vorher offen: LLMNR 5355, node_exporter auf
+  172.31.91.1:9100 für Nachbarn im Netz); UDP 5355 ist zu. Anderes UDP bleibt offen, NetBird braucht es.
+- Einrichten oder ändern: `bash deploy/vm/sperre-anwenden.sh`. Es prüft vorher https://oepnv.net/ und dass die
+  Prüfung aus einem Docker-Netz 8083 erreicht, stellt einen Zeitgeber, der die Regeln nach 60 Sekunden wieder
+  herausnimmt, setzt sie, prüft https://oepnv.net/, den Prüfweg auf status.oepnv.net und dass 8083 und 8090 aus einem
+  Docker-Netz nicht mehr antworten, und schaltet erst dann die Unit ein und den Zeitgeber ab. Den Zeitgeber selbst
+  am 17.12.2026 einmal ablaufen lassen: nach 10 Sekunden waren die Regeln weg. Zurück von Hand:
+  `sudo systemctl disable --now oepnv-sperre`; Zähler: `sudo oepnv-sperre zeige`.
+- Nicht geprüft: dass die Regeln einen Neustart von Docker überstehen (`PartOf=docker.service` setzt sie neu; Docker
+  neu zu starten hieße, den laufenden Stapel anzuhalten).
+
+Container (Stand je Compose-Projekt; ✓ erfüllt):
+
+| Projekt | Wurzel nur lesbar | Fähigkeiten | no-new-privileges | Abbild mit Digest | Protokolle | Grenzen |
+|---|---|---|---|---|---|---|
+| oepnv-proxy (Caddy) | ✓ | ✓ (nur NET_BIND_SERVICE) | ab nächstem Erstellen | ab nächstem Erstellen | Vorgabe des Daemons 5 × 50 MB, ab nächstem Erstellen 3 × 10 MB | ✓ |
+| oepnv-anmeldung | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| oepnv-monitoring | ✓ | ✓ (cAdvisor seit 17.12. nur SYSLOG und DAC_READ_SEARCH) | ✓ (cAdvisor seit 17.12.) | ✓ | ✓ | ✓ |
+| oepnv-next | ✓ | ✓ (nur NET_BIND_SERVICE) | ✓ seit 17.12. | ✓ | ✓ | ✓ |
+| oepnv-zweit | ✓ | ✓ | ✓ | ClickHouse ✓; die Go-Dienste als `oepnv-zweit:aktuell` (auf der VM gebaut, Stand in `/opt/oepnv-zweit/stand`, #61) | ✓ | ✓ |
+| oepnv-status | ✓ | ✓ | ✓ | ✓ (Abbild-ID) | ✓ | ✓ |
+| beszel-agent (`/opt/beszel-agent`, `deploy/beszel`) | ✓ seit 17.12. | ✓ seit 17.12. | ✓ seit 17.12. | ✓ seit 17.12. | ✓ seit 17.12. | 64 MB, 0,25 Kern seit 17.12. |
+| deploy (laufender Stapel) | – | – | – | ClickHouse nur `25.8`, Go-Dienste `fahrtenschreiber:lokal` | Vorgabe des Daemons | ✓ |
+
+Der Eingang läuft weiter mit dem Container vom 16.12.2026 (er wird nie neu erstellt, sonst reißen Verbindungen ab);
+`deploy/proxy/compose.yml` und `deploy/proxy/cache/compose.yml` tragen Digest, no-new-privileges, Protokollgrenze und
+`127.0.0.1:8090` und gelten beim Wechsel auf den Eingang mit Zwischenspeicher. Der laufende Stapel bleibt unverändert;
+der zweite Stapel, der ihn beim Wechsel ersetzt, erfüllt alles bis auf das Abbild über den Digest.
+
+Weiteres auf der VM:
+
+| Punkt | Stand |
+|---|---|
+| Lauschende Ports | auf allen Adressen nur SSH (22), docker-proxy 8083 und 8090 (Firewall oben), LLMNR 5355 (Firewall oben); NetBird auf seiner Adresse im VPN; alles andere auf 127.0.0.1 oder dem Gateway eines Docker-Netzes |
+| SSH | von außen Port 2240 (Weiterleitung auf 22 der VM), nur Schlüssel; seit 17.12. ohne X11-Weiterleitung, höchstens 3 Versuche, 30 s bis zur Anmeldung (`deploy/vm/sshd-oepnv.conf` als `/etc/ssh/sshd_config.d/oepnv.conf`). root darf sich mit Schlüssel anmelden (#58) |
+| Updates | `unattended-upgrades` spielt die Sicherheitsupdates von Debian täglich ein, ohne Neustart; Docker kommt aus dem Repo von Docker und wird nicht automatisch erneuert (ein Update startete alle Container neu, #60) |
+| Neustart | ein neuer Kern wartet (`/var/run/reboot-required`); ein Neustart hält alle Stapel an und braucht ein Fenster (#59) |
+| Protokolle | Docker `json-file`, Vorgabe 5 × 50 MB je Container, die eigenen Projekte 3 × 10 oder 20 MB; Container-Protokolle zusammen 9 MB; Journal höchstens 500 MB (`deploy/vm/journald-oepnv.conf`) |
+| Platte | `/` 48 % von 32 GB, `/daten` 34 % von 500 GB |
+| Aufgeräumt | Build-Cache älter als 7 Tage (435 MB), ein verwaistes Volume mit dem Fingerabdruck eines früheren Beszel-Agents (gesichert in `/root/archiv`). Behalten: die Rückweg-Abbilder des laufenden Stapels (`fahrtenschreiber:vor-*`), die drei jüngsten `oepnv-zweit:*`, die Abbilder für den Eingang mit Zwischenspeicher, die angehaltenen BuildKit-Container `oepnv-zweit-bau` und `oepnv-status-bau` (die Ausrollen-Skripte starten sie zum Bauen) |
 
 ## Verarbeitung in ClickHouse
 

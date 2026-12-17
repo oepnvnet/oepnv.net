@@ -27,7 +27,7 @@ sed -i 's/\r$//' "$neu"
 ordner=/opt/oepnv-proxy
 cd "$ordner"
 
-# öffentliche Seite: 200; Testzeile von status.oepnv.net: nennt die Adresse des Besuchers, also die der VM selbst
+# öffentliche Seite: 200; Prüfweg auf status.oepnv.net: nennt die Adresse des Besuchers, also die der VM selbst
 pruefen() {
   local code
   for _ in 1 2 3 4 5; do
@@ -39,11 +39,11 @@ pruefen() {
     echo "https://oepnv.net/ antwortet mit $code" >&2
     return 1
   fi
-  # solange status.oepnv.net die Testzeile zeigt: dort muss die öffentliche Adresse der VM stehen, keine aus dem
-  # VPN oder einem Docker-Netz (sonst ginge X-Forwarded-For verloren)
-  if grep -q '^Adresse des Besuchers' Caddyfile; then
+  # der Prüfweg status.oepnv.net/eingang-pruefen muss die öffentliche Adresse der VM nennen, keine aus dem VPN oder
+  # einem Docker-Netz (sonst ginge X-Forwarded-For verloren)
+  if grep -q '/eingang-pruefen' Caddyfile; then
     local adresse
-    adresse=$(curl -s --max-time 10 https://status.oepnv.net/ | sed -n 's/^Adresse des Besuchers: //p')
+    adresse=$(curl -s --max-time 10 https://status.oepnv.net/eingang-pruefen | sed -n 's/^Adresse des Besuchers: //p')
     if ! printf '%s' "$adresse" | grep -Eq '^[0-9a-f.:]+$' || printf '%s' "$adresse" | grep -Eq '^(10|172|100|127)\.'; then
       echo "status.oepnv.net nennt als Adresse des Besuchers '$adresse' statt der öffentlichen Adresse der VM" >&2
       return 1

@@ -9,6 +9,16 @@ in Konfiguration, Datenformat oder API.
   zeitweise mit 503 „zu viele Abfragen“, obwohl Plätze frei waren: Die Pünktlichkeit belegte einen zweiten Platz,
   während der äußere schon einen hielt. Jetzt belegen beide Abfragen nur ihre eigenen Plätze (#45).
 
+## 0.5.0 (17.12.2026)
+
+- Öffentliche Statusseite unter status.oepnv.net (`cmd/statusseite`, `deploy/status`): ob die Seite antwortet, ob die
+  Quellen ankommen, ob die Verarbeitung nachkommt und ob die Zahlen aktuell sind, je Teil 90 Tage als Reihe von Tagen
+  und die Störungen daraus; `GET /status.json` mit demselben Stand. Liest nur Prometheus, im Takt, nie je Besucher.
+- Überwachung: Blackbox-Exporter ruft https://oepnv.net/ alle 30 s von außen ab (Job `seite`).
+- Härtung der VM (`deploy/vm`): Firewall für die Ports 8083 und 8090 mit einem Rückweg, der von selbst greift; SSH ohne
+  X11 und mit weniger Versuchen; Journal höchstens 500 MB; next, cAdvisor und Beszel ohne neue Rechte.
+- next.oepnv.net setzt `%%KANON%%` und `%%BILD%%` der neuen Oberfläche.
+
 ## 0.4.0 (17.12.2026)
 
 - `/reise/zeiten`: Jede Fahrt nennt die Fahrten ihres Plans als `abschnitte` (Linie, Von, Nach, Soll und Ist, Ausfall)

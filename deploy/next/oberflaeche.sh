@@ -64,6 +64,8 @@ s = open(p, encoding="utf-8").read()
 for k in ("NAME", "TITEL", "BESCHREIBUNG", "ADRESSE", "QUELLCODE"):
     s = s.replace("%%" + k + "%%", html.escape(e[k]))
 s = s.replace("%%STRUKTUR%%", struktur)
+# kanonische Adresse und Vorschaubild: hier für jeden Weg die Startseite (die Auskunft setzt sie je Seite)
+s = s.replace("%%KANON%%", html.escape(e["ADRESSE"] + "/")).replace("%%BILD%%", html.escape(e["ADRESSE"] + "/vorschau.png"))
 open(p, "w", encoding="utf-8").write(s)
 PY
 chmod -R a+rX "$arbeit/inhalt"
