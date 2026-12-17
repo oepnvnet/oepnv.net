@@ -87,3 +87,23 @@ func TestVorlageFesteAdresseEinmalJeTakt(t *testing.T) {
 		t.Fatalf("Nachtrag: %v", n)
 	}
 }
+
+func TestSMARDLetzteZweiWochenUndNachtrag(t *testing.T) {
+	e := einstellungen.Vorgaben().Quellen["smard"]
+	e.Zeitreihen = []string{"410"}
+	// Wochen ab Montag 00:00 Ortszeit: 23.11., 30.11., 7.12., 14.12.2026
+	index := `{"timestamps":[1795388400000,1795993200000,1796598000000,1797202800000]}`
+	h := &testHoler{antworten: map[string]abruf.Ergebnis{e.BasisURL + "410/DE/index_hour.json": {Status: 200, Inhalt: []byte(index)}}}
+	q, err := Baue("smard", e, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := q.Anfragen(ctx, time.Now())
+	if err != nil || len(a) != 2 || !strings.HasSuffix(a[1].URL, "/410/DE/410_DE_hour_1797202800000.json") {
+		t.Fatalf("Takt: %v %v", a, err)
+	}
+	n, err := q.(Nachtrag).NachtragAnfragen(ctx, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC), time.Now())
+	if err != nil || len(n) != 3 || !strings.HasSuffix(n[0].URL, "_1795993200000.json") {
+		t.Fatalf("Nachtrag ab 1.12.: %v %v", n, err)
+	}
+}

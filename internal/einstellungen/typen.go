@@ -788,4 +788,4 @@ type Quelle struct {
 
 // Formate nennt die Parser des Verarbeiters. Leer heißt: nur Betriebsereignisse, keine fachlichen Zeilen.
 var Formate = []string{"", "gtfs", "gtfs-rt", "iris", "gbfs", "autobahn", "dwd-cap", "siri-fm", "fasta", "netex", "dokument",
-	"pegelonline", "dwd-klima", "radolan", "warnwetter", "phaenologie", "openligadb", "rki"}
+	"pegelonline", "dwd-klima", "radolan", "warnwetter", "phaenologie", "openligadb", "rki", "profil", "smard"}

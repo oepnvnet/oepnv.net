@@ -31,6 +31,10 @@ func TestWarnWetter(t *testing.T) {
 	if arten["regen"] == 0 {
 		t.Fatalf("Arten: %v", arten)
 	}
+	// leere Datei des DWD (1.11.2026): keine Meldungen, kein Fehler
+	if a = verarbeite(t, p, antwort("dwd_warnwetter", "x", testZeit, testdatei(t, "warnwetter_20261101_leer.geojson.bz2"))); len(a.z["umwelt_ereignis"]) != 0 {
+		t.Fatal("Meldungen aus leerer Datei")
+	}
 }
 
 // Echte Sofortmeldungen der Rotbuche 2026 (vier Stationen in Schleswig-Holstein) und ihre Stationen.
@@ -119,5 +123,50 @@ func TestRKI(t *testing.T) {
 		if len(z[3].(string)) != 2 {
 			t.Fatalf("Land %q nicht zweistellig", z[3])
 		}
+	}
+}
+
+// Echte Dateien vom 17.12.2026, gekürzt: die ersten 110 Zeilen des Gemeindeverzeichnisses (Stand 30.09.2026) und Zeilen
+// des GISD für Flensburg und München.
+func TestProfil(t *testing.T) {
+	p := NeuProfil()
+	a := verarbeite(t, p, antwort("destatis_gemeinden", "x", testZeit, testdatei(t, "destatis_gemeinden.xlsx")))
+	werte := map[string]float64{}
+	for _, z := range a.z["umwelt_profil"] {
+		if z[3] == "01051001" {
+			werte[z[1].(string)] = z[4].(float64)
+			if z[2] != "gemeinde" || !z[5].(time.Time).Equal(time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC)) {
+				t.Fatalf("Zeile: %v", z)
+			}
+		}
+	}
+	// Albersdorf (Dithmarschen): 17,12 km², 3.715 Einwohner, gering besiedelt, 9,283995 O 54,146557 N
+	if werte["flaeche_km2"] != 17.12 || werte["einwohner"] != 3715 || werte["verstaedterung"] != 3 || werte["mitte_lat"] != 54.146557 || werte["mitte_lon"] != 9.283995 {
+		t.Fatalf("Albersdorf: %v", werte)
+	}
+	a = verarbeite(t, p, antwort("rki_gisd", "x/GISD_Bund.tsv", testZeit, testdatei(t, "rki_gisd.tsv")))
+	g := a.z["umwelt_profil"]
+	// je Gebiet nur das neueste Jahr (2023): Flensburg Gemeinde und Kreis, München; Postleitzahlen bleiben weg
+	if len(g) != 6 {
+		t.Fatalf("%d Zeilen: %v", len(g), g)
+	}
+	for _, z := range g {
+		if z[3] == "09162000" && z[1] == "gisd_quintil" && z[4] != float64(1) || !z[5].(time.Time).Equal(time.Date(2023, 12, 31, 0, 0, 0, 0, time.UTC)) {
+			t.Fatalf("Zeile: %v", z)
+		}
+	}
+}
+
+// Echte Wochendatei der Netzlast ab Montag, 14.12.2026 (Ortszeit), abgerufen am 17.12.2026: die Stunden danach sind null.
+func TestSMARD(t *testing.T) {
+	p := NeuSMARD()
+	p.setzeUmwelt(umweltAb)
+	a := verarbeite(t, p, antwort("smard", "https://www.smard.de/app/chart_data/410/DE/410_DE_hour_1797202800000.json", testZeit, testdatei(t, "smard_410_1797202800000.json")))
+	g := a.z["umwelt_gebiet"]
+	if len(g) < 60 || len(g) >= 168 {
+		t.Fatalf("%d Stunden, erwartet die bis zum Abruf", len(g))
+	}
+	if g[0][1] != "netzlast_mwh" || g[0][3] != "00" || !g[0][4].(time.Time).Equal(time.Date(2026, 12, 13, 23, 0, 0, 0, time.UTC)) || g[0][6] != float32(47539.93) {
+		t.Fatalf("erste Stunde: %v", g[0])
 	}
 }

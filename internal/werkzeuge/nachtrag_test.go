@@ -106,3 +106,34 @@ func containsDauer(l []time.Duration, d time.Duration) bool {
 	}
 	return false
 }
+
+// Ströme ohne Zeit im Namen holt ein späterer Nachtrag wieder, wenn ihre Antwort älter als das neue Ende ist.
+func TestNachtragHoltDateienOhneZeitNachDemEndeWieder(t *testing.T) {
+	e := einstellungen.Vorgaben()
+	e.Rohspeicher.Pfad = filepath.Join(t.TempDir(), "roh")
+	e.Rohspeicher.WoerterbuchPfad = filepath.Join(t.TempDir(), "wb")
+	q := e.Quellen["rki"]
+	q.URLs = q.URLs[:1]
+	e.Quellen["rki"] = q
+	jetzt := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
+	o := NachtragOptionen{Quelle: "rki", Von: time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC), Bis: time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC),
+		Jetzt: func() time.Time { return jetzt }, Schlafe: func(context.Context, time.Duration) error { return nil }}
+	lauf := func() int {
+		h := &zaehlHoler{grenze: true}
+		o.Holer = h
+		if err := Nachtrag(context.Background(), io.Discard, e, o); err != nil {
+			t.Fatal(err)
+		}
+		return len(h.aufrufe)
+	}
+	if n := lauf(); n != 1 {
+		t.Fatalf("erster Lauf: %d Abrufe", n)
+	}
+	if n := lauf(); n != 0 {
+		t.Fatalf("Fortsetzung am selben Tag: %d Abrufe, erwartet keinen", n)
+	}
+	jetzt, o.Bis = time.Date(2027, 1, 5, 9, 0, 0, 0, time.UTC), time.Date(2027, 1, 4, 0, 0, 0, 0, time.UTC)
+	if n := lauf(); n != 1 {
+		t.Fatalf("späterer Nachtrag: %d Abrufe, erwartet die Datei erneut", n)
+	}
+}

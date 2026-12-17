@@ -40,7 +40,9 @@ type NachtragOptionen struct {
 // Nachtrag holt die Geschichte einer Quelle einmalig, nacheinander und mit Pause, und legt jede Antwort unter
 // <rohspeicher.pfad>/<quelle>.nachtrag ab. Der Sammler schreibt dort nie; der Verarbeiter liest den Ordner wie eine
 // eigene Quelle mit dem Parser der Quelle. Ein zweiter Lauf überspringt Ströme, die schon eine Antwort haben, und setzt
-// so einen abgebrochenen Lauf fort. Antwortet der Anbieter mit 429, wartet der Nachtrag (Retry-After, sonst
+// so einen abgebrochenen Lauf fort; Ströme ohne Zeit im Namen (alles außer Art zeitreihe, etwa die DWD-Dateien
+// „recent“) holt er wieder, wenn ihre Antwort vor dem Tag nach -bis abgerufen wurde, damit ein späterer Nachtrag die
+// Tage bis zum Einschalten nachholt. Antwortet der Anbieter mit 429, wartet der Nachtrag (Retry-After, sonst
 // schutzschalter_pause) und versucht denselben Abruf erneut.
 func Nachtrag(ctx context.Context, aus io.Writer, e einstellungen.Einstellungen, o NachtragOptionen) error {
 	qe, ok := e.Quellen[o.Quelle]
@@ -114,9 +116,14 @@ func Nachtrag(ctx context.Context, aus io.Writer, e einstellungen.Einstellungen,
 	}
 	defer sch.Schliesse()
 
+	grenze := o.Bis.AddDate(0, 0, 1)
+	erledigt := func(strom string) bool {
+		t, ok := fertig[strom]
+		return ok && (qe.Art == "zeitreihe" || !t.Before(grenze))
+	}
 	offen := 0
 	for _, a := range anfragen {
-		if !fertig[a.Strom] {
+		if !erledigt(a.Strom) {
 			offen++
 		}
 	}
@@ -124,7 +131,7 @@ func Nachtrag(ctx context.Context, aus io.Writer, e einstellungen.Einstellungen,
 	var n, fehler int
 	var bytesRoh, bytesGespeichert int64
 	for _, a := range anfragen {
-		if fertig[a.Strom] {
+		if erledigt(a.Strom) {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
@@ -212,9 +219,9 @@ func nachtragHole(ctx context.Context, h quellen.Holer, qe einstellungen.Quelle,
 	}
 }
 
-// nachtragStroeme liefert die Ströme, für die der Ordner schon eine Antwort hat.
-func nachtragStroeme(e einstellungen.Rohspeicher, ordner string) (map[string]bool, error) {
-	fertig := map[string]bool{}
+// nachtragStroeme liefert die Ströme, für die der Ordner schon eine Antwort hat, mit dem Abruf der neuesten.
+func nachtragStroeme(e einstellungen.Rohspeicher, ordner string) (map[string]time.Time, error) {
+	fertig := map[string]time.Time{}
 	pfade, _ := filepath.Glob(filepath.Join(e.Pfad, ordner, "*", "*.seg"))
 	sort.Strings(pfade)
 	if len(pfade) == 0 {
@@ -239,7 +246,9 @@ func nachtragStroeme(e einstellungen.Rohspeicher, ordner string) (map[string]boo
 				break // Ende oder abgeschnittener letzter Datensatz eines abgebrochenen Laufs
 			}
 			if d.Art == rohspeicher.ArtAntwort || d.Art == rohspeicher.ArtUnveraendert {
-				fertig[d.Strom] = true
+				if d.Zeit.After(fertig[d.Strom]) {
+					fertig[d.Strom] = d.Zeit
+				}
 			}
 		}
 		l.Schliesse()

@@ -83,6 +83,19 @@ func umweltQuellen() map[string]Quelle {
 	schnee.MaxProMinute = 300
 	m["dwd_schnee"] = schnee
 
+	// DWD, Stundenwerte der Sichtweite (Nebel) an 205 Stationen: nur „recent“ (rund 550 Tage, 60 KB je Station, täglich
+	// bis gestern), also wöchentlich von September bis April; der Nachtrag kürzt auf die Tage ab umwelt.ab
+	sicht := basis("vorlage", "dwd-klima")
+	sicht.Zerlegung, sicht.Kompression = "keiner", "keine"
+	vv := dwdCDC + "observations_germany/climate/hourly/visibility/recent/"
+	sicht.IndexURL = vv
+	sicht.IndexMuster = `href="(stundenwerte_VV_[0-9]+)_akt\.zip"`
+	sicht.URLs = []string{vv + "{schluessel}_akt.zip", vv + "VV_Stundenwerte_Beschreibung_Stationen.txt"}
+	sicht.Uhrzeiten, sicht.Wochentage, sicht.Monate = []string{"11:30"}, []string{"mo"}, []int{9, 10, 11, 12, 1, 2, 3, 4}
+	sicht.MaxProMinute = 300
+	sicht.NachtragKuerzen, sicht.NachtragDatumsspalte, sicht.NachtragDatei = "csv", 1, "produkt"
+	m["dwd_sicht"] = sicht
+
 	// DWD RADOLAN RW: stündliche Niederschlagshöhe auf dem 1-km-Raster (900 x 900), binär und gzip, im Archiv „recent“
 	// rund 25 Minuten nach der vollen Stunde; der Verarbeiter tastet sie an den Rasterzellen mit Haltestellen ab.
 	radolan := basis("zeitreihe", "radolan")
@@ -92,20 +105,21 @@ func umweltQuellen() map[string]Quelle {
 	radolan.Schritt, radolan.Verzug, radolan.Rueckschau = Dauer(time.Hour), Dauer(40*time.Minute), Dauer(24*time.Hour)
 	m["dwd_radolan"] = radolan
 
-	// DWD WarnWetter-App: Meldungen der Nutzer (Glätte, Nebel, Hagel, Schnee …) mit Ort, je Tag eine Datei, kurz nach
-	// Mitternacht UTC für den Vortag.
+	// DWD WarnWetter-App: Meldungen der Nutzer (Glätte, Nebel, Hagel, Schnee …) mit Ort, je Tag eine Datei, erst zwei
+	// Tage später kurz nach Mitternacht UTC (die Datei vom 15.12.2026 kam am 17.12. um 00:02).
 	warnwetter := basis("zeitreihe", "warnwetter")
 	warnwetter.Zerlegung, warnwetter.Kompression = "keiner", "keine"
 	warnwetter.URLs = []string{"https://opendata.dwd.de/weather/crowdsourcing/warnwetter/{JJJJ}/opendata_wettermeldung_{JJJJ}{MM}{TT}.geojson.bz2"}
 	warnwetter.Intervall = Dauer(time.Hour)
-	warnwetter.Schritt, warnwetter.Verzug, warnwetter.Rueckschau = Dauer(24*time.Hour), Dauer(24*time.Hour+15*time.Minute), Dauer(48*time.Hour)
+	warnwetter.Schritt, warnwetter.Verzug, warnwetter.Rueckschau = Dauer(24*time.Hour), Dauer(48*time.Hour+15*time.Minute), Dauer(72*time.Hour)
 	m["dwd_warnwetter"] = warnwetter
 
 	// DWD Phänologie, Sofortmelder: herbstliche Blattverfärbung (31) und Blattfall (32) von Rotbuche und Stiel-Eiche,
 	// dazu die Liste der Meldestationen. Ändert sich selten; gleiche Inhalte legt der Sammler nur als Verweis ab.
 	ph := dwdCDC + "observations_germany/phenology/immediate_reporters/wild/recent/PH_Sofortmelder_Wildwachsende_Pflanze_"
 	phaeno := basis("einfach", "phaenologie")
-	phaeno.URLs = []string{ph + "Rotbuche_akt.txt", ph + "Stiel-Eiche_akt.txt", dwdCDC + "help/PH_Beschreibung_Phaenologie_Stationen_Sofortmelder.txt"}
+	// die Stationsliste zuerst: der Parser nimmt die Orte der Meldungen aus ihr
+	phaeno.URLs = []string{dwdCDC + "help/PH_Beschreibung_Phaenologie_Stationen_Sofortmelder.txt", ph + "Rotbuche_akt.txt", ph + "Stiel-Eiche_akt.txt"}
 	phaeno.Uhrzeiten = []string{"07:00"}
 	m["dwd_phaenologie"] = phaeno
 
@@ -129,6 +143,30 @@ func umweltQuellen() map[string]Quelle {
 	rki.Uhrzeiten = []string{"06:20"}
 	rki.Lizenz, rki.Namensnennung, rki.Bedingungen = "CC BY 4.0", "Robert Koch-Institut", rkiBedingungen
 	m["rki"] = rki
+
+	// Ortsprofil, wöchentlich mit ETag (ändert sich viertel- oder ganzjährlich): Gemeindeverzeichnis des Statistischen
+	// Bundesamts (Fläche, Einwohner, Dichte, Verstädterung, Mittelpunkt) und Deprivationsindex GISD des RKI
+	destatis := basis("einfach", "profil")
+	destatis.Kompression = "keine"
+	destatis.URLs = []string{"https://www.destatis.de/DE/Themen/Laender-Regionen/Regionales/Gemeindeverzeichnis/Administrativ/Archiv/GVAuszugQ/AuszugGV3QAktuell.xlsx?__blob=publicationFile"}
+	destatis.Uhrzeiten, destatis.Wochentage = []string{"05:10"}, []string{"di"}
+	destatis.Lizenz, destatis.Namensnennung, destatis.Bedingungen = "Vervielfältigung und Verbreitung mit Quellenangabe gestattet",
+		"Statistisches Bundesamt (Destatis), Gemeindeverzeichnis-Informationssystem GV-ISys", "https://www.destatis.de/DE/Service/Impressum/copyright-allgemein.html"
+	m["destatis_gemeinden"] = destatis
+
+	// SMARD (Bundesnetzagentur): Netzlast, Erzeugung aus Wind an Land und auf See und aus Photovoltaik für Deutschland
+	// je Stunde; der Großhandelspreis fehlt, seine Lizenz wird beim Anbieter noch geprüft (17.12.2026)
+	smard := basis("smard", "smard")
+	smard.BasisURL = "https://www.smard.de/app/chart_data/"
+	smard.Zeitreihen = []string{"410", "4067", "1225", "4068"}
+	smard.Uhrzeiten = []string{"06:40"}
+	smard.Lizenz, smard.Namensnennung, smard.Bedingungen = "CC BY 4.0", "Bundesnetzagentur | SMARD.de", "https://www.smard.de/home/datennutzung"
+	m["smard"] = smard
+	gisd := basis("einfach", "profil")
+	gisd.URLs = []string{rkiGitHub + "German_Index_of_Socioeconomic_Deprivation_GISD/main/GISD_Bund.tsv"}
+	gisd.Uhrzeiten, gisd.Wochentage = []string{"05:20"}, []string{"di"}
+	gisd.Lizenz, gisd.Namensnennung, gisd.Bedingungen = "CC BY 4.0", "Robert Koch-Institut, German Index of Socioeconomic Deprivation (GISD)", rkiBedingungen
+	m["rki_gisd"] = gisd
 	return m
 }
 

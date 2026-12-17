@@ -33,6 +33,10 @@ func (p *WarnWetter) Verarbeite(k Kontext, aus Ausgabe) error {
 		}
 		roh = b
 	}
+	// der DWD liefert für manche Tage eine leere Datei (1.11.2026: 14 Byte bzip2 ohne Inhalt): keine Meldungen
+	if len(bytes.TrimSpace(roh)) == 0 {
+		return nil
+	}
 	var fc struct {
 		Features []struct {
 			Eig struct {
