@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- `/karte/anschluesse`: `haeufig` und `wacklig` stehen bei gleicher Anfrage in gleicher Reihenfolge; Gleichstände
+  ordnet das Paar (Von, Herkunft, Nach, Ziel). Vorher hing die Reihenfolge an einer Map (#27).
+
 ## 0.3.27 (17.12.2026)
 
 - Der nächtliche Lauf des Sammlers packt ein Segment nur noch auf `rohspeicher.nachverdichten_stufe` neu, wenn eine
