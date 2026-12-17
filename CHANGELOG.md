@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.20 (17.12.2026)
+
 - `/reise/einzeln` rechnet eine Reise in 0,16 statt 1,37 s (Kassel Hbf → Göttingen auf aufgenommenen Daten): Die
   Verbindungssuche nimmt ihre Fahrten aus dem Musterindex und prüft den Korridor je Haltemuster. Reisen über
   abgeschlossene Tage kommen beim zweiten Mal aus einem Zwischenspeicher, neue Einstellung

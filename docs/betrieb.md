@@ -619,7 +619,7 @@ und rückblickend bestmöglich.
   1,4–3,7 ms, Kartenlage für ganz Deutschland 434 → 267 ms. Speicher: 50 MiB für den Index, 0,43 MiB je Tag;
   gebaut in rund 1,3 s neben den Fußwegen. Antworten mit und ohne Index sind gleich (3.606 Tafeln, Kartenlagen,
   Fahrten an Halten und Reisen auf aufgenommenen Daten, `TestAufnahmeMusterIndexGleich`).
-- Verbindungssuche (seit Version @@VERSION@@): Auch die Suche nimmt ihre Fahrten aus dem Musterindex. Der Korridor
+- Verbindungssuche (seit Version 0.3.20): Auch die Suche nimmt ihre Fahrten aus dem Musterindex. Der Korridor
   (`auskunft.korridor_faktor`) wird je Muster statt je Fahrt geprüft und für dasselbe Paar von Start und Ziel nur
   einmal gebaut; Halte weit nördlich oder südlich fallen ohne die volle Rechnung heraus. Gemessen am 17.12.2026 auf
   aufgenommenen Daten (Kassel Hbf → Göttingen, 15.12. 8 Uhr): 1,37 s → 0,16 s je Reise, gleiche Antworten für 40 Reisen
