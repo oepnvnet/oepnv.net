@@ -220,9 +220,9 @@ func zuwachsRaten(alt, neu *Startzahlen) {
 }
 
 var (
-	abfrageStatistikTabellen            = datenbank.Benenne("statistik_tabellen")
+	abfrageStatistikTabellen = datenbank.Benenne("statistik_tabellen")
 	abfrageStatistikEchtzeit = datenbank.Benenne("statistik_echtzeit")
-	abfrageStatistikAutobahn  = datenbank.Benenne("statistik_autobahn")
+	abfrageStatistikAutobahn = datenbank.Benenne("statistik_autobahn")
 )
 
 // Statistik zählt Tabellen, Tage der Faktentabelle, heutige Echtzeit je Quelle und aktive Autobahn-Ereignisse.
@@ -287,7 +287,7 @@ type Tageszahlquelle interface {
 }
 
 var (
-	abfrageTageszahlen  = datenbank.Benenne("tageszahlen")
+	abfrageTageszahlen          = datenbank.Benenne("tageszahlen")
 	abfrageTageszahlenGattungen = datenbank.Benenne("tageszahlen_gattungen")
 )
 

@@ -51,7 +51,7 @@ type Verbindungen struct {
 }
 
 var (
-	abfrageVerbindungenPlan       = datenbank.Benenne("verbindungen_plan")
+	abfrageVerbindungenPlan  = datenbank.Benenne("verbindungen_plan")
 	abfrageVerbindungenWerte = datenbank.Benenne("verbindungen_werte")
 )
 

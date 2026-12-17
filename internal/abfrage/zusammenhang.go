@@ -52,7 +52,7 @@ type Zusammenhang struct {
 
 var (
 	abfrageZusammenhangWarnung = datenbank.Benenne("zusammenhang_warnung")
-	abfrageZusammenhangLand = datenbank.Benenne("zusammenhang_land")
+	abfrageZusammenhangLand    = datenbank.Benenne("zusammenhang_land")
 )
 
 // Zusammenhang wertet die Tage bis tag aus (leer: heute).

@@ -34,10 +34,10 @@ type anlagenBasis struct {
 }
 
 var (
-	abfrageAnlagenBestand  = datenbank.Benenne("anlagen_bestand")
-	abfrageAnlagenAusfaelle  = datenbank.Benenne("anlagen_ausfaelle")
+	abfrageAnlagenBestand      = datenbank.Benenne("anlagen_bestand")
+	abfrageAnlagenAusfaelle    = datenbank.Benenne("anlagen_ausfaelle")
 	abfrageAnlagenAusfallGrund = datenbank.Benenne("anlagen_ausfall_grund")
-	abfrageAnlagenBeginn = datenbank.Benenne("anlagen_beginn")
+	abfrageAnlagenBeginn       = datenbank.Benenne("anlagen_beginn")
 )
 
 // anlagenAusfaelle liest alle Ausfälle der Aufzüge und Rolltreppen, die Zahl der Anlagen je Typ und Bahnhof und je Anlage

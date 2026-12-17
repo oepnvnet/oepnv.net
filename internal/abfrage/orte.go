@@ -26,7 +26,7 @@ type Ort struct {
 
 var (
 	abfrageOrteGemeinden = datenbank.Benenne("orte_gemeinden")
-	abfrageOrteStandort = datenbank.Benenne("orte_standort")
+	abfrageOrteStandort  = datenbank.Benenne("orte_standort")
 )
 
 // Orte liefert die Gemeinden des Ausschnitts mit Pünktlichkeit, mittlerer Verspätung und Ausfallquote, die mit den

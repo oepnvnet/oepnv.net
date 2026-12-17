@@ -42,10 +42,10 @@ type Nutzung struct {
 }
 
 var (
-	abfrageNutzungJeTag  = datenbank.Benenne("nutzung_je_tag")
+	abfrageNutzungJeTag     = datenbank.Benenne("nutzung_je_tag")
 	abfrageNutzungRangliste = datenbank.Benenne("nutzung_rangliste")
-	abfrageNutzungVerteilt = datenbank.Benenne("nutzung_verteilt")
-	abfrageNutzungSuchen = datenbank.Benenne("nutzung_suchen")
+	abfrageNutzungVerteilt  = datenbank.Benenne("nutzung_verteilt")
+	abfrageNutzungSuchen    = datenbank.Benenne("nutzung_suchen")
 )
 
 // Nutzung liefert die Zahlen der letzten statistik.tage Tage.

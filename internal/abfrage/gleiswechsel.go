@@ -52,7 +52,7 @@ const gleisSQL = "WITH p AS (SELECT eva, iris_id, argMax(gleis_an, abgerufen) AS
 const gleisWechsel = "c.gl != '' AND c.gl != if(p.gab != '', p.gab, p.gan)"
 
 var (
-	abfrageGleiswechselJeStunde            = datenbank.Benenne("gleiswechsel_je_stunde")
+	abfrageGleiswechselJeStunde  = datenbank.Benenne("gleiswechsel_je_stunde")
 	abfrageGleiswechselJeBahnhof = datenbank.Benenne("gleiswechsel_je_bahnhof")
 )
 

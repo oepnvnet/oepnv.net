@@ -140,10 +140,10 @@ func (d *Dienst) verlaufSQL(rohP, rohM string, a *ausschnitt, mittel *Kennzahl, 
 }
 
 var (
-	abfrageZahlenGattungen  = datenbank.Benenne("zahlen_gattungen")
-	abfrageZahlenStufen = datenbank.Benenne("zahlen_stufen")
-	abfrageZahlenTag = datenbank.Benenne("zahlen_tag")
-	abfrageZahlenVerlauf        = datenbank.Benenne("zahlen_verlauf")
+	abfrageZahlenGattungen = datenbank.Benenne("zahlen_gattungen")
+	abfrageZahlenStufen    = datenbank.Benenne("zahlen_stufen")
+	abfrageZahlenTag       = datenbank.Benenne("zahlen_tag")
+	abfrageZahlenVerlauf   = datenbank.Benenne("zahlen_verlauf")
 )
 
 // Zahlen liefert die Kennzahlen eines Tages (leer: heute) und den Verlauf der letzten editor.zahlen_tage Tage.

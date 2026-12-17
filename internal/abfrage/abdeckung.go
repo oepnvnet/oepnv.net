@@ -24,7 +24,7 @@ type ZahlenQuelle struct {
 }
 
 var (
-	abfrageAbdeckungAnkunft           = datenbank.Benenne("abdeckung_ankunft")
+	abfrageAbdeckungAnkunft  = datenbank.Benenne("abdeckung_ankunft")
 	abfrageAbdeckungEchtzeit = datenbank.Benenne("abdeckung_echtzeit")
 )
 

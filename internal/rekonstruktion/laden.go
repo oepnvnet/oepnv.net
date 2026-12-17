@@ -50,9 +50,9 @@ func (q CHQuelle) NeuesteVersion(ctx context.Context, quelle string) (string, er
 var (
 	abfrageFahrplanHaltestellen      = datenbank.Benenne("fahrplan_haltestellen")
 	abfrageFahrplanLinien            = datenbank.Benenne("fahrplan_linien")
-	abfrageFahrplanKalender         = datenbank.Benenne("fahrplan_kalender")
+	abfrageFahrplanKalender          = datenbank.Benenne("fahrplan_kalender")
 	abfrageFahrplanKalenderAusnahmen = datenbank.Benenne("fahrplan_kalender_ausnahmen")
-	abfrageFahrplanFahrten            = datenbank.Benenne("fahrplan_fahrten")
+	abfrageFahrplanFahrten           = datenbank.Benenne("fahrplan_fahrten")
 	abfrageFahrplanFahrtinhalte      = datenbank.Benenne("fahrplan_fahrtinhalte")
 )
 

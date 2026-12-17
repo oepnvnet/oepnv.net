@@ -22,7 +22,7 @@ type LiveQuelle interface {
 }
 
 var (
-	abfrageLiveTabellen            = datenbank.Benenne("live_tabellen")
+	abfrageLiveTabellen = datenbank.Benenne("live_tabellen")
 	abfrageLiveEchtzeit = datenbank.Benenne("live_echtzeit")
 )
 
