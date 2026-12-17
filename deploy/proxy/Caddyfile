@@ -21,6 +21,20 @@
 	metrics /metrics
 }
 
+# Hinter der Anmeldung: forward_auth fragt den eingebauten Outpost von authentik, ob eine Sitzung besteht. Ohne
+# Sitzung kommt dessen Weiterleitung zu auth.oepnv.net zurück und nichts vom Dienst. Der Name muss in authentik als
+# Proxy-Provider (forward_single) beim eingebauten Outpost stehen (deploy/anmeldung/blueprints/oepnv.yaml).
+(anmeldung) {
+	reverse_proxy /outpost.goauthentik.io/* oepnv-anmeldung:9000 {
+		header_up Host {http.reverse_proxy.upstream.hostport}
+	}
+	forward_auth oepnv-anmeldung:9000 {
+		uri /outpost.goauthentik.io/auth/caddy
+		copy_headers X-Authentik-Username X-Authentik-Groups
+		trusted_proxies private_ranges
+	}
+}
+
 # Namen der internen Dienste. Jeder Name unter oepnv.net, der hier nicht steht, zeigt die öffentliche Seite.
 :80 {
 	# Anmeldung (authentik, deploy/anmeldung). Erreicht über das Netz des Eingangs unter dem Namen oepnv-anmeldung.
@@ -30,8 +44,21 @@
 		reverse_proxy oepnv-anmeldung:9000
 	}
 
+	# next.oepnv.net: neue Oberfläche (deploy/next), vorläufig mit den Daten der laufenden Auskunft. Sobald der zweite
+	# Stapel läuft, zeigt das Ziel auf dessen Auskunft.
+	@next host next.oepnv.net
+	handle @next {
+		header X-Robots-Tag noindex
+		route {
+			import anmeldung
+			reverse_proxy oepnv-next:8080 {
+				flush_interval -1
+			}
+		}
+	}
+
 	# Vergebene Namen ohne Dienst: zeigt, dass die Anfrage ankommt, über welches Protokoll und von wem
-	@frei host grafana.oepnv.net prometheus.oepnv.net next.oepnv.net status.oepnv.net
+	@frei host grafana.oepnv.net prometheus.oepnv.net status.oepnv.net
 	handle @frei {
 		header Cache-Control no-store
 		header X-Robots-Tag noindex
