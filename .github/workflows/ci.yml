@@ -34,7 +34,7 @@ jobs:
       FS_TEST_CLICKHOUSE_PASSWORT: ci-only-for-tests
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: vet
@@ -54,7 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - run: CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o fahrtenschreiber ./cmd/fahrtenschreiber
