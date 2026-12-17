@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/rohspeicher"
 )
 
 // SIRIFM liest den Anlagenstatus (Aufzüge, Fahrtreppen) aus SIRI Facility Monitoring (OpenStation).

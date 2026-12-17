@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Verlauf der Ausfälle: je Typ eine Zahl je Schritt, der letzte Punkt liegt bei jetzt; die Zahl der Punkte hat eine Grenze.

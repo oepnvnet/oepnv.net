@@ -12,7 +12,7 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 
-	"github.com/brightcolor/oepnv.net/internal/gleise"
+	"github.com/oepnvnet/server/internal/gleise"
 )
 
 // Wege zwischen zwei aufeinanderfolgenden Halten, so genau wie die Daten es hergeben: zuerst auf den Gleisen von

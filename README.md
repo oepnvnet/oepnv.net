@@ -1,6 +1,6 @@
 # oepnv.net
 
-[![CI](https://github.com/brightcolor/oepnv.net/actions/workflows/ci.yml/badge.svg)](https://github.com/brightcolor/oepnv.net/actions/workflows/ci.yml)
+[![CI](https://github.com/oepnvnet/server/actions/workflows/ci.yml/badge.svg)](https://github.com/oepnvnet/server/actions/workflows/ci.yml)
 [![Lizenz: AGPL-3.0](https://img.shields.io/badge/Lizenz-AGPL--3.0-blue.svg)](LICENSE)
 
 Freie Software, die den öffentlichen Verkehr in Deutschland lückenlos aufzeichnet (Sollfahrplan,
@@ -31,8 +31,8 @@ Alle Bausteine stecken in einem Programm (`cmd/fahrtenschreiber`). Der Befehl w�
 Voraussetzung ist Go 1.26 oder neuer.
 
 ```bash
-git clone https://github.com/brightcolor/oepnv.net.git
-cd oepnv.net
+git clone https://github.com/oepnvnet/server.git
+cd server
 go test ./...
 go build -o fahrtenschreiber ./cmd/fahrtenschreiber
 ./fahrtenschreiber einstellungen -konfig deploy/fahrtenschreiber.beispiel.toml
@@ -46,7 +46,7 @@ Die Tests laufen ohne Datenbank und ohne Netz. Tests gegen ein echtes ClickHouse
 Beiträge sind willkommen: Fehlerberichte, Verbesserungen an Quellen und Parsern, neue Auswertungen,
 Übersetzungen, Dokumentation und Korrekturen an den Daten. [CONTRIBUTING.md](CONTRIBUTING.md) beschreibt
 den Weg vom Issue zum Pull Request. Fragen und Ideen gehören in die
-[Diskussionen](https://github.com/brightcolor/oepnv.net/discussions). Für den Umgang miteinander gilt der
+[Diskussionen](https://github.com/oepnvnet/server/discussions). Für den Umgang miteinander gilt der
 [Verhaltenskodex](CODE_OF_CONDUCT.md). Sicherheitslücken meldest du vertraulich nach [SECURITY.md](SECURITY.md).
 
 Gute Einstiege:

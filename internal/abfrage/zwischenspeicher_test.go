@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Antworten zu festen Tagen bleiben editor.zwischenspeicher_fest lang, offene editor.zwischenspeicher lang; ein

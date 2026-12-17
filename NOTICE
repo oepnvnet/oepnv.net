@@ -8,7 +8,7 @@ Diese Software steht unter der GNU Affero General Public License, Version 3 (sie
 Zusätzliche Bedingung nach Abschnitt 7 (b) der AGPL-3.0
 -------------------------------------------------------
 Wer eine Fassung dieser Software als Webdienst für Dritte betreibt, behält in der Oberfläche den
-Hinweis "Betrieben mit oepnv.net" mit Verweis auf https://github.com/brightcolor/oepnv.net sichtbar bei.
+Hinweis "Betrieben mit oepnv.net" mit Verweis auf https://github.com/oepnvnet/server sichtbar bei.
 Der Hinweis ist ein angemessener Rechtshinweis im Sinne der AGPL (Appropriate Legal Notices). Er steht in
 der Kopfzeile der Anwendung (internal/editor/web/app.html, Element mit der Klasse "quellcode").
 
@@ -20,7 +20,7 @@ Alle weiteren Rechte und Pflichten regelt der Text der AGPL-3.0 in der Datei LIC
 English
 -------
 Operators of a public web service based on this software keep the notice "Betrieben mit oepnv.net"
-("Powered by oepnv.net") with a link to https://github.com/brightcolor/oepnv.net visible in the user
+("Powered by oepnv.net") with a link to https://github.com/oepnvnet/server visible in the user
 interface (additional term under section 7(b) of the AGPL-3.0). The source link next to it points to the
 source code of the running version (setting editor.quellcode_url), as required by section 13 for modified
 versions.

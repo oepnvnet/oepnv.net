@@ -19,11 +19,11 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 
-	"github.com/brightcolor/oepnv.net/internal/datenbank"
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
-	"github.com/brightcolor/oepnv.net/internal/gleise"
-	"github.com/brightcolor/oepnv.net/internal/grenzen"
-	"github.com/brightcolor/oepnv.net/internal/rekonstruktion"
+	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/gleise"
+	"github.com/oepnvnet/server/internal/grenzen"
+	"github.com/oepnvnet/server/internal/rekonstruktion"
 )
 
 // befehlGleise rechnet die Strecken der Karte auf einem Netz von OpenStreetMap, im Takt <netz>.takt (einmal: nur
@@ -168,7 +168,7 @@ func gleiseRunde(ctx context.Context, e einstellungen.Einstellungen, g einstellu
 	}
 	d := &gleise.Datei{LinienOhneGleis: ohneGleis, OSMDateien: osmDateien, Lizenz: gleise.Lizenz, Quellen: []string{gleise.QuelleOSM, gleise.QuelleDELFI}, OSMStand: netz.Stand, Fahrplan: fahrplan,
 		Erstellt: time.Now().UTC(), Toleranzen: toleranzen, Strecken: strecken,
-		Hinweis: "Verlauf je Abschnitt zwischen zwei Stationen auf den Gleisen von OpenStreetMap, je Toleranz vereinfacht; stufen im Polyline-Format (Genauigkeit 1e-5 Grad, Breite vor Länge). Erzeugt vom Fahrtenschreiber (https://github.com/brightcolor/oepnv.net)."}
+		Hinweis: "Verlauf je Abschnitt zwischen zwei Stationen auf den Gleisen von OpenStreetMap, je Toleranz vereinfacht; stufen im Polyline-Format (Genauigkeit 1e-5 Grad, Breite vor Länge). Erzeugt vom Fahrtenschreiber (https://github.com/oepnvnet/server)."}
 	if err := gleise.Schreibe(ziel, d); err != nil {
 		return err
 	}

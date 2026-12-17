@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/abruf"
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/abruf"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Einfach ruft in jedem Takt alle URLs ab. Jede URL ist ein eigener Strom.

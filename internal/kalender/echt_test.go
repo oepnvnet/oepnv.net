@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // TestEchterKalender fragt die OpenHolidays API (FS_TEST_KALENDER=1).

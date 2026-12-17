@@ -14,9 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/datenbank"
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/rohspeicher"
 )
 
 // versionsQuelle liefert bekannte GTFS-Versionen (ClickHouse, Speicher).

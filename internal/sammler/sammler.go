@@ -16,13 +16,13 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/brightcolor/oepnv.net/internal/abruf"
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
-	"github.com/brightcolor/oepnv.net/internal/planer"
-	"github.com/brightcolor/oepnv.net/internal/quellen"
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
-	"github.com/brightcolor/oepnv.net/internal/status"
-	"github.com/brightcolor/oepnv.net/internal/werkzeuge"
+	"github.com/oepnvnet/server/internal/abruf"
+	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/planer"
+	"github.com/oepnvnet/server/internal/quellen"
+	"github.com/oepnvnet/server/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/status"
+	"github.com/oepnvnet/server/internal/werkzeuge"
 )
 
 type Sammler struct {

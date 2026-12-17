@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/gleise"
+	"github.com/oepnvnet/server/internal/gleise"
 )
 
 func TestStreckennetzWeg(t *testing.T) {

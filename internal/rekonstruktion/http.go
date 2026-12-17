@@ -18,9 +18,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
-	"github.com/brightcolor/oepnv.net/internal/editor"
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
-	"github.com/brightcolor/oepnv.net/internal/nutzung"
+	"github.com/oepnvnet/server/internal/editor"
+	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/nutzung"
 )
 
 func schreibeJSON(w http.ResponseWriter, status int, v any) {

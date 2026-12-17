@@ -9,8 +9,8 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"github.com/brightcolor/oepnv.net/internal/abruf"
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/abruf"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // irisZone ist die Zeitzone, in der die IRIS-API Datum und Stunde des Plans erwartet.

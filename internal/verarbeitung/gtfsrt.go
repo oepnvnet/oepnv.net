@@ -11,7 +11,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/rohspeicher"
 )
 
 // GTFSRT liest GTFS-Realtime-Feeds. Er merkt sich je Halt, Fahrt und Meldung einen

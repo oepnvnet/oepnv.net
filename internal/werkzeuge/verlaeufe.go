@@ -8,9 +8,9 @@ import (
 	"io"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
-	"github.com/brightcolor/oepnv.net/internal/verarbeitung"
+	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/verarbeitung"
 )
 
 // Schreiber nimmt Zeilen für eine Tabelle auf (datenbank.ClickHouse.Schreibe).

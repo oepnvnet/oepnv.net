@@ -4,7 +4,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/gleise"
+	"github.com/oepnvnet/server/internal/gleise"
 )
 
 // gleisStrecken hält die Verläufe der Abschnitte auf den Gleisen (Streckendatei des Dienstes gleise, ODbL)

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/abruf"
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/abruf"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // versuchsGedaechtnis kennt den letzten Abrufversuch je Strom (*abruf.Client).

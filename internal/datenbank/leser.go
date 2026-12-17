@@ -8,7 +8,7 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // leserTabellen darf der Abfrage-Editor lesen; echtzeit_aenderung für die Abdeckung je Quelle (Änderungen je Stunde).

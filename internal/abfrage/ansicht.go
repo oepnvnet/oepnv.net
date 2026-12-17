@@ -1,6 +1,6 @@
 package abfrage
 
-import "github.com/brightcolor/oepnv.net/internal/einstellungen"
+import "github.com/oepnvnet/server/internal/einstellungen"
 
 // Ansicht liefert die Einstellungen der Darstellung unter / (editor.ansicht_*) in der Form, die die Seite liest.
 func Ansicht(e einstellungen.Editor) map[string]any {

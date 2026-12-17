@@ -17,14 +17,14 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/brightcolor/oepnv.net/internal/datenbank"
-	"github.com/brightcolor/oepnv.net/internal/verarbeitung"
+	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/verarbeitung"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
-	"github.com/brightcolor/oepnv.net/internal/rekonstruktion"
-	"github.com/brightcolor/oepnv.net/internal/sammler"
-	"github.com/brightcolor/oepnv.net/internal/version"
-	"github.com/brightcolor/oepnv.net/internal/werkzeuge"
+	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/rekonstruktion"
+	"github.com/oepnvnet/server/internal/sammler"
+	"github.com/oepnvnet/server/internal/version"
+	"github.com/oepnvnet/server/internal/werkzeuge"
 )
 
 const hilfe = `Befehle:

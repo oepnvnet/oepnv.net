@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Orte verbindet die Kennzahlen je Gemeinde mit dem Standort ihres meistbefahrenen Bahnhofs; Gemeinden ohne

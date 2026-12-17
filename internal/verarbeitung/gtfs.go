@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/rohspeicher"
 )
 
 // GTFS liest Fahrplan-Zips (GTFS) in die Tabellen gtfs_*. Die Version ist der Hash des Inhalts;

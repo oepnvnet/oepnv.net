@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/rohspeicher"
 )
 
 func irisKontext(t *testing.T, datei, strom string, zeit time.Time) Kontext {

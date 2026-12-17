@@ -14,7 +14,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"github.com/brightcolor/oepnv.net/internal/gattung"
+	"github.com/oepnvnet/server/internal/gattung"
 )
 
 // PruefFehler sammelt alle Probleme einer Prüfung.

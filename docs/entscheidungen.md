@@ -202,7 +202,7 @@ Design: `docs/superpowers/specs/2026-10-07-abfrage-editor-design.md`.
 | 5 | Aufbewahrung | Dauerhaft, alles auf dem Server | Speicherplanung über den Messlauf |
 | 6 | Programmiersprache | Freie Wahl nach Leistung → Go | Dauerbetrieb, wenig Speicher, viele gleichzeitige Abrufe |
 | 7 | Speicher für strukturierte Daten | ClickHouse | Starke Kompression, schnelle Auswertung über Jahre, mehrere Nutzer gleichzeitig |
-| 8 | Projektname | `fahrtenschreiber` | Repo `brightcolor/oepnv.net` auf GitHub, öffentlich unter AGPL-3.0 |
+| 8 | Projektname | `fahrtenschreiber` | Repo `oepnvnet/server` auf GitHub, öffentlich unter AGPL-3.0 |
 | 9 | Spec | Freigegeben („passt“) | `docs/superpowers/specs/2026-10-05-aufzeichnung-design.md` |
 | 10 | Arbeitsweise | Alles ins Git, alle Ergebnisse im Repo dokumentieren | Recherche unter `docs/recherche/`, Entscheidungen hier |
 

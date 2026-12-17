@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/rohspeicher"
 )
 
 // IRIS liest Antworten der IRIS-Schnittstelle: plan/<eva>/<JJMMTT>/<HH> und fchg/<eva>.

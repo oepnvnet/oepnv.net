@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
-	"github.com/brightcolor/oepnv.net/internal/gleise"
+	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/gleise"
 )
 
 // Netz einer Linie: Halte mit Werten aus den Ankünften, ganzer Laufweg aus dem Fahrplan (auch Halte ohne Ankunft,

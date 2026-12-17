@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/nutzung"
+	"github.com/oepnvnet/server/internal/nutzung"
 )
 
 type nutzSchreiber struct{ zeilen [][]any }

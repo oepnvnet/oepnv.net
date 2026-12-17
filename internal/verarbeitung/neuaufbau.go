@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Loescher entfernt Zeilen (ClickHouse).

@@ -11,7 +11,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 //go:embed web/app.html

@@ -11,11 +11,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
-	"github.com/brightcolor/oepnv.net/internal/gattung"
-	"github.com/brightcolor/oepnv.net/internal/gleise"
-	"github.com/brightcolor/oepnv.net/internal/nutzung"
-	"github.com/brightcolor/oepnv.net/internal/sperre"
+	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/gattung"
+	"github.com/oepnvnet/server/internal/gleise"
+	"github.com/oepnvnet/server/internal/nutzung"
+	"github.com/oepnvnet/server/internal/sperre"
 )
 
 // ErrNichtBereit: Der Fahrplan ist noch nicht geladen.

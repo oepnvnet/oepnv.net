@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/gattung"
+	"github.com/oepnvnet/server/internal/gattung"
 )
 
 type statistikQuelle struct {

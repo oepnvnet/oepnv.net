@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/sperre"
+	"github.com/oepnvnet/server/internal/sperre"
 )
 
 // Der öffentliche Port weist gesperrte Adressen mit 403 und dem Text ab; andere Besucher und der interne Port bleiben offen.

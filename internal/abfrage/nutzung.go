@@ -8,7 +8,7 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Auswertung der Nutzung der öffentlichen Seiten für die Sicht „Zahlen“ (Tabelle nutzung, gefüllt vom Paket nutzung).

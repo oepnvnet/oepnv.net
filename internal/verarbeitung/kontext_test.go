@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/rohspeicher"
 )
 
 var testZeit = time.Date(2026, 10, 6, 10, 0, 0, 0, time.UTC)

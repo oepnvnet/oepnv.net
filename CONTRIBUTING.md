@@ -6,7 +6,7 @@ Issues und Pull Requests auf Deutsch oder Englisch sind gleichermaßen willkomme
 ## Bevor du anfängst
 
 - Kleine Korrekturen (Tippfehler, klare Fehler, fehlende Tests) kannst du direkt als Pull Request senden.
-- Bei größeren Änderungen eröffne zuerst ein Issue oder eine [Diskussion](https://github.com/brightcolor/oepnv.net/discussions).
+- Bei größeren Änderungen eröffne zuerst ein Issue oder eine [Diskussion](https://github.com/oepnvnet/server/discussions).
   Dort klären wir Richtung und Zuschnitt, bevor du Arbeit hineinsteckst.
 - Sicherheitslücken gehören nicht in ein öffentliches Issue. Der Weg steht in [SECURITY.md](SECURITY.md).
 - Es gilt der [Verhaltenskodex](CODE_OF_CONDUCT.md).
@@ -16,8 +16,8 @@ Issues und Pull Requests auf Deutsch oder Englisch sind gleichermaßen willkomme
 Voraussetzung ist Go 1.26 oder neuer.
 
 ```bash
-git clone https://github.com/<dein-konto>/oepnv.net.git
-cd oepnv.net
+git clone https://github.com/<dein-konto>/server.git
+cd server
 go build ./...
 go vet ./...
 gofmt -l .

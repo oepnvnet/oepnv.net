@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/gattung"
+	"github.com/oepnvnet/server/internal/gattung"
 )
 
 // TabellenZahl ist der Umfang einer Tabelle in ClickHouse.

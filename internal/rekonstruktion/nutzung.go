@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/nutzung"
-	"github.com/brightcolor/oepnv.net/internal/sperre"
+	"github.com/oepnvnet/server/internal/nutzung"
+	"github.com/oepnvnet/server/internal/sperre"
 )
 
 // MitNutzung schaltet das Zählen der Nutzung ein (statistik.aktiv): Aufrufe der Startseite, geöffnete Teilen-Links,

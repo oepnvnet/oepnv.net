@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
-	"github.com/brightcolor/oepnv.net/internal/gattung"
+	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/gattung"
 )
 
 func TestVorgaben(t *testing.T) {

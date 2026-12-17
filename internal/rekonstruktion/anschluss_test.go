@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Am Bahnhof B kommt RE1 (F1) um 8:10 an; ab fahren S3 (F3) um 8:11 und RB2 (F2) um 8:15. Mit 4 Minuten Umstieg

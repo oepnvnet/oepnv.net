@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
-	"github.com/brightcolor/oepnv.net/internal/grenzen"
-	"github.com/brightcolor/oepnv.net/internal/kalender"
+	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/grenzen"
+	"github.com/oepnvnet/server/internal/kalender"
 )
 
 // Faktenziel nimmt die Zeilen von ankunft und den Stand je Tag auf (ClickHouse oder eine Fälschung in Tests).

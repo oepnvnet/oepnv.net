@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Reisezeiten je Abfahrtszeit und Tag: Plan, Wirklichkeit, Raster und Tage aus den Einstellungen (hier andere

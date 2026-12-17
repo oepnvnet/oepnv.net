@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/datenbank"
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/rohspeicher"
 )
 
 // sammler ist eine Ausgabe, die alle Zeilen im Speicher sammelt.

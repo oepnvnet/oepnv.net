@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brightcolor/oepnv.net/internal/version"
+	"github.com/oepnvnet/server/internal/version"
 )
 
 func TestBeispielkonfigurationIstGueltig(t *testing.T) {
