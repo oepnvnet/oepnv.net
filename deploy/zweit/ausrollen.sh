@@ -51,6 +51,8 @@ haupt() {
     nice -n 10 docker buildx build --builder "$ZWEIT_BAUER" --load --quiet -t "$bild" \
       -f "$ZWEIT_REPO/deploy/Dockerfile" "$ZWEIT_REPO" >/dev/null || fehler "Das Image ließ sich nicht bauen; der Stapel läuft unverändert weiter."
     docker buildx prune --builder "$ZWEIT_BAUER" -f --keep-storage 3GB >/dev/null || true
+    # der Bauer belegt im Leerlauf rund 500 MiB; buildx startet ihn beim nächsten Bauen von selbst
+    docker stop "buildx_buildkit_${ZWEIT_BAUER}0" >/dev/null 2>&1 || true
   fi
 
   # Rückweg: das laufende Image und seinen Stand merken, bevor aktuell umgehängt wird
