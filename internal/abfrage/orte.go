@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Ort ist eine Gemeinde mit ihren Kennzahlen für die Karte im Expertenmodus: Großstädte, Säulen in 3D und Fähnchen.
@@ -22,6 +23,11 @@ type Ort struct {
 	Halte          uint64   `json:"halte"`
 	MitEchtzeit    uint64   `json:"mit_echtzeit"`
 }
+
+var (
+	abfrageOrteGemeinden = datenbank.Benenne("orte_gemeinden")
+	abfrageOrteStandort  = datenbank.Benenne("orte_standort")
+)
 
 // Orte liefert die Gemeinden des Ausschnitts mit Pünktlichkeit, mittlerer Verspätung und Ausfallquote, die mit den
 // meisten Halten zuerst, höchstens editor.orte_anzahl.
@@ -54,7 +60,7 @@ func (d *Dienst) Orte(ctx context.Context, kf Kartenfrage) ([]Ort, error) {
 	lage := map[string]Ort{}
 	err = d.nebeneinander(ctx, []func(context.Context) error{
 		func(ctx context.Context) error {
-			rows, err := d.l.Zeilen(ctx, "SELECT toString(gemeinde) AS g, "+alsZahl(t.ausdruck(kennzahlen[0]))+", "+alsZahl(t.ausdruck(kennzahlen[1]))+", "+
+			rows, err := d.l.Zeilen(ctx, abfrageOrteGemeinden, "SELECT toString(gemeinde) AS g, "+alsZahl(t.ausdruck(kennzahlen[0]))+", "+alsZahl(t.ausdruck(kennzahlen[1]))+", "+
 				alsZahl(t.ausdruck(kennzahlen[2]))+", "+t.halte+" AS anz_halte, "+t.mit+" FROM "+t.name+" WHERE "+bedingung+
 				" GROUP BY g ORDER BY anz_halte DESC, g LIMIT @grenze", par...)
 			if err != nil {
@@ -73,7 +79,7 @@ func (d *Dienst) Orte(ctx context.Context, kf Kartenfrage) ([]Ort, error) {
 		},
 		// Standort: je Gemeinde der Bahnhof mit den meisten Halten (bei Gleichstand der Name zuerst im Alphabet)
 		func(ctx context.Context) error {
-			rows, err := d.l.Zeilen(ctx, "SELECT g, argMax(name, (h, -cityHash64(name))), argMax(la, (h, -cityHash64(name))), argMax(lo, (h, -cityHash64(name))) FROM ("+
+			rows, err := d.l.Zeilen(ctx, abfrageOrteStandort, "SELECT g, argMax(name, (h, -cityHash64(name))), argMax(la, (h, -cityHash64(name))), argMax(lo, (h, -cityHash64(name))) FROM ("+
 				"SELECT toString(gemeinde) AS g, any(station_name) AS name, any(lat) AS la, any(lon) AS lo, "+t.halte+" AS h FROM "+t.name+" WHERE "+bedingung+
 				" GROUP BY g, station) GROUP BY g", par...)
 			if err != nil {

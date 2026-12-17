@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // ListenZeile ist ein Wert der Liste (eine Linie, ein Verkehrsunternehmen …) mit seinen Kennzahlen.
@@ -26,6 +27,8 @@ type Listenfrage struct {
 	Kartenfrage
 	Dimension string `json:"dimension"`
 }
+
+var abfrageLinienListe = datenbank.Benenne("linien_liste")
 
 // Liste liefert alle Werte der Dimension im Ausschnitt (alle Linien eines Verbunds, alle Verkehrsunternehmen in
 // Deutschland …) mit Pünktlichkeit, mittlerer Verspätung und Ausfallquote, die mit den meisten Halten zuerst,
@@ -70,7 +73,7 @@ func (d *Dienst) Liste(ctx context.Context, lf Listenfrage) (zeilen []ListenZeil
 	par = append(par, clickhouse.Named("grenze", d.e.LinienMax+1)) // eine mehr: so zeigt sich, ob es mehr gab
 	t := d.tabelleFuer(a, kennzahlen, []*Dimension{dim})
 	err = d.nebeneinander(ctx, []func(context.Context) error{func(ctx context.Context) error {
-		rows, err := d.l.Zeilen(ctx, "SELECT toString("+dim.Ausdruck+") AS l, "+alsZahl(t.ausdruck(kennzahlen[0]))+", "+alsZahl(t.ausdruck(kennzahlen[1]))+", "+
+		rows, err := d.l.Zeilen(ctx, abfrageLinienListe, "SELECT toString("+dim.Ausdruck+") AS l, "+alsZahl(t.ausdruck(kennzahlen[0]))+", "+alsZahl(t.ausdruck(kennzahlen[1]))+", "+
 			alsZahl(t.ausdruck(kennzahlen[2]))+", "+t.halte+" AS anz_halte, "+t.mit+" FROM "+t.name+" WHERE "+strings.Join(wo, " AND ")+
 			" GROUP BY l ORDER BY anz_halte DESC, l LIMIT @grenze", par...)
 		if err != nil {

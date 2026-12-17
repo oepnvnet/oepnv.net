@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Zahlen für die Sicht „Zahlen“: was an einem Tag fuhr (je Gattung), wie spät, wie die Tage der Aufzeichnung
@@ -138,6 +139,13 @@ func (d *Dienst) verlaufSQL(rohP, rohM string, a *ausschnitt, mittel *Kennzahl, 
 		" FROM ankunft_tag WHERE tag BETWEEN toDate(@tag) - (@zahlen_tage - 1) AND toDate(@tag) GROUP BY tag ORDER BY tag"
 }
 
+var (
+	abfrageZahlenGattungen = datenbank.Benenne("zahlen_gattungen")
+	abfrageZahlenStufen    = datenbank.Benenne("zahlen_stufen")
+	abfrageZahlenTag       = datenbank.Benenne("zahlen_tag")
+	abfrageZahlenVerlauf   = datenbank.Benenne("zahlen_verlauf")
+)
+
 // Zahlen liefert die Kennzahlen eines Tages (leer: heute) und den Verlauf der letzten editor.zahlen_tage Tage.
 func (d *Dienst) Zahlen(ctx context.Context, tag string) (*Zahlen, error) {
 	if tag == "" {
@@ -172,7 +180,7 @@ func (d *Dienst) Zahlen(ctx context.Context, tag string) (*Zahlen, error) {
 	ausgefallen := "status IN ('ausgefallen', 'ausgelassen')"
 
 	// je Gattung am Tag
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT toString("+gattung.Ausdruck+") AS g, toString(any("+bereich.Ausdruck+")), uniqExact(fahrt), count(), countIf(echtzeit = 1), "+p+", "+m+
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageZahlenGattungen, "SELECT toString("+gattung.Ausdruck+") AS g, toString(any("+bereich.Ausdruck+")), uniqExact(fahrt), count(), countIf(echtzeit = 1), "+p+", "+m+
 		", countIf("+gefahren+" AND verspaetung_s > @toleranz), uniqExactIf(fahrt, "+ausgefallen+")"+
 		" FROM ankunft WHERE tag = @tag GROUP BY g", par...)
 	if err != nil {
@@ -212,7 +220,7 @@ func (d *Dienst) Zahlen(ctx context.Context, tag string) (*Zahlen, error) {
 		fmt.Fprintf(&stufe, "verspaetung_s <= %d, %d, ", g*60, i)
 	}
 	fmt.Fprintf(&stufe, "%d)", len(grenzen))
-	rows, err = d.l.Zeilen(d.grenzen(ctx), "SELECT "+stufe.String()+" AS k, count() FROM ankunft WHERE tag = @tag AND "+gefahren+" GROUP BY k ORDER BY k", par...)
+	rows, err = d.l.Zeilen(d.grenzen(ctx), abfrageZahlenStufen, "SELECT "+stufe.String()+" AS k, count() FROM ankunft WHERE tag = @tag AND "+gefahren+" GROUP BY k ORDER BY k", par...)
 	if err != nil {
 		return nil, uebersetze(err)
 	}
@@ -243,7 +251,7 @@ func (d *Dienst) Zahlen(ctx context.Context, tag string) (*Zahlen, error) {
 
 	// Ausfälle, Umfang und größte Verspätung des Tages (bis editor.zahlen_spitze_max_min, darüber gelten Werte als Fehler)
 	spitze := gefahren + " AND verspaetung_s <= @spitze_max"
-	rows, err = d.l.Zeilen(d.grenzen(ctx), "SELECT countIf(echtzeit = 1 AND "+ausgefallen+"), uniqExact(station_name), uniqExact(linie, betreiber),"+
+	rows, err = d.l.Zeilen(d.grenzen(ctx), abfrageZahlenTag, "SELECT countIf(echtzeit = 1 AND "+ausgefallen+"), uniqExact(station_name), uniqExact(linie, betreiber),"+
 		" toInt64(maxIf(verspaetung_s, "+spitze+")), argMaxIf(toString("+gattung.Ausdruck+"), verspaetung_s, "+spitze+"),"+
 		" argMaxIf(station_name, verspaetung_s, "+spitze+"), argMaxIf(formatDateTime(soll_an, '%H:%i', @zone), verspaetung_s, "+spitze+")"+
 		" FROM ankunft WHERE tag = @tag", append(par, clickhouse.Named("zone", d.e.Zeitzone), clickhouse.Named("spitze_max", d.e.ZahlenSpitzeMaxMin*60))...)
@@ -267,7 +275,7 @@ func (d *Dienst) Zahlen(ctx context.Context, tag string) (*Zahlen, error) {
 	}
 
 	// Verlauf der letzten Tage
-	rows, err = d.l.Zeilen(d.grenzen(ctx), d.verlaufSQL(p, m, a, mittel, ausgefallen), par...)
+	rows, err = d.l.Zeilen(d.grenzen(ctx), abfrageZahlenVerlauf, d.verlaufSQL(p, m, a, mittel, ausgefallen), par...)
 	if err != nil {
 		return nil, uebersetze(err)
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -137,6 +138,8 @@ type UrsachenAntwort struct {
 	Hinweis string          `json:"hinweis"`
 }
 
+var abfrageUrsachen = datenbank.Benenne("ursachen")
+
 // Ursachen zählt die Begründungen aus IRIS (DB-Züge) im Zeitraum.
 func (d *Dienst) Ursachen(ctx context.Context, f Musterfrage) (*UrsachenAntwort, error) {
 	von, bis, err := d.musterZeitraum(f)
@@ -172,7 +175,7 @@ func (d *Dienst) Ursachen(ctx context.Context, f Musterfrage) (*UrsachenAntwort,
 		eingrenzung = " AND eva IN (@evas)"
 		par = append(par, clickhouse.Named("evas", evas))
 	}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT toUInt16(code) AS c, uniqExact(iris_id) AS n FROM iris_meldung WHERE typ = 'd' AND code IS NOT NULL"+
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageUrsachen, "SELECT toUInt16(code) AS c, uniqExact(iris_id) AS n FROM iris_meldung WHERE typ = 'd' AND code IS NOT NULL"+
 		" AND toDate(abgerufen, @zone) BETWEEN toDate(@von) AND toDate(@bis)"+eingrenzung+" GROUP BY c", par...)
 	if err != nil {
 		return nil, uebersetze(err)
@@ -241,6 +244,8 @@ type Abschnitt struct {
 	Lage    [4]float32 `json:"lage"`    // lon, lat von; lon, lat nach
 }
 
+var abfrageEntstehung = datenbank.Benenne("entstehung")
+
 // Entstehung liefert die Abschnitte, auf denen Züge (editor.muster_verkehrsmittel) am meisten Verspätung
 // dazubekommen: Verspätung am Halt minus Verspätung am vorigen Halt derselben Fahrt.
 func (d *Dienst) Entstehung(ctx context.Context, f Musterfrage) ([]Abschnitt, error) {
@@ -286,7 +291,7 @@ GROUP BY vorher, station_name ORDER BY minuten DESC LIMIT @anzahl`
 		}
 		abfrage, par = fmt.Sprintf(sqlAuswahl, strings.Join(wo, " AND "), strings.Join(wo, " AND ")), fpar
 	}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrage, append(par,
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageEntstehung, abfrage, append(par,
 		clickhouse.Named("schwelle", int(d.e.MusterSchwelle.D().Seconds())), clickhouse.Named("anzahl", d.e.MusterAnzahl))...)
 	if err != nil {
 		return nil, uebersetze(err)
@@ -332,6 +337,8 @@ type Puffer struct {
 	Ausfaelle uint64  `json:"ausfaelle"` // ausgefallene oder ausgelassene Halte
 }
 
+var abfragePufferAm = datenbank.Benenne("puffer_am")
+
 // PufferAm berechnet für einen Bahnhof, wie viel Umstiegspuffer in editor.puffer_prozent der Fälle reicht.
 func (d *Dienst) PufferAm(ctx context.Context, f Musterfrage) (*Puffer, error) {
 	von, bis, err := d.musterZeitraum(f)
@@ -346,7 +353,7 @@ func (d *Dienst) PufferAm(ctx context.Context, f Musterfrage) (*Puffer, error) {
 	}
 	defer d.frei()
 	anteil := float64(d.e.PufferProzent) / 100
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT countIf(status = 'gefahren'), quantilesExactIf(0.5, @anteil, 0.95)(toFloat64(greatest(verspaetung_s, 0)), status = 'gefahren'),"+
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfragePufferAm, "SELECT countIf(status = 'gefahren'), quantilesExactIf(0.5, @anteil, 0.95)(toFloat64(greatest(verspaetung_s, 0)), status = 'gefahren'),"+
 		" countIf(status IN ('ausgefallen', 'ausgelassen')) FROM ankunft WHERE tag BETWEEN toDate(@von) AND toDate(@bis) AND station_name = @bahnhof"+
 		" AND echtzeit = 1 AND verkehrsmittel IN (@vm)",
 		clickhouse.Named("anteil", anteil), clickhouse.Named("von", von), clickhouse.Named("bis", bis), clickhouse.Named("bahnhof", f.Bahnhof),

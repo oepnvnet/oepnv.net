@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Aufzüge und Rolltreppen aus den Statusmeldungen (anlage, anlage_status): wie lange eine Anlage im Zeitraum
@@ -76,6 +77,8 @@ func (d *Dienst) anlagenTypen() (schluessel []string, name, mehrzahl map[string]
 	return
 }
 
+var abfrageAnlagenStammdaten = datenbank.Benenne("anlagen_stammdaten")
+
 // anlagenStammdaten liest die jüngsten Angaben je Anlage, optional nur im Umkreis eines Punkts.
 func (d *Dienst) anlagenStammdaten(ctx context.Context, umLat, umLon float64, umkreis int) (map[string]*Anlage, error) {
 	typen, name, _ := d.anlagenTypen()
@@ -90,7 +93,7 @@ func (d *Dienst) anlagenStammdaten(ctx context.Context, umLat, umLon float64, um
 		sql += " AND a.lat IS NOT NULL AND geoDistance(a.lon, a.lat, @lon, @lat) <= @umkreis"
 		par = append(par, clickhouse.Named("lat", umLat), clickhouse.Named("lon", umLon), clickhouse.Named("umkreis", float64(umkreis)))
 	}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), sql, par...)
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageAnlagenStammdaten, sql, par...)
 	if err != nil {
 		return nil, uebersetze(err)
 	}
@@ -208,9 +211,11 @@ func (d *Dienst) AnlagenIm(ctx context.Context, f Musterfrage) (*Anlagen, error)
 	return antwort, nil
 }
 
+var abfrageBahnhofLage = datenbank.Benenne("bahnhof_lage")
+
 // bahnhofLage liefert die mittlere Lage eines Bahnhofs (Name wie in der Auswahl) aus den Ankünften des Zeitraums.
 func (d *Dienst) bahnhofLage(ctx context.Context, bahnhof, von, bis string) (float64, float64, error) {
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT toFloat64(avg(lat)), toFloat64(avg(lon)), count() FROM ankunft_bahnhof"+
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageBahnhofLage, "SELECT toFloat64(avg(lat)), toFloat64(avg(lon)), count() FROM ankunft_bahnhof"+
 		" WHERE station_name = @bahnhof AND tag BETWEEN toDate(@von) AND toDate(@bis) AND lat != 0",
 		clickhouse.Named("bahnhof", bahnhof), clickhouse.Named("von", von), clickhouse.Named("bis", bis))
 	if err != nil {
@@ -230,6 +235,8 @@ func (d *Dienst) bahnhofLage(ctx context.Context, bahnhof, von, bis string) (flo
 	return lat, lon, nil
 }
 
+var abfrageAnlagenVerlauf = datenbank.Benenne("anlagen_verlauf")
+
 // anlagenVerlauf rechnet je Anlage Ausfallzeit, Zahl der Ausfälle und den Status am Ende des Zeitraums.
 // Jede Meldung gilt bis zur nächsten; die letzte bis zum Ende des Zeitraums.
 func (d *Dienst) anlagenVerlauf(ctx context.Context, stamm map[string]*Anlage, start, ende time.Time) error {
@@ -237,7 +244,7 @@ func (d *Dienst) anlagenVerlauf(ctx context.Context, stamm map[string]*Anlage, s
 	for id := range stamm {
 		ids = append(ids, id)
 	}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT anlage_id,"+
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageAnlagenVerlauf, "SELECT anlage_id,"+
 		" toFloat64(sumIf(dateDiff('millisecond', greatest(ab, toDateTime64(@start, 3, 'UTC')), least(naechste, toDateTime64(@ende, 3, 'UTC'))), status IN (@aus) AND naechste > toDateTime64(@start, 3, 'UTC'))) / 3600000,"+
 		" countIf(status IN (@aus) AND vorher NOT IN (@aus) AND naechste > toDateTime64(@start, 3, 'UTC')),"+
 		" toString(argMax(status, ab)) FROM ("+
@@ -284,6 +291,8 @@ func (d *Dienst) anlagenVerlauf(ctx context.Context, stamm map[string]*Anlage, s
 	return nil
 }
 
+var abfrageAnlagenAus = datenbank.Benenne("anlagen_aus")
+
 // AnlagenAus liefert die Anlagen, die zum Zeitpunkt außer Betrieb waren, mit Beginn des laufenden Ausfalls.
 func (d *Dienst) AnlagenAus(ctx context.Context, f Anlagenfrage) ([]AnlageAus, error) {
 	zeit, err := time.Parse(time.RFC3339, f.Zeit)
@@ -306,7 +315,7 @@ func (d *Dienst) AnlagenAus(ctx context.Context, f Anlagenfrage) ([]AnlageAus, e
 	if err != nil {
 		return nil, err
 	}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT anlage_id, toString(any(zuletzt)), toString(minIf(ab, status IN (@aus) AND ab > letzt_an)), any(letzt_an) < toDateTime64('2000-01-01 00:00:00', 3, 'UTC'),"+
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageAnlagenAus, "SELECT anlage_id, toString(any(zuletzt)), toString(minIf(ab, status IN (@aus) AND ab > letzt_an)), any(letzt_an) < toDateTime64('2000-01-01 00:00:00', 3, 'UTC'),"+
 		" any(erl) FROM (SELECT anlage_id, abgerufen AS ab, status,"+
 		" argMax(status, abgerufen) OVER p AS zuletzt, argMax(erlaeuterung, abgerufen) OVER p AS erl,"+
 		" maxIf(abgerufen, status NOT IN (@aus)) OVER p AS letzt_an"+

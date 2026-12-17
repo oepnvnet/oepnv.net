@@ -3,6 +3,7 @@ package rekonstruktion
 import (
 	"context"
 	"fmt"
+	"github.com/oepnvnet/server/internal/datenbank"
 	"sort"
 	"time"
 )
@@ -45,6 +46,8 @@ type Gleisquelle interface {
 	TafelGleise(ctx context.Context, von, bis Datum, zuege []string) (map[irisSchluessel][2]string, error)
 }
 
+var abfrageTafelGleise = datenbank.Benenne("tafel_gleise")
+
 // TafelGleise liefert je Zugnummer und Soll-Minute (Abfahrt und Ankunft getrennt) das geplante Gleis und ein
 // abweichendes Gleis aus den Änderungen.
 func (q CHQuelle) TafelGleise(ctx context.Context, von, bis Datum, zuege []string) (map[irisSchluessel][2]string, error) {
@@ -52,7 +55,7 @@ func (q CHQuelle) TafelGleise(ctx context.Context, von, bis Datum, zuege []strin
 	if len(zuege) == 0 {
 		return aus, nil
 	}
-	rows, err := q.CH.Zeilen(ctx, `WITH p AS (SELECT eva, iris_id, argMax(zugnummer, abgerufen) AS zug,
+	rows, err := q.CH.Zeilen(ctx, abfrageTafelGleise, `WITH p AS (SELECT eva, iris_id, argMax(zugnummer, abgerufen) AS zug,
     ifNull(toInt64(toUnixTimestamp(argMax(soll_ab, abgerufen))), 0) AS sab, ifNull(toInt64(toUnixTimestamp(argMax(soll_an, abgerufen))), 0) AS san,
     argMax(gleis_ab, abgerufen) AS gab, argMax(gleis_an, abgerufen) AS gan
   FROM iris_plan WHERE betriebstag BETWEEN ? AND ? AND zugnummer IN (?) GROUP BY eva, iris_id),

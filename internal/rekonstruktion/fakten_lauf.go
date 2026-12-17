@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/grenzen"
 	"github.com/oepnvnet/server/internal/kalender"
@@ -320,8 +321,10 @@ func (fs *Faktenschreiber) Lauf(ctx context.Context) {
 
 // --- ClickHouse ---
 
+var abfrageFaktenStand = datenbank.Benenne("fakten_stand")
+
 func (q CHQuelle) FaktenStand(ctx context.Context, tag Datum) (int64, bool, error) {
-	rows, err := q.CH.Zeilen(ctx, "SELECT toInt64(toUnixTimestamp(argMax(bis, geschrieben))), argMax(abgeschlossen, geschrieben) FROM ankunft_lauf WHERE tag = ? GROUP BY tag", tag.Zeit())
+	rows, err := q.CH.Zeilen(ctx, abfrageFaktenStand, "SELECT toInt64(toUnixTimestamp(argMax(bis, geschrieben))), argMax(abgeschlossen, geschrieben) FROM ankunft_lauf WHERE tag = ? GROUP BY tag", tag.Zeit())
 	if err != nil {
 		return 0, false, fmt.Errorf("Stand der Faktentabelle für den %s lässt sich nicht lesen: %w", tag, err)
 	}

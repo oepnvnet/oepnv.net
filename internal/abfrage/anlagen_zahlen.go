@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Auswertung der Aufzüge und Rolltreppen seit Beginn der Aufzeichnung: die Zahlen in der Sicht „Zahlen“ und die Seite
@@ -32,6 +33,13 @@ type anlagenBasis struct {
 	seit    int64                     // erste Meldung der Aufzeichnung (Unix-Sekunden), 0 wenn unbekannt
 }
 
+var (
+	abfrageAnlagenBestand      = datenbank.Benenne("anlagen_bestand")
+	abfrageAnlagenAusfaelle    = datenbank.Benenne("anlagen_ausfaelle")
+	abfrageAnlagenAusfallGrund = datenbank.Benenne("anlagen_ausfall_grund")
+	abfrageAnlagenBeginn       = datenbank.Benenne("anlagen_beginn")
+)
+
 // anlagenAusfaelle liest alle Ausfälle der Aufzüge und Rolltreppen, die Zahl der Anlagen je Typ und Bahnhof und je Anlage
 // den letzten gemeldeten Grund.
 func (d *Dienst) anlagenAusfaelle(ctx context.Context) (*anlagenBasis, error) {
@@ -45,7 +53,7 @@ func (d *Dienst) anlagenAusfaelle(ctx context.Context) (*anlagenBasis, error) {
 		" argMax(vorhanden, abgerufen) AS vorhanden" +
 		" FROM anlage WHERE quelle IN (@quellen) GROUP BY anlage_id HAVING vorhanden = 1 AND toString(typ) IN (@typen)"
 	// Bestand je Typ und Bahnhof
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT toString(t.typ), ifNull(n.name, ''), count() FROM ("+stamm+") AS t"+
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageAnlagenBestand, "SELECT toString(t.typ), ifNull(n.name, ''), count() FROM ("+stamm+") AS t"+
 		" LEFT JOIN (SELECT stada, argMax(name, abgerufen) AS name FROM netex_bahnhof WHERE stada != '' GROUP BY stada) AS n ON n.stada = t.bahnhof GROUP BY t.typ, n.name", par...)
 	if err != nil {
 		return nil, uebersetze(err)
@@ -67,7 +75,7 @@ func (d *Dienst) anlagenAusfaelle(ctx context.Context) (*anlagenBasis, error) {
 	}
 	rows.Close()
 	// Ausfälle: Wechsel des Zustands je Anlage, dann je Ausfall Beginn und Ende
-	rows, err = d.l.Zeilen(d.grenzen(ctx), `WITH
+	rows, err = d.l.Zeilen(d.grenzen(ctx), abfrageAnlagenAusfaelle, `WITH
   s AS (SELECT anlage_id, abgerufen, toInt8(status IN (@ausfall)) AS aus, erlaeuterung AS erl FROM anlage_status
         WHERE quelle IN (@quellen) AND vorhanden = 1 AND anlage_id IN (SELECT anlage_id FROM (`+stamm+`))),
   w AS (SELECT anlage_id, abgerufen, aus, erl, lagInFrame(aus, 1, toInt8(-1)) OVER (PARTITION BY anlage_id ORDER BY abgerufen ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS vorher FROM s),
@@ -96,7 +104,7 @@ FROM e INNER JOIN t ON t.anlage_id = e.anlage_id LEFT JOIN n ON n.stada = t.bahn
 		return nil, uebersetze(err)
 	}
 	// der jüngste gemeldete Grund je Anlage: bei einem laufenden Ausfall gilt er, nicht der vom Beginn
-	g, err := d.l.Zeilen(d.grenzen(ctx), "SELECT anlage_id, toString(argMax(erlaeuterung, abgerufen)) AS erl FROM anlage_status WHERE quelle IN (@quellen) AND vorhanden = 1 GROUP BY anlage_id", par...)
+	g, err := d.l.Zeilen(d.grenzen(ctx), abfrageAnlagenAusfallGrund, "SELECT anlage_id, toString(argMax(erlaeuterung, abgerufen)) AS erl FROM anlage_status WHERE quelle IN (@quellen) AND vorhanden = 1 GROUP BY anlage_id", par...)
 	if err != nil {
 		return nil, uebersetze(err)
 	}
@@ -112,7 +120,7 @@ FROM e INNER JOIN t ON t.anlage_id = e.anlage_id LEFT JOIN n ON n.stada = t.bahn
 		return nil, uebersetze(err)
 	}
 	// Beginn der Aufzeichnung: die erste Meldung; ohne sie der erste Ausfall
-	f, err := d.l.Zeilen(d.grenzen(ctx), "SELECT toInt64(toUnixTimestamp(min(abgerufen))) FROM anlage_status WHERE quelle IN (@quellen)", par[0])
+	f, err := d.l.Zeilen(d.grenzen(ctx), abfrageAnlagenBeginn, "SELECT toInt64(toUnixTimestamp(min(abgerufen))) FROM anlage_status WHERE quelle IN (@quellen)", par[0])
 	if err != nil {
 		return nil, uebersetze(err)
 	}
@@ -402,6 +410,8 @@ func (d *Dienst) AnlagenUebersicht(ctx context.Context) (*AnlagenUebersicht, err
 	return u, nil
 }
 
+var abfrageBahnhoefeImNetz = datenbank.Benenne("bahnhoefe_im_netz")
+
 // bahnhoefeImNetz nennt von den Bahnhöfen der Listen die, zu denen die Ankünfte der letzten editor.anlagen_netz_tage
 // Tage etwas wissen: nur dort führt der Link zur Auswertung des Bahnhofs ins Leere.
 func (d *Dienst) bahnhoefeImNetz(ctx context.Context, u *AnlagenUebersicht) ([]string, error) {
@@ -424,7 +434,7 @@ func (d *Dienst) bahnhoefeImNetz(ctx context.Context, u *AnlagenUebersicht) ([]s
 		return []string{}, nil
 	}
 	ab := d.ortsTag(d.jetzt().AddDate(0, 0, -d.e.AnlagenNetzTage))
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT DISTINCT station_name FROM ankunft_bahnhof WHERE tag >= toDate(@ab) AND station_name IN (@namen)",
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageBahnhoefeImNetz, "SELECT DISTINCT station_name FROM ankunft_bahnhof WHERE tag >= toDate(@ab) AND station_name IN (@namen)",
 		clickhouse.Named("ab", ab), clickhouse.Named("namen", namen))
 	if err != nil {
 		return nil, uebersetze(err)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // NetzHalt ist ein Halt der Auswahl mit Lage und Kennzahlen. Steige eines Halts (eigene Kennungen, gleicher Name)
@@ -157,9 +158,11 @@ func laufwegFilter(filter []Filter) (Filter, string, bool) {
 	return treffer[0], treffer[0].Dimension, true
 }
 
+var abfrageNetzWerte = datenbank.Benenne("netz_werte")
+
 // netzWerte liefert je Halt (Name) die Werte der Ankünfte, die bedingung erfüllen.
 func (d *Dienst) netzWerte(ctx context.Context, bedingung string, a *ausschnitt, mittel *Kennzahl, par []any) (map[string]NetzHalt, error) {
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT "+netzHalt+" AS h, toFloat64(avg(lat)), toFloat64(avg(lon)), count() AS n, "+
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageNetzWerte, "SELECT "+netzHalt+" AS h, toFloat64(avg(lat)), toFloat64(avg(lon)), count() AS n, "+
 		alsZahl(rohTabelle.ausdruck(a.k))+", "+alsZahl(rohTabelle.ausdruck(mittel))+
 		" FROM ankunft WHERE "+bedingung+" AND lat != 0 GROUP BY h ORDER BY n DESC LIMIT @netz_halte",
 		append(par, clickhouse.Named("netz_halte", d.e.NetzMaxHalte))...)
@@ -302,9 +305,11 @@ func (d *Dienst) namenVon(bis time.Time) string {
 	return bis.AddDate(0, 0, -(d.e.NetzNamenTage - 1)).Format(time.DateOnly)
 }
 
+var abfragePlanVersion = datenbank.Benenne("plan_version")
+
 // planVersion liefert die neueste Version des Fahrplans editor.netz_fahrplan.
 func (d *Dienst) planVersion(ctx context.Context) (string, error) {
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT version FROM gtfs_version WHERE quelle = @plan ORDER BY abgerufen DESC LIMIT 1",
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfragePlanVersion, "SELECT version FROM gtfs_version WHERE quelle = @plan ORDER BY abgerufen DESC LIMIT 1",
 		clickhouse.Named("plan", d.e.NetzFahrplan))
 	if err != nil {
 		return "", uebersetze(err)
@@ -325,6 +330,8 @@ func (d *Dienst) planVersion(ctx context.Context) (string, error) {
 	return v, nil
 }
 
+var abfragePlanNetz = datenbank.Benenne("plan_netz")
+
 // planNetz liest die Laufwege der Fahrten aus fahrten (ankunftFahrten oder planFahrten) aus dem Fahrplan
 // editor.netz_fahrplan: Halte (nach Namen), Strecken je Linie mit der Zahl der Fahrten und die Fahrtmuster. gekappt:
 // mehr Zeilen als editor.netz_max_planzeilen, die Laufwege sind dann unvollständig.
@@ -333,7 +340,7 @@ func (d *Dienst) planNetz(ctx context.Context, fahrten, verlauf string, par []an
 	if verlauf == "" {
 		verlauf = "SELECT fahrt FROM (" + fahrten + ")"
 	}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), fmt.Sprintf(sqlPlan, fahrten, verlauf),
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfragePlanNetz, fmt.Sprintf(sqlPlan, fahrten, verlauf),
 		append(par, clickhouse.Named("plan", d.e.NetzFahrplan), clickhouse.Named("netz_planzeilen", d.e.NetzMaxPlanzeilen))...)
 	if err != nil {
 		return nil, uebersetze(err)

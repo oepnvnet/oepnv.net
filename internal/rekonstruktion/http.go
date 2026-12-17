@@ -18,6 +18,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/nutzung"
 	"github.com/oepnvnet/server/internal/oberflaeche"
@@ -64,6 +65,7 @@ type fehlerAntwort struct {
 func (a *Auskunft) Handler() http.Handler {
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(collectors.NewGoCollector())
+	datenbank.RegistriereMetriken(reg)
 	if a.sperre != nil {
 		a.sperre.Registriere(reg)
 	}

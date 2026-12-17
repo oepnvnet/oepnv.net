@@ -6,12 +6,16 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Abfrager führt eine Abfrage aus und liefert eine Tabelle aus Text (erste Zeile: Spaltennamen).
 type Abfrager interface {
-	Abfrage(ctx context.Context, sql string) ([][]string, error)
+	AlsText(ctx context.Context, a *datenbank.Abfrage, sql string) ([][]string, error)
 }
+
+var abfrageMessbericht = datenbank.Benenne("messbericht")
 
 // Messbericht schreibt den Stand der Datenbank als Markdown: Platz je Tabelle, Zeilen je Tag,
 // Zuordnungsquote, Lücken und Quarantäne im Zeitraum von bis bis.
@@ -28,7 +32,7 @@ func Messbericht(ctx context.Context, w io.Writer, a Abfrager, von, bis time.Tim
 	fmt.Fprintf(w, "# Messbericht %s bis %s\n", von.Format(time.DateOnly), bis.Format(time.DateOnly))
 	for _, ab := range abschnitte {
 		fmt.Fprintf(w, "\n## %s\n\n", ab.titel)
-		t, err := a.Abfrage(ctx, ab.sql)
+		t, err := a.AlsText(ctx, abfrageMessbericht, ab.sql)
 		if err != nil {
 			fmt.Fprintf(w, "Abfrage fehlgeschlagen: %v\n", err)
 			continue

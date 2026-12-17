@@ -23,6 +23,12 @@ const fahrtenwerte = `uniqExact(fahrt), uniqExactIf(fahrt, status IN ('ausgefall
 
 // Verdichtungen nennt je verdichteter Tabelle den SELECT-Teil vor den Zählwerten und die Gruppierung. Vorwerte
 // sind Zählwerte, die zwischen Schlüssel und den gemeinsamen Zählwerten stehen (nur ankunft_tag).
+var (
+	abfrageVerdichtetZaehlen = Benenne("verdichtet_zaehlen")
+	abfrageVerdichten        = Benenne("verdichten")
+	abfrageUnverdichteteTage = Benenne("unverdichtete_tage")
+)
+
 var Verdichtungen = []struct{ Tabelle, Schluessel, Vorwerte, Gruppen string }{
 	{"ankunft_tag", "tag", fahrtenwerte, "tag"},
 	{"ankunft_linie", "tag, stunde, wochentag, linie, betreiber, route_type, verkehrsmittel, bundesland, landkreis, tagesart, feiertag, ferien, wetter, wetter_ereignis, echtzeit_quelle, echtzeit", "",
@@ -49,7 +55,7 @@ func (c *ClickHouse) VerdichteAnkunft(ctx context.Context, tag time.Time) error 
 func (c *ClickHouse) VerdichteFehlende(ctx context.Context, tag time.Time) error {
 	for _, v := range Verdichtungen {
 		var n uint64
-		row := c.conn.QueryRow(ctx, "SELECT count() FROM "+v.Tabelle+" WHERE tag = '"+tag.Format("2006-01-02")+"'")
+		row := c.conn.QueryRow(ctx, abfrageVerdichtetZaehlen, "SELECT count() FROM "+v.Tabelle+" WHERE tag = '"+tag.Format("2006-01-02")+"'")
 		if err := row.Scan(&n); err != nil {
 			return fmt.Errorf("Verdichten von ankunft für den %s: Zeilen in %s lassen sich nicht zählen: %w", tag.Format("02.01.2006"), v.Tabelle, err)
 		}
@@ -80,7 +86,7 @@ func (c *ClickHouse) verdichteTabelle(ctx context.Context, tag time.Time, tabell
 		"DROP TABLE " + bau + " SYNC",
 	}
 	for _, s := range schritte {
-		if err := c.conn.Exec(ctx, s); err != nil {
+		if err := c.conn.Exec(ctx, abfrageVerdichten, s); err != nil {
 			return fmt.Errorf("Verdichten von ankunft für den %s (%s) fehlgeschlagen: %w", tag.Format("02.01.2006"), strings.Join(strings.Fields(s)[:3], " "), err)
 		}
 	}
@@ -93,7 +99,7 @@ func (c *ClickHouse) UnverdichteteTage(ctx context.Context) ([]time.Time, error)
 	for _, v := range Verdichtungen {
 		teile = append(teile, "tag NOT IN (SELECT DISTINCT tag FROM "+v.Tabelle+")")
 	}
-	rows, err := c.conn.Query(ctx, "SELECT DISTINCT tag FROM ankunft_lauf WHERE zeilen > 0 AND ("+strings.Join(teile, " OR ")+") ORDER BY tag")
+	rows, err := c.conn.Query(ctx, abfrageUnverdichteteTage, "SELECT DISTINCT tag FROM ankunft_lauf WHERE zeilen > 0 AND ("+strings.Join(teile, " OR ")+") ORDER BY tag")
 	if err != nil {
 		return nil, fmt.Errorf("Unverdichtete Tage lassen sich nicht lesen: %w", err)
 	}

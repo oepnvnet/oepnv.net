@@ -3,6 +3,7 @@ package rekonstruktion
 import (
 	"context"
 	"fmt"
+	"github.com/oepnvnet/server/internal/datenbank"
 	"sync"
 	"time"
 )
@@ -12,9 +13,11 @@ type Zeitraumquelle interface {
 	Aufzeichnungsbeginn(ctx context.Context, quellen []string) (time.Time, error)
 }
 
+var abfrageAufzeichnungsbeginn = datenbank.Benenne("aufzeichnungsbeginn")
+
 // Aufzeichnungsbeginn: erster Abruf. Die Betriebstage davor enthalten nur Fahrten über Mitternacht.
 func (q CHQuelle) Aufzeichnungsbeginn(ctx context.Context, quellen []string) (time.Time, error) {
-	rows, err := q.CH.Zeilen(ctx, `SELECT min(abgerufen) FROM echtzeit_aenderung
+	rows, err := q.CH.Zeilen(ctx, abfrageAufzeichnungsbeginn, `SELECT min(abgerufen) FROM echtzeit_aenderung
 WHERE quelle IN ? AND start_datum <= (SELECT min(start_datum) + 1 FROM echtzeit_aenderung WHERE quelle IN ?)`, quellen, quellen)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("Der Beginn der Echtzeit-Aufzeichnung lässt sich nicht lesen: %w", err)

@@ -16,6 +16,8 @@ var leserTabellen = []string{"ankunft", "ankunft_lauf", "echtzeit_aenderung", "a
 	"anlage", "anlage_status", "netex_bahnhof", "netex_steig", "iris_plan", "iris_aenderung", "gbfs_fahrzeug", "gbfs_station",
 	"gtfs_fahrt", "gtfs_fahrtinhalt", "gtfs_haltestelle", "gtfs_fahrtverlauf", "gtfs_verlaufpunkt", "gtfs_linie", "gtfs_betreiber", "gtfs_version", "nutzung"} // Laufwege und Verläufe der Linien auf der Karte (abfrage.planNetz)
 
+var abfrageLeserEinrichten = Benenne("leser_einrichten")
+
 func zitiere(s string) string {
 	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s) + "'"
 }
@@ -40,7 +42,7 @@ func LeserAnweisungen(datenbank, benutzer, passwort string, maxDauer time.Durati
 // RichteLeserEin führt LeserAnweisungen mit dem schreibenden Benutzer aus. Fehlertexte enthalten nie das Kennwort.
 func (c *ClickHouse) RichteLeserEin(ctx context.Context, datenbank, benutzer, passwort string, maxDauer time.Duration, maxSpeicher int64) error {
 	for i, a := range LeserAnweisungen(datenbank, benutzer, passwort, maxDauer, maxSpeicher) {
-		if err := c.conn.Exec(ctx, a); err != nil {
+		if err := c.conn.Exec(ctx, abfrageLeserEinrichten, a); err != nil {
 			text := err.Error()
 			if passwort != "" {
 				text = strings.ReplaceAll(text, passwort, "***")
@@ -55,12 +57,12 @@ func (c *ClickHouse) RichteLeserEin(ctx context.Context, datenbank, benutzer, pa
 func VerbindeLeser(ctx context.Context, e einstellungen.ClickHouse, benutzer, passwort string) (*ClickHouse, error) {
 	o := optionen(e, passwort, e.Datenbank)
 	o.Auth.Username = benutzer
-	conn, err := clickhouse.Open(o)
+	roh, err := clickhouse.Open(o)
 	if err == nil {
-		err = conn.Ping(ctx)
+		err = roh.Ping(ctx)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("Der Leser %s erreicht ClickHouse unter %s nicht: %v. CLICKHOUSE_EDITOR_PASSWORT in .env prüfen.", benutzer, e.Adresse, err)
 	}
-	return &ClickHouse{conn: conn}, nil
+	return &ClickHouse{conn: verbindung{roh}}, nil
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Echtzeit aus IRIS (DB): Ist-Zeiten und Ausfälle je Bahnhof für Fahrten ohne Echtzeit einer Quelle mit höherem
@@ -112,6 +113,8 @@ func (z *Zeitleiste) fuegeIRIS(p *Fahrplan, quelle string, idx map[irisSchluesse
 	return e
 }
 
+var abfrageLadeIris = datenbank.Benenne("lade_iris")
+
 // ladeIRIS lädt neue Meldungen aus IRIS (iris_aenderung mit Zugnummer und Soll aus iris_plan) für die Gattungen
 // eq.Kategorien und ordnet sie den Fahrten des Tages zu. Der Index der Fahrten entsteht einmal je Zeitleiste.
 func (q CHQuelle) ladeIRIS(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq Echtzeitquelle) error {
@@ -124,7 +127,7 @@ func (q CHQuelle) ladeIRIS(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq E
 	ab := time.Unix(int64(z.Stand(eq.Name)), 0).UTC()
 	tag := z.Datum.Zeit()
 	// betriebstag in IRIS ist der Kalendertag des Halts; ein Betriebstag reicht über Mitternacht hinaus
-	rows, err := q.CH.Zeilen(ctx, `SELECT p.zugnummer, toInt64(toUnixTimestamp(if(c.art = 'dp', p.soll_ab, p.soll_an))), ifNull(toInt64(toUnixTimestamp(c.ist_zeit)), toInt64(0)),
+	rows, err := q.CH.Zeilen(ctx, abfrageLadeIris, `SELECT p.zugnummer, toInt64(toUnixTimestamp(if(c.art = 'dp', p.soll_ab, p.soll_an))), ifNull(toInt64(toUnixTimestamp(c.ist_zeit)), toInt64(0)),
 		toUInt32(toUnixTimestamp(c.abgerufen)), c.art = 'dp', c.status = 'c'
 		FROM iris_aenderung AS c
 		INNER JOIN (SELECT eva, iris_id, argMax(zugnummer, abgerufen) AS zugnummer, argMax(soll_an, abgerufen) AS soll_an, argMax(soll_ab, abgerufen) AS soll_ab

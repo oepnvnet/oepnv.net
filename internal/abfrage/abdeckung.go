@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Abdeckung je Quelle (B1): je Echtzeitquelle die Halte, für die sie die Echtzeit lieferte, Ausreißer (mehr als
@@ -22,6 +23,11 @@ type ZahlenQuelle struct {
 	Luecken int        `json:"luecken"` // Stunden ohne Änderung
 }
 
+var (
+	abfrageAbdeckungAnkunft  = datenbank.Benenne("abdeckung_ankunft")
+	abfrageAbdeckungEchtzeit = datenbank.Benenne("abdeckung_echtzeit")
+)
+
 // zahlenQuellen füllt z.Quellen für den Tag.
 func (d *Dienst) zahlenQuellen(ctx context.Context, z *Zahlen) error {
 	par := []any{clickhouse.Named("tag", z.Tag), clickhouse.Named("zone", d.e.Zeitzone), clickhouse.Named("frueh", d.e.ZahlenFruehMin*60), clickhouse.Named("spitze_max", d.e.ZahlenSpitzeMaxMin*60)}
@@ -32,7 +38,7 @@ func (d *Dienst) zahlenQuellen(ctx context.Context, z *Zahlen) error {
 		}
 		return je[q]
 	}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT toString(echtzeit_quelle), count(), countIf(verspaetung_s < -@frueh), countIf(verspaetung_s > @spitze_max)"+
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageAbdeckungAnkunft, "SELECT toString(echtzeit_quelle), count(), countIf(verspaetung_s < -@frueh), countIf(verspaetung_s > @spitze_max)"+
 		" FROM ankunft WHERE tag = @tag AND echtzeit = 1 GROUP BY 1", par...)
 	if err != nil {
 		return uebersetze(err)
@@ -51,7 +57,7 @@ func (d *Dienst) zahlenQuellen(ctx context.Context, z *Zahlen) error {
 	if err := rows.Err(); err != nil {
 		return uebersetze(err)
 	}
-	rows, err = d.l.Zeilen(d.grenzen(ctx), "SELECT quelle, toHour(abgerufen, @zone) AS h, count() FROM echtzeit_aenderung"+
+	rows, err = d.l.Zeilen(d.grenzen(ctx), abfrageAbdeckungEchtzeit, "SELECT quelle, toHour(abgerufen, @zone) AS h, count() FROM echtzeit_aenderung"+
 		" WHERE abgerufen >= toDateTime(@tag, @zone) AND abgerufen < toDateTime(@tag, @zone) + INTERVAL 1 DAY GROUP BY quelle, h"+
 		" UNION ALL SELECT 'iris', toHour(abgerufen, @zone) AS h, count() FROM iris_aenderung WHERE betriebstag = @tag GROUP BY h", par...)
 	if err != nil {

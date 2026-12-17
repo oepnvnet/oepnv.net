@@ -229,6 +229,11 @@ func ladeOSM(ctx context.Context, g einstellungen.Gleise, name, url, pfad, nutze
 	return nil
 }
 
+var (
+	abfrageGleiseHaltestellen = datenbank.Benenne("gleise_haltestellen")
+	abfrageGleiseLinien       = datenbank.Benenne("gleise_linien")
+)
+
 // abschnitte liest die Paare aufeinanderfolgender Halte der Fahrten in den Verkehrsklassen aus der neuesten
 // Version des Fahrplans, je Paar von Stationen das Paar von Bahnsteigen mit den meisten Fahrten.
 func abschnitte(ctx context.Context, ch *datenbank.ClickHouse, quelle string, klassen, ohneRouten []string) ([]gleise.Abschnitt, error) {
@@ -245,7 +250,7 @@ func abschnitte(ctx context.Context, ch *datenbank.ClickHouse, quelle string, kl
 	}
 	halte := map[string]halt{}
 	eltern := map[string]string{}
-	rows, err := ch.Zeilen(ctx, `SELECT stop_id, argMax(parent_station, version), argMax(lat, version), argMax(lon, version), argMax(name, version)
+	rows, err := ch.Zeilen(ctx, abfrageGleiseHaltestellen, `SELECT stop_id, argMax(parent_station, version), argMax(lat, version), argMax(lon, version), argMax(name, version)
 		FROM gtfs_haltestelle WHERE quelle = @quelle AND version IN (`+versionen+`) GROUP BY stop_id`, clickhouse.Named("quelle", quelle))
 	if err != nil {
 		return nil, fmt.Errorf("Haltestellen von %s lassen sich nicht lesen: %w", quelle, err)
@@ -269,7 +274,7 @@ func abschnitte(ctx context.Context, ch *datenbank.ClickHouse, quelle string, kl
 		}
 		return id
 	}
-	rows, err = ch.Zeilen(ctx, `WITH r AS (SELECT version AS r_version, route_id AS r_route, route_type AS r_typ FROM gtfs_linie
+	rows, err = ch.Zeilen(ctx, abfrageGleiseLinien, `WITH r AS (SELECT version AS r_version, route_id AS r_route, route_type AS r_typ FROM gtfs_linie
 			WHERE quelle = @quelle AND version IN (`+versionen+`) AND route_type IN (@typen) AND route_id NOT IN (@ohne)),
 		i AS (SELECT f.inhalt AS i_inhalt, any(r.r_typ) AS i_typ FROM gtfs_fahrt AS f INNER JOIN r ON r.r_version = f.version AND r.r_route = f.route_id
 			WHERE f.quelle = @quelle AND f.version IN (`+versionen+`) AND f.inhalt != 0 GROUP BY f.inhalt),
@@ -358,6 +363,8 @@ func schreibeBericht(pfad string, fehl []gleise.Fehlschlag) error {
 	return f.Close()
 }
 
+var abfrageLinienOhneGleis = datenbank.Benenne("linien_ohne_gleis")
+
 // linienOhneGleis prüft die Linien mit route_type aus gleise.pruefe_typen: Liegen weniger als
 // gleise.pruefe_anteil Prozent ihrer Halte im Umkreis gleise.pruefe_abstand an einem Gleis, fährt die Linie
 // nicht auf Schienen (Fehler im Fahrplan) und bekommt gleise.ersatz_typ. Es zählen nur Halte, für die
@@ -371,7 +378,7 @@ func linienOhneGleis(ctx context.Context, ch *datenbank.ClickHouse, quelle strin
 		typen[i] = uint16(t)
 	}
 	versionen := `SELECT argMax(version, abgerufen) FROM gtfs_version WHERE quelle = @quelle GROUP BY strom`
-	rows, err := ch.Zeilen(ctx, `WITH r AS (SELECT version AS r_version, route_id AS r_route, any(short_name) AS r_name, any(agency_id) AS r_agency, any(route_type) AS r_typ
+	rows, err := ch.Zeilen(ctx, abfrageLinienOhneGleis, `WITH r AS (SELECT version AS r_version, route_id AS r_route, any(short_name) AS r_name, any(agency_id) AS r_agency, any(route_type) AS r_typ
 			FROM gtfs_linie WHERE quelle = @quelle AND version IN (`+versionen+`) AND route_type IN (@typen) GROUP BY version, route_id),
 		i AS (SELECT DISTINCT f.route_id AS i_route, f.inhalt AS i_inhalt FROM gtfs_fahrt AS f INNER JOIN r ON r.r_version = f.version AND r.r_route = f.route_id
 			WHERE f.quelle = @quelle AND f.version IN (`+versionen+`) AND f.inhalt != 0),

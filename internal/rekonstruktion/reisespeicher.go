@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/oepnvnet/server/internal/datenbank"
 	"time"
 )
 
@@ -37,12 +38,14 @@ type Reisespeicher interface {
 	RaeumeReisenAuf(ctx context.Context, stand int, vor time.Time) error
 }
 
+var abfrageLiesReisezeiten = datenbank.Benenne("lies_reisezeiten")
+
 func (q CHQuelle) LiesReisezeiten(ctx context.Context, k Reiseschluessel, tage []Datum) (map[Datum][]ReiseFahrt, error) {
 	daten := make([]time.Time, len(tage))
 	for i, d := range tage {
 		daten[i] = d.Zeit()
 	}
-	rows, err := q.CH.Zeilen(ctx, `SELECT tag, argMax(fahrten, gerechnet) FROM reise_zeiten
+	rows, err := q.CH.Zeilen(ctx, abfrageLiesReisezeiten, `SELECT tag, argMax(fahrten, gerechnet) FROM reise_zeiten
 WHERE stand = ? AND von = ? AND nach = ? AND raster = ? AND von_h = ? AND bis_h = ? AND tag IN (?) GROUP BY tag`,
 		uint32(k.Stand), k.Von, k.Nach, uint16(k.Raster), uint8(k.VonH), uint8(k.BisH), daten)
 	if err != nil {
@@ -77,8 +80,10 @@ func (q CHQuelle) MerkeReiseanfrage(ctx context.Context, r Reiseanfrage) error {
 	return q.CH.Schreibe(ctx, "reise_anfrage", [][]any{{r.Von, r.Nach, uint16(r.Raster), uint8(r.VonH), uint8(r.BisH), r.Gefragt.UTC()}})
 }
 
+var abfrageGefragteReisen = datenbank.Benenne("gefragte_reisen")
+
 func (q CHQuelle) GefragteReisen(ctx context.Context, seit time.Time) ([]Reiseanfrage, error) {
-	rows, err := q.CH.Zeilen(ctx, `SELECT von, nach, raster, von_h, bis_h, max(gefragt) AS g FROM reise_anfrage
+	rows, err := q.CH.Zeilen(ctx, abfrageGefragteReisen, `SELECT von, nach, raster, von_h, bis_h, max(gefragt) AS g FROM reise_anfrage
 GROUP BY von, nach, raster, von_h, bis_h HAVING g >= ? ORDER BY g DESC`, seit.UTC())
 	if err != nil {
 		return nil, fmt.Errorf("Gefragte Strecken lassen sich nicht lesen: %w", err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/oepnvnet/server/internal/datenbank"
 	"math"
 	"time"
 )
@@ -36,6 +37,8 @@ type Baustellenquelle interface {
 	Baustellen(ctx context.Context, f Baustellenfilter) ([]Baustelle, int, error)
 }
 
+var abfrageBaustellen = datenbank.Benenne("baustellen")
+
 // Baustellen liest je Kennung den letzten Stand bis f.T; verschwundene Ereignisse (vorhanden = 0) fallen weg.
 func (q CHQuelle) Baustellen(ctx context.Context, f Baustellenfilter) ([]Baustelle, int, error) {
 	text, geo := "''", "''"
@@ -52,7 +55,7 @@ func (q CHQuelle) Baustellen(ctx context.Context, f Baustellenfilter) ([]Baustel
 		werte = append(werte, f.Kennung)
 	}
 	werte = append(werte, f.Rahmen[0], f.Rahmen[2], f.Rahmen[1], f.Rahmen[3])
-	rows, err := q.CH.Zeilen(ctx, `
+	rows, err := q.CH.Zeilen(ctx, abfrageBaustellen, `
 SELECT dienst, kennung, typ, titel, untertitel, text, lat, lon, gesperrt, kuenftig, beginn, geo, seit FROM (
   SELECT dienst, kennung,
     argMax(vorhanden, abgerufen) AS v, argMax(typ, abgerufen) AS typ, argMax(titel, abgerufen) AS titel,

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Gleiswechsel aus IRIS: ein Halt zählt als Wechsel, wenn die jüngste gemeldete Gleisangabe vom geplanten Gleis
@@ -50,6 +51,11 @@ const gleisSQL = "WITH p AS (SELECT eva, iris_id, argMax(gleis_an, abgerufen) AS
 // gleisWechsel ist der Ausdruck „Gleis gewechselt“ über p und c.
 const gleisWechsel = "c.gl != '' AND c.gl != if(p.gab != '', p.gab, p.gan)"
 
+var (
+	abfrageGleiswechselJeStunde  = datenbank.Benenne("gleiswechsel_je_stunde")
+	abfrageGleiswechselJeBahnhof = datenbank.Benenne("gleiswechsel_je_bahnhof")
+)
+
 // GleiswechselIm liefert Gleiswechsel im Zeitraum: bundesweit mit den Bahnhöfen mit dem höchsten Anteil,
 // mit Bahnhof für die IRIS-Stationen im Umkreis editor.gleiswechsel_umkreis.
 func (d *Dienst) GleiswechselIm(ctx context.Context, f Musterfrage) (*Gleiswechsel, error) {
@@ -87,7 +93,7 @@ func (d *Dienst) GleiswechselIm(ctx context.Context, f Musterfrage) (*Gleiswechs
 		par = append(par, clickhouse.Named("evas", evas))
 	}
 	kern := fmt.Sprintf(gleisSQL, eingrenzung, eingrenzung)
-	rows, err := d.l.Zeilen(d.grenzen(ctx), kern+" SELECT toUInt8(toHour(p.soll, @zone)) AS h, count(), countIf("+gleisWechsel+") FROM p LEFT JOIN c USING (eva, iris_id)"+
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageGleiswechselJeStunde, kern+" SELECT toUInt8(toHour(p.soll, @zone)) AS h, count(), countIf("+gleisWechsel+") FROM p LEFT JOIN c USING (eva, iris_id)"+
 		" WHERE if(p.gab != '', p.gab, p.gan) != '' AND p.soll IS NOT NULL GROUP BY h ORDER BY h", par...)
 	if err != nil {
 		return nil, uebersetze(err)
@@ -111,7 +117,7 @@ func (d *Dienst) GleiswechselIm(ctx context.Context, f Musterfrage) (*Gleiswechs
 	rows.Close()
 	g.Prozent, g.Gefunden = prozentVon(g.Wechsel, g.Halte), g.Halte > 0
 	if g.Bahnhof == "" && g.Halte > 0 {
-		rows, err := d.l.Zeilen(d.grenzen(ctx), kern+", n AS (SELECT toUInt32(assumeNotNull(eva)) AS eva, argMax(name, abgerufen) AS name FROM netex_bahnhof WHERE eva IS NOT NULL GROUP BY eva)"+
+		rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageGleiswechselJeBahnhof, kern+", n AS (SELECT toUInt32(assumeNotNull(eva)) AS eva, argMax(name, abgerufen) AS name FROM netex_bahnhof WHERE eva IS NOT NULL GROUP BY eva)"+
 			" SELECT any(n.name) AS name, count() AS halte, countIf("+gleisWechsel+") AS wechsel FROM p LEFT JOIN c USING (eva, iris_id) LEFT JOIN n ON n.eva = p.eva"+
 			" WHERE if(p.gab != '', p.gab, p.gan) != '' GROUP BY p.eva HAVING halte >= @min AND name != '' ORDER BY wechsel / halte DESC LIMIT @anzahl",
 			append(par, clickhouse.Named("min", uint64(d.e.GleiswechselMinHalte)), clickhouse.Named("anzahl", uint64(d.e.GleiswechselAnzahl)))...)
@@ -139,11 +145,13 @@ func (d *Dienst) GleiswechselIm(ctx context.Context, f Musterfrage) (*Gleiswechs
 	return g, nil
 }
 
+var abfrageEvasFuer = datenbank.Benenne("evas_fuer")
+
 // evasFuer liefert die EVA-Nummern eines Bahnhofs: über den Namen (auch ohne Vorsatz wie „S+U“ und Zusatz wie
 // „Bhf“ oder „(Berlin)“) und über Aufzüge im Umkreis editor.gleiswechsel_umkreis, deren StaDa-Nummer in
 // netex_bahnhof auf die EVA-Nummer führt. NeTEx selbst liefert keine Koordinaten.
 func (d *Dienst) evasFuer(ctx context.Context, bahnhof string, lat, lon float64) ([]uint32, error) {
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT DISTINCT toUInt32(assumeNotNull(eva)) FROM netex_bahnhof WHERE eva IS NOT NULL AND (lower(name) IN (@namen)"+
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageEvasFuer, "SELECT DISTINCT toUInt32(assumeNotNull(eva)) FROM netex_bahnhof WHERE eva IS NOT NULL AND (lower(name) IN (@namen)"+
 		" OR stada IN (SELECT DISTINCT bahnhof FROM anlage WHERE lat IS NOT NULL AND geoDistance(assumeNotNull(lon), assumeNotNull(lat), @lon, @lat) <= @umkreis))",
 		clickhouse.Named("namen", namensFormen(bahnhof)), clickhouse.Named("lat", lat), clickhouse.Named("lon", lon), clickhouse.Named("umkreis", float64(d.e.GleiswechselUmkreis)))
 	if err != nil {
