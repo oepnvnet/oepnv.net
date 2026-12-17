@@ -14,7 +14,11 @@
 export ZWEIT_DATEN QUELLE_DATEN
 ZWEIT_ENV="$ZWEIT_WURZEL/.env"; export ZWEIT_ENV
 ZWEIT_REPO="$ZWEIT_WURZEL/repo"
-ZWEIT_DIENSTE="sammler verarbeiter auskunft"
+# ZWEIT_START: nur diese Dienste starten und prüfen (Vorgabe alle), etwa beim ersten Aufbau "clickhouse"
+: "${ZWEIT_START:=clickhouse sammler verarbeiter auskunft}"
+ZWEIT_DIENSTE=$(printf '%s
+' $ZWEIT_START | grep -vx clickhouse | tr '
+' ' ')
 
 fehler() { echo "FEHLER: $*" >&2; exit 1; }
 
@@ -40,6 +44,7 @@ gesund_warten() {
   echo "Gesund: clickhouse"
   for paar in sammler=18190 verarbeiter=18191 auskunft=18192; do
     name=${paar%%=*}; port=${paar#*=}
+    case " $ZWEIT_DIENSTE " in *" $name "*) ;; *) continue ;; esac
     # /health des Verarbeiters meldet 503, solange eine Quelle gestört ist (etwa während er aufholt); dort genügt eine Antwort
     erlaubt=200; [ "$name" = verarbeiter ] && erlaubt='200|503'
     until curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health" 2>/dev/null | grep -qxE "$erlaubt"; do

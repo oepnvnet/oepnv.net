@@ -30,7 +30,8 @@ haupt() {
   printf '%s\n' "$vorher" > "$ZWEIT_WURZEL/stand"
   printf '%s\n' "$jetzt" > "$ZWEIT_WURZEL/stand.vorher"
 
-  dc up -d --remove-orphans 2>&1 | grep -E 'Recreat|Creat|Start' || true
+  # shellcheck disable=SC2086
+  dc up -d --remove-orphans $ZWEIT_START 2>&1 | grep -E 'Recreat|Creat|Start' || true
   local f=0
   bilder_pruefen oepnv-zweit:aktuell || f=1
   gesund_warten || f=1

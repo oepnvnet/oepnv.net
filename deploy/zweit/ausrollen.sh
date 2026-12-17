@@ -8,7 +8,7 @@
 # mit ZWEIT_BAUER_CPUS Kernen und ZWEIT_BAUER_SPEICHER Speicher, damit das Bauen dem laufenden Stapel nichts nimmt.
 # Beim ersten Lauf legt das Skript Checkout, Datenordner und Bauer an; /opt/oepnv-zweit/.env muss es schon geben
 # (Vorlage env.vorlage). Endet mit Fehler, wenn ein Dienst nicht gesund wird; der Stapel bleibt dann auf dem neuen
-# Stand, der Rückweg ist zurueck.sh.
+# Stand, der Rückweg ist zurueck.sh. ZWEIT_START="clickhouse" startet nur die genannten Dienste (erster Aufbau).
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 # shellcheck disable=SC1091
@@ -64,7 +64,8 @@ haupt() {
   OBERFLAECHE_ZIEL="$ZWEIT_DATEN/oberflaeche" bash "$ZWEIT_REPO/deploy/oberflaeche.sh" \
     || echo "Ausrollen geht mit der bisherigen Oberfläche weiter."
 
-  dc up -d --remove-orphans 2>&1 | grep -E 'Recreat|Creat|Start|Stopp|Remov' || echo "Alle Dienste liefen schon mit diesem Stand."
+  # shellcheck disable=SC2086
+  dc up -d --remove-orphans $ZWEIT_START 2>&1 | grep -E 'Recreat|Creat|Start|Stopp|Remov' || echo "Alle Dienste liefen schon mit diesem Stand."
   local f=0
   bilder_pruefen oepnv-zweit:aktuell || f=1
   gesund_warten || f=1
