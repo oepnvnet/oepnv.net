@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- `/muster/anlagen` nennt für Aufzüge und Rolltreppen, die am Ende des Zeitraums stehen, den Beginn des laufenden
+  Ausfalls (`seit`, `seit_beginn`), wie `/muster/anlagen/lage`.
+
 ## 0.6.1 (17.12.2026)
 
 - Ortssuche: Schreibweisen aus `editor.suche_gleich` zählen in der Reihenfolge wie der Text selbst, und die Vorgabe
