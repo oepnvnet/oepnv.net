@@ -674,7 +674,7 @@ func Vorgaben() Einstellungen {
 			AnsichtHeuteAbStunde:           12,
 			AnsichtLageStunde:              8,
 			AnsichtZahlenTabellen:          8,
-			AnsichtName:                    "ÖPNV Fahrtenschreiber",
+			AnsichtName:                    "oepnv.net",
 			SeoAdresse:                     "https://oepnv.net",
 			SeoTitel:                       "Bus und Bahn in Deutschland, Fahrt für Fahrt in Daten",
 			SeoBeschreibung:                "Lass die Daten sprechen: Jede Fahrt von Bus und Bahn in Deutschland, aufgezeichnet und ausgewertet. So zuverlässig fährt der öffentliche Verkehr, Tag für Tag und Ort für Ort.",

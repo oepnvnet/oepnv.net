@@ -30,7 +30,7 @@ func pruefeAnsicht(p *pruefer, ed Editor) {
 	p.dauer("editor.teilen_cache_frisch", ed.TeilenCacheFrisch, 0, 24*time.Hour)
 	p.dauer("editor.teilen_cache_alt", ed.TeilenCacheAlt, 0, 365*24*time.Hour)
 	if n := len([]rune(strings.TrimSpace(ed.AnsichtName))); n == 0 || n > 60 {
-		p.melde("editor.ansicht_name = %q: Der Name braucht 1 bis 60 Zeichen, etwa \"ÖPNV Fahrtenschreiber\".", ed.AnsichtName)
+		p.melde("editor.ansicht_name = %q: Der Name braucht 1 bis 60 Zeichen, etwa \"oepnv.net\".", ed.AnsichtName)
 	}
 	p.zahl("editor.ansicht_gut_ab", int64(ed.AnsichtGutAb), 1, 100)
 	p.zahl("editor.ansicht_mittel_ab", int64(ed.AnsichtMittelAb), 0, int64(max(ed.AnsichtGutAb, 0)))

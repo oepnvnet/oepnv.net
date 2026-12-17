@@ -430,7 +430,7 @@ func TestEditorEinstellungen(t *testing.T) {
 }
 
 func TestAnsichtName(t *testing.T) {
-	if n := Vorgaben().Editor.AnsichtName; n != "ÖPNV Fahrtenschreiber" {
+	if n := Vorgaben().Editor.AnsichtName; n != "oepnv.net" {
 		t.Fatalf("Vorgabe %q", n)
 	}
 	e, err := Lade(schreibeDatei(t, "[editor]\nansicht_name = \"Verkehrsschreiber\"\n"), nil)

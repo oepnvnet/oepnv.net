@@ -10,7 +10,7 @@ Zusätzliche Bedingung nach Abschnitt 7 (b) der AGPL-3.0
 Wer eine Fassung dieser Software als Webdienst für Dritte betreibt, behält in der Oberfläche den
 Hinweis "Betrieben mit oepnv.net" mit Verweis auf https://github.com/oepnvnet/server sichtbar bei.
 Der Hinweis ist ein angemessener Rechtshinweis im Sinne der AGPL (Appropriate Legal Notices). Er steht in
-der Kopfzeile der Anwendung (internal/editor/web/app.html, Element mit der Klasse "quellcode").
+der Fußzeile jeder Seite der Oberfläche (https://github.com/oepnvnet/frontend, src/lib/Fuss.svelte).
 
 Der Quellcode-Link neben dem Hinweis zeigt auf den Quellcode der betriebenen Fassung (Einstellung
 editor.quellcode_url). Damit erfüllt der Betreiber Abschnitt 13 der AGPL-3.0 für veränderte Fassungen.

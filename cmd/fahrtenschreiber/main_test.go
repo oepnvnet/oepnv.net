@@ -59,7 +59,7 @@ func TestMeldetest(t *testing.T) {
 	if err := fuehreAus([]string{"meldetest", "-konfig", konfig}, &aus, leer); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(titel, "Testmeldung") || !strings.Contains(text, "Testmeldung von ÖPNV Fahrtenschreiber") || !strings.Contains(aus.String(), "verschickt") {
+	if !strings.Contains(titel, "Testmeldung") || !strings.Contains(text, "Testmeldung von oepnv.net") || !strings.Contains(aus.String(), "verschickt") {
 		t.Fatalf("Titel %q, Text %q, Ausgabe %q", titel, text, aus.String())
 	}
 }

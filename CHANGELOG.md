@@ -17,6 +17,8 @@ in Konfiguration, Datenformat oder API.
   Aufzüge und Rolltreppen verlinkt `/ort/<Bahnhof>`.
 - `statistik.ohne_dauer` nennt die neuen Muster (`GET /assets/`, `GET /{datei}`, die Seiten) statt `GET /gestalt/`. Wer
   den Wert in `fahrtenschreiber.toml` gesetzt hat, passt ihn an.
+- Die Vorgabe für `editor.ansicht_name` ist jetzt `oepnv.net`. Der Hinweis „Betrieben mit oepnv.net“ und der Verweis
+  auf den Quellcode stehen in der Fußzeile der neuen Oberfläche; `NOTICE` nennt die Stelle.
 
 ## 0.3.3 (17.12.2026)
 
