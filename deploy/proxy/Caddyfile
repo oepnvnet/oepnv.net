@@ -57,8 +57,28 @@
 		}
 	}
 
+	# Grafana (deploy/monitoring): erst die Sitzung bei authentik, dann meldet Grafana selbst per OIDC an
+	@grafana host grafana.oepnv.net
+	handle @grafana {
+		header X-Robots-Tag noindex
+		route {
+			import anmeldung
+			reverse_proxy oepnv-grafana:3000
+		}
+	}
+
+	# Prometheus (deploy/monitoring), nur mit Sitzung
+	@prometheus host prometheus.oepnv.net
+	handle @prometheus {
+		header X-Robots-Tag noindex
+		route {
+			import anmeldung
+			reverse_proxy oepnv-prometheus:9090
+		}
+	}
+
 	# Vergebene Namen ohne Dienst: zeigt, dass die Anfrage ankommt, über welches Protokoll und von wem
-	@frei host grafana.oepnv.net prometheus.oepnv.net status.oepnv.net
+	@frei host status.oepnv.net
 	handle @frei {
 		header Cache-Control no-store
 		header X-Robots-Tag noindex
