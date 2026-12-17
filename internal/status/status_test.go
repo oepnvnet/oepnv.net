@@ -12,8 +12,8 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/rohspeicher"
 )
 
 var start = time.Date(2026, 10, 5, 10, 0, 0, 0, time.UTC)

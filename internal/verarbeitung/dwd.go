@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/rohspeicher"
 )
 
 // DWD liest Unwetterwarnungen im CAP-Format: ein Zip mit je einer XML-Datei pro Warnung oder eine

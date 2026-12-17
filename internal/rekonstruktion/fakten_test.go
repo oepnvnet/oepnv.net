@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/datenbank"
-	"github.com/brightcolor/oepnv.net/internal/grenzen"
+	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/grenzen"
 )
 
 func TestErsteAbweichung(t *testing.T) {

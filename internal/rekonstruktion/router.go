@@ -7,7 +7,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 const unendlich = math.MaxInt64

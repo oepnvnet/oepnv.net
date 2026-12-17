@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Wetter zum Zeitpunkt: je Gemeinde die ernsteste Warnung im Fenster editor.wetter_fenster, Schweren aus

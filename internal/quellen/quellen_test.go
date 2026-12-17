@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/abruf"
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/abruf"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 var ctx = context.Background()

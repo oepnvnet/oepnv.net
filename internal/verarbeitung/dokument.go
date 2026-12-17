@@ -3,7 +3,7 @@ package verarbeitung
 import (
 	"sync"
 
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/rohspeicher"
 )
 
 // Dokument legt Antworten als Text in die Tabelle dokument, sobald sich ihr Inhalt ändert.

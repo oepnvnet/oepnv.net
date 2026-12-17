@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Die Sicht „Zahlen“: je Gattung, Stufen der Verspätung, größte Verspätung, Verlauf und Anlagen; Grenzen und

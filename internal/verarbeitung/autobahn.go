@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/rohspeicher"
 )
 
 // Autobahn liest die Dienste der Autobahn-API (Baustellen, Warnungen, Sperrungen, Ladesäulen,

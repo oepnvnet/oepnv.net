@@ -12,8 +12,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/rohspeicher"
 )
 
 func dekompressor(e einstellungen.Rohspeicher) (*rohspeicher.Dekompressor, error) {

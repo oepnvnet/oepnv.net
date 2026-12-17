@@ -4,7 +4,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // zellMeter ist die Kantenlänge einer Gitterzelle. Sie bestimmt nur die Geschwindigkeit der Suche,

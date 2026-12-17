@@ -1,4 +1,4 @@
-module github.com/brightcolor/oepnv.net
+module github.com/oepnvnet/server
 
 go 1.26.0
 

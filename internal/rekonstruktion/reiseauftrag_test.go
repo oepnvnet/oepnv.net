@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Reisezeiten als Auftrag: Abschnitte mit weiter/auftrag, Grenze gleichzeitiger Rechnungen, Weiterrechnen nach

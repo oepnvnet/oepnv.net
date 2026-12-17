@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/rohspeicher"
 )
 
 // GBFS liest Sharing-Feeds (GBFS 1.x bis 3.x). Fahrzeuge und Stationsstatus landen als Änderungen in

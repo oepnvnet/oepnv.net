@@ -169,7 +169,7 @@ func Vorgaben() Einstellungen {
 		Abruf: Abruf{
 			Zeitlimit:         Dauer(2 * time.Minute),
 			MaxAntwortGroesse: 2 << 30,
-			Nutzeragent:       "fahrtenschreiber/0.1 (+https://github.com/brightcolor/oepnv.net)",
+			Nutzeragent:       "fahrtenschreiber/0.1 (+https://github.com/oepnvnet/server)",
 		},
 		Statistik: Statistik{
 			Aktiv:  true,
@@ -676,7 +676,7 @@ func Vorgaben() Einstellungen {
 			SeoAdresse:                     "https://oepnv.net",
 			SeoTitel:                       "Bus und Bahn in Deutschland, Fahrt für Fahrt in Daten",
 			SeoBeschreibung:                "Lass die Daten sprechen: Jede Fahrt von Bus und Bahn in Deutschland, aufgezeichnet und ausgewertet. So zuverlässig fährt der öffentliche Verkehr, Tag für Tag und Ort für Ort.",
-			QuellcodeURL:                   "https://github.com/brightcolor/oepnv.net",
+			QuellcodeURL:                   "https://github.com/oepnvnet/server",
 			SeoMotto:                       "Lass die Daten sprechen.",
 			TeilenTextMax:                  140,
 			TeilenMaxLaenge:                4000,

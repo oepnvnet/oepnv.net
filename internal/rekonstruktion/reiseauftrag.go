@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/nutzung"
+	"github.com/oepnvnet/server/internal/nutzung"
 )
 
 // Reisezeiten als Auftrag: Eine Rechnung läuft unabhängig von der Verbindung, die sie angestoßen hat. Gleiche

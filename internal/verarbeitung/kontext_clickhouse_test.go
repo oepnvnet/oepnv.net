@@ -5,8 +5,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/brightcolor/oepnv.net/internal/datenbank"
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Schreibt die Zeilen aller Kontext-Parser in eine Testdatenbank und prüft so, dass die Go-Typen

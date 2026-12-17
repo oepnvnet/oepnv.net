@@ -9,7 +9,7 @@
 # Sicherungen), bleiben unberührt.
 #
 # Einstellungen (Umgebung oder /etc/default/fahrtenschreiber-wachter, Vorlage wachter.beispiel):
-#   AKTUALISIEREN_QUELLE          Adresse des Repositorys (Vorgabe https://github.com/brightcolor/oepnv.net.git)
+#   AKTUALISIEREN_QUELLE          Adresse des Repositorys (Vorgabe https://github.com/oepnvnet/server.git)
 #   AKTUALISIEREN_AUSROLLEN       ja: danach ausrollen.sh aufrufen; nein: nur die Dateien holen (Vorgabe ja)
 #   AKTUALISIEREN_BILD            Bild, das vor dem Ausrollen als Rückweg gesichert wird (Vorgabe fahrtenschreiber:lokal)
 #   AKTUALISIEREN_BILDER_BEHALTEN so viele gesicherte Bilder (<Bild>-Name vor-aktualisierung-*) bleiben (Vorgabe 3)
@@ -17,7 +17,7 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 # shellcheck disable=SC1091
 . ./lib.sh
-: "${AKTUALISIEREN_QUELLE:=https://github.com/brightcolor/oepnv.net.git}"
+: "${AKTUALISIEREN_QUELLE:=https://github.com/oepnvnet/server.git}"
 : "${AKTUALISIEREN_AUSROLLEN:=ja}"
 : "${AKTUALISIEREN_BILD:=fahrtenschreiber:lokal}"
 : "${AKTUALISIEREN_BILDER_BEHALTEN:=3}"

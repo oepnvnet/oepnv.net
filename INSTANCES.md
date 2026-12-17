@@ -7,7 +7,7 @@ Ein Eintrag ist eine Tabellenzeile. Er braucht nur eine öffentliche Adresse, de
 
 | Adresse | Betreiber | Umfang | Quellcode der Fassung |
 |---|---|---|---|
-| https://oepnv.net | bright color | Deutschland, alle Quellen, Referenzinstanz | https://github.com/brightcolor/oepnv.net |
+| https://oepnv.net | bright color | Deutschland, alle Quellen, Referenzinstanz | https://github.com/oepnvnet/server |
 
 ## Eintragen
 

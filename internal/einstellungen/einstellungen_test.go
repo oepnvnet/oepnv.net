@@ -427,7 +427,7 @@ func TestAnsichtName(t *testing.T) {
 }
 
 func TestQuellcodeURL(t *testing.T) {
-	if u := Vorgaben().Editor.QuellcodeURL; u != "https://github.com/brightcolor/oepnv.net" {
+	if u := Vorgaben().Editor.QuellcodeURL; u != "https://github.com/oepnvnet/server" {
 		t.Fatalf("Vorgabe %q", u)
 	}
 	e, err := Lade(schreibeDatei(t, "[editor]\nquellcode_url = \"https://git.example.org/fork\"\n"), nil)

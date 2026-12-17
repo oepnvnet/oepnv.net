@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Frage oder Idee
-    url: https://github.com/brightcolor/oepnv.net/discussions
+    url: https://github.com/oepnvnet/server/discussions
     about: Fragen, Ideen und Austausch gehören in die Diskussionen.
   - name: Sicherheitslücke melden
-    url: https://github.com/brightcolor/oepnv.net/security/advisories/new
+    url: https://github.com/oepnvnet/server/security/advisories/new
     about: Sicherheitslücken bitte vertraulich melden, nicht als öffentliches Issue.

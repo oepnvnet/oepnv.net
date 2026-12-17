@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/rohspeicher"
 )
 
 // NeTEx liest Bahnhöfe (StopPlace) aus den NeTEx-Daten von OpenStation. Jede Änderung eines

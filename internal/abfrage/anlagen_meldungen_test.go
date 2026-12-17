@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Wechsel am Bahnhof, die jüngsten zuerst, mit Dauer bei „wieder in Betrieb“; die erste Meldung einer Anlage ist

@@ -3,7 +3,7 @@
 Melde Sicherheitslücken vertraulich, damit sie vor der Veröffentlichung behoben werden können.
 
 1. Öffne im Repository den Reiter **Security** und wähle **Report a vulnerability**
-   (https://github.com/brightcolor/oepnv.net/security/advisories/new).
+   (https://github.com/oepnvnet/server/security/advisories/new).
 2. Beschreibe, was du gefunden hast, wie sich der Fall nachstellen lässt und welche Wirkung er hat.
 3. Hänge keine echten Zugangsdaten oder personenbezogenen Daten an.
 

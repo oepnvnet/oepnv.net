@@ -9,7 +9,7 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 
-	"github.com/brightcolor/oepnv.net/internal/datenbank"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Meldung ist eine Störungsmeldung aus GTFS-RT zu einer Fahrt oder Linie.

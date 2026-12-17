@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Richtungen mit genug Fahrten (editor.linienverlauf_min_fahrten, hier 4 statt der Vorgabe), Halte nach ihrer

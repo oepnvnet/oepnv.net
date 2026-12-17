@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 func TestAnwendung(t *testing.T) {
@@ -19,7 +19,7 @@ func TestAnwendung(t *testing.T) {
 	s := w.Body.String()
 	for _, teil := range []string{`<title>Verkehrs&lt;schreiber&gt;: Bus und Bahn`, `<link rel="canonical" href="https://fahrtenschreiber.test/">`,
 		`og:image" content="https://fahrtenschreiber.test/vorschau.png"`, `"name":"Verkehrs\u003cschreiber\u003e"`, `name="application-name" content="Verkehrs&lt;schreiber&gt;"`,
-		`href="https://git.example.org/fork?a=1&amp;b=2"`, `Betrieben mit <a href="https://github.com/brightcolor/oepnv.net"`} {
+		`href="https://git.example.org/fork?a=1&amp;b=2"`, `Betrieben mit <a href="https://github.com/oepnvnet/server"`} {
 		if !strings.Contains(s, teil) {
 			t.Fatalf("Seite ohne %q", teil)
 		}

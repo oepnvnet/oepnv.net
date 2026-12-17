@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Das Repository liegt jetzt in der Organisation `oepnvnet` unter https://github.com/oepnvnet/server. Der Modulpfad
+  lautet `github.com/oepnvnet/server`; Links, Vorgaben (`editor.quellcode_url`, Nutzeragent, `AKTUALISIEREN_QUELLE`)
+  und Anleitungen zeigen auf die neue Adresse.
+
 ## 0.3.1 (07.12.2026)
 
 - `deploy/aktualisieren.sh` meldet beim ersten Lauf ohne Datei `VERSION` „unbekannt“ und schreibt keine Fehlerzeile mehr.

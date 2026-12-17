@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/abruf"
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/abruf"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // GBFS zeichnet alle Sharing-Systeme eines Landes auf. Grundlage ist der GBFS-Katalog von

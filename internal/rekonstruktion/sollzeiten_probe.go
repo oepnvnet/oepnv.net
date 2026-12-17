@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Sollzeitenprobe zeigt für eine Fahrt ohne Sollzeiten, welche Ersatzfahrten aus auskunft.sollzeiten_ersatz

@@ -3,8 +3,8 @@ package sammler
 import (
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/abruf"
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/abruf"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // verzoegerung liefert, wie lange eine einfache Quelle nach einem Neustart bis zum ersten Abruf

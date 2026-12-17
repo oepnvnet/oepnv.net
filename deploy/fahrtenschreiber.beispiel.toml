@@ -31,7 +31,7 @@ antwort_fenster_mib = 1024                  # größtes zstd-Fenster beim Lesen 
 [abruf]
 zeitlimit = "2m"                            # Höchstdauer eines Abrufs (1s bis 30m)
 max_antwort_groesse = 2147483648            # größte erlaubte Antwort in Byte (1 KiB bis 3 GiB)
-nutzeragent = "fahrtenschreiber/0.1 (+https://github.com/brightcolor/oepnv.net)"
+nutzeragent = "fahrtenschreiber/0.1 (+https://github.com/oepnvnet/server)"
 
 [status]
 adresse = "0.0.0.0:8080"                    # Statusseite, /health, /metrics; im Container 0.0.0.0, nach außen nur über 127.0.0.1 veröffentlichen
@@ -411,7 +411,7 @@ ansicht_name = "ÖPNV Fahrtenschreiber"      # Name der Anwendung in Seitentitel
 seo_adresse = "https://oepnv.net"           # Hauptadresse ohne / am Ende: Kanon für Suchmaschinen, Links beim Teilen, Sitemap
 seo_titel = "Bus und Bahn in Deutschland, Fahrt für Fahrt in Daten"  # Titel der Startseite nach dem Namen (1 bis 120 Zeichen)
 seo_beschreibung = "Lass die Daten sprechen: Jede Fahrt von Bus und Bahn in Deutschland, aufgezeichnet und ausgewertet. So zuverlässig fährt der öffentliche Verkehr, Tag für Tag und Ort für Ort."  # (1 bis 300 Zeichen)
-quellcode_url = "https://github.com/brightcolor/oepnv.net"  # Quellcode der laufenden Fassung; bei veränderter Fassung auf den eigenen Quellcode zeigen (AGPL-3.0 Abschnitt 13)
+quellcode_url = "https://github.com/oepnvnet/server"  # Quellcode der laufenden Fassung; bei veränderter Fassung auf den eigenen Quellcode zeigen (AGPL-3.0 Abschnitt 13)
 seo_motto = "Lass die Daten sprechen."     # Leitsatz auf Vorschaubildern und in Beschreibungen beim Teilen (1 bis 80 Zeichen)
 teilen_text_max = 140                       # eigener Text beim Teilen: höchstens so viele Zeichen (0 bis 500, 0: ohne eigenen Text)
 teilen_max_laenge = 4000                    # Teilen-Link: höchstens so viele Zeichen für Ansicht und Text (256 bis 16000)

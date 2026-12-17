@@ -30,7 +30,7 @@
 #AUSROLLEN_CACHE=3GB
 #AUSROLLEN_WARTEN=180
 # aktualisieren.sh: Repository, aus dem Tags geholt werden (bei einem Fork dessen Adresse)
-#AKTUALISIEREN_QUELLE=https://github.com/brightcolor/oepnv.net.git
+#AKTUALISIEREN_QUELLE=https://github.com/oepnvnet/server.git
 # ja: danach ausrollen.sh aufrufen; nein: nur die Dateien auf den Stand des Tags bringen
 #AKTUALISIEREN_AUSROLLEN=ja
 # Bild, das vor dem Ausrollen als Rückweg gesichert wird, und wie viele gesicherte Bilder bleiben

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Die Auswertung der Nutzung: ein Wert je Tag (auch ohne Zahlen), Ranglisten mit Mindestzahl an Besuchern und Grenze

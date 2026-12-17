@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Alle Linien eines Verbunds: Filter über den Kreis, Grenze aus editor.linien_max, eine Linie mehr zeigt „gekappt“.

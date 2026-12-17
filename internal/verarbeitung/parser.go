@@ -4,7 +4,7 @@ package verarbeitung
 import (
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/rohspeicher"
+	"github.com/oepnvnet/server/internal/rohspeicher"
 )
 
 // Kontext beschreibt einen Datensatz, den ein Parser verarbeitet.

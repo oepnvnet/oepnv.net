@@ -3,7 +3,7 @@ package rekonstruktion
 import (
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/grenzen"
+	"github.com/oepnvnet/server/internal/grenzen"
 )
 
 // faktenKontext enthält, was für die Zeilen der Faktentabelle ankunft eines Betriebstags gebraucht wird.

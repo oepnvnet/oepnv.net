@@ -18,17 +18,17 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/abfrage"
-	"github.com/brightcolor/oepnv.net/internal/datenbank"
-	"github.com/brightcolor/oepnv.net/internal/editor"
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
-	"github.com/brightcolor/oepnv.net/internal/gattung"
-	"github.com/brightcolor/oepnv.net/internal/grenzen"
-	"github.com/brightcolor/oepnv.net/internal/kalender"
-	"github.com/brightcolor/oepnv.net/internal/nutzung"
-	"github.com/brightcolor/oepnv.net/internal/rekonstruktion"
-	"github.com/brightcolor/oepnv.net/internal/sperre"
-	"github.com/brightcolor/oepnv.net/internal/status"
+	"github.com/oepnvnet/server/internal/abfrage"
+	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/editor"
+	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/gattung"
+	"github.com/oepnvnet/server/internal/grenzen"
+	"github.com/oepnvnet/server/internal/kalender"
+	"github.com/oepnvnet/server/internal/nutzung"
+	"github.com/oepnvnet/server/internal/rekonstruktion"
+	"github.com/oepnvnet/server/internal/sperre"
+	"github.com/oepnvnet/server/internal/status"
 )
 
 // befehlAuskunft startet den Dienst für die Rekonstruktion von Reisen.

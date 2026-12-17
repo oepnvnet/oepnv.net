@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/brightcolor/oepnv.net/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Echtzeitquelle beschreibt, wie die Echtzeit einer Quelle zum Fahrplan der Auskunft passt.
