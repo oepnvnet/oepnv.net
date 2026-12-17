@@ -30,9 +30,11 @@ func TestFahrtStrecke(t *testing.T) {
 	if err := a.Aktualisiere(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	a.rechneFahrtStrecken(a.p) // Aktualisiere rechnet im Hintergrund; hier sofort
-	if !a.StreckenBereit() {
-		t.Fatal("nicht bereit")
+	if a.StreckenBereit() { // die erste Frage beginnt das Rechnen im Hintergrund
+		t.Fatal("bereit, bevor gerechnet ist")
+	}
+	for !a.StreckenBereit() {
+		time.Sleep(5 * time.Millisecond)
 	}
 	luft := func(x, y string) float64 {
 		h0, h1 := p.Halte[p.HaltNach[x]], p.Halte[p.HaltNach[y]]

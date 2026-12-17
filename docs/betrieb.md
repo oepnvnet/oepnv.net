@@ -2114,9 +2114,10 @@ Position des Halts gegen die Zahl der Halte der Fahrt): `mit_echtzeit`, `puenktl
 
 - Länge einer Fahrt: je Paar aufeinanderfolgender Stationen die Meter aus der Streckendatei der Gleise
   (`auskunft.karte_strecken_datei`), sonst aus der der Straßen (`karte_strassen_datei`), sonst die Luftlinie zwischen den
-  Halten. Die Auskunft rechnet das einmal je Fahrplanversion im Hintergrund nach dem Laden (Log „Längen der Fahrten
-  gerechnet“): 3,6 Mio. Fahrten mit 72,7 Mio. Paaren in 3,1 s auf 16 Threads, 55 MiB mehr Heap; der Fahrplan ist
-  vorher bereit. Bis dahin fehlen die km-Felder (`null`, `laengen_stufen` leer) und die Antwort wird nicht gemerkt.
+  Halten. Die Auskunft rechnet das einmal je Fahrplanversion im Hintergrund, sobald die Zahlen zum ersten Mal danach
+  fragen (Log „Längen der Fahrten gerechnet“): 3,6 Mio. Fahrten mit 72,7 Mio. Paaren in 3,1 s auf 16 Threads, 55 MiB
+  mehr Heap. Bis dahin fehlen die km-Felder (`null`, `laengen_stufen` leer) und die Antwort wird nicht gemerkt; die
+  nächste Anfrage nach ein paar Sekunden hat sie. Laden des Fahrplans und Start werden nicht langsamer.
 - shapes.txt und `shape_dist_traveled` zeichnet der Verarbeiter nicht auf (`gtfs_verlaufpunkt` hält nur Punkte, für
   Quellen mit `verlaeufe = true`); die DELFI-Verläufe folgen bei Zügen ohnehin nur den Halten.
 - Abdeckung auf der Aufnahme (Fahrplan vom Dezember 2026): 98,5 % der Paare haben einen Weg; nach Kilometern Zug 98,1 %,

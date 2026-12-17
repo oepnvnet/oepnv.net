@@ -12,8 +12,8 @@ import (
 )
 
 // Länge jeder Fahrt laut Plan: je Paar aufeinanderfolgender Halte der Weg auf den Gleisen (Streckendatei des Dienstes
-// gleise) oder auf der Straße (Dienst strassen), sonst die Luftlinie zwischen den Halten. Einmal je Fahrplan nach dem
-// Laden gerechnet, für die Sicht „Zahlen“ (Kilometer je Gattung). shapes.txt mit shape_dist_traveled zeichnet der
+// gleise) oder auf der Straße (Dienst strassen), sonst die Luftlinie zwischen den Halten. Einmal je Fahrplan im
+// Hintergrund gerechnet, sobald die Sicht „Zahlen“ (Kilometer je Gattung) zum ersten Mal danach fragt. shapes.txt mit shape_dist_traveled zeichnet der
 // Verarbeiter nicht auf; die Verläufe aus DELFI folgen bei Zügen nur den Halten.
 
 // FahrtStrecke ist die geplante Länge einer Fahrt.
@@ -126,7 +126,7 @@ func berechneFahrtStrecken(p *Fahrplan, dateien []string, log func(msg string, a
 	return fs
 }
 
-// rechneFahrtStrecken rechnet die Längen zum Fahrplan p im Hintergrund (nach dem Laden einer Fahrplanversion).
+// rechneFahrtStrecken rechnet die Längen zum Fahrplan p (StreckenBereit startet es im Hintergrund).
 func (a *Auskunft) rechneFahrtStrecken(p *Fahrplan) {
 	start := time.Now()
 	fs := berechneFahrtStrecken(p, []string{a.e.KarteStreckenDatei, a.e.KarteStrassenDatei}, a.log.Warn)
@@ -150,10 +150,20 @@ func (a *Auskunft) FahrtStrecke(hash uint64) (FahrtStrecke, bool) {
 	return FahrtStrecke{Meter: float64(fs.meter[f]), WegMeter: float64(fs.wegM[f]), DauerS: fs.p.An[e-1] - fs.p.Ab[s]}, true
 }
 
-// StreckenBereit meldet, ob die Längen der Fahrten zum aktuellen Fahrplan gerechnet sind.
+// StreckenBereit meldet, ob die Längen der Fahrten zum aktuellen Fahrplan gerechnet sind; sonst beginnt es sie
+// im Hintergrund zu rechnen (einmal je Fahrplan) und meldet false.
 func (a *Auskunft) StreckenBereit() bool {
-	fs := a.strecken.Load()
 	a.mu.RLock()
-	defer a.mu.RUnlock()
-	return fs != nil && fs.p == a.p
+	p := a.p
+	a.mu.RUnlock()
+	if p == nil {
+		return false
+	}
+	if fs := a.strecken.Load(); fs != nil && fs.p == p {
+		return true
+	}
+	if alt := a.streckenFuer.Load(); alt != p && a.streckenFuer.CompareAndSwap(alt, p) {
+		go a.rechneFahrtStrecken(p)
+	}
+	return false
 }

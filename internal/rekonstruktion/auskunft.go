@@ -73,8 +73,10 @@ type Auskunft struct {
 
 	// gemeinden nennt die Gemeinde einer Stelle für die Namenssuche (MitGemeinden), nil bis die Grenzen geladen sind
 	gemeinden atomic.Pointer[func(lat, lon float64) string]
-	// strecken: Länge jeder Fahrt des Fahrplans (FahrtStrecke), nach dem Laden im Hintergrund gerechnet
-	strecken atomic.Pointer[fahrtStrecken]
+	// strecken: Länge jeder Fahrt des Fahrplans (FahrtStrecke), bei der ersten Frage im Hintergrund gerechnet;
+	// streckenFuer: Fahrplan, für den das Rechnen läuft oder lief
+	strecken     atomic.Pointer[fahrtStrecken]
+	streckenFuer atomic.Pointer[Fahrplan]
 }
 
 func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger) (*Auskunft, error) {
@@ -175,7 +177,6 @@ func (a *Auskunft) Aktualisiere(ctx context.Context) error {
 		a.tage, a.genutzt, a.fehler = map[Datum]*Zeitleiste{}, map[Datum]time.Time{}, ""
 		a.mu.Unlock()
 		a.reisen.Leere() // Antworten zum alten Fahrplan
-		go a.rechneFahrtStrecken(p)
 		a.log.Info("Fahrplan geladen", "version", v, "fahrten", len(p.Fahrten), "halte", len(p.Halte), "aus_datei", ausDatei, "sekunden", int(time.Since(start).Seconds()))
 		if !ausDatei {
 			a.speichereFahrplan(p)
