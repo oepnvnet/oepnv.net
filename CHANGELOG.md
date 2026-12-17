@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.5.2 (17.12.2026)
+
 - Umweltdaten: neue Quellen für Pegelonline, DWD-Stationen im 10-Minuten-Takt, Schneehöhe, Radarniederschlag
   (RADOLAN), WarnWetter-Meldungen, Laubfall, Fußballspiele (OpenLigaDB mit Stadien aus Wikidata) und RKI (Abwasser,
   Grippe, Atemwegserkrankungen), alle per Vorgabe aus. Neue Tabellen `umwelt_*` in wenigen Formen (Punktreihe,
