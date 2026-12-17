@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Ortssuche: Schreibweisen aus `editor.suche_gleich` zählen in der Reihenfolge wie der Text selbst, und die Vorgabe
+  kennt verbreitete Kurzformen großer Städte („Kölle“, „FFM“, „HH“, „MUC“, „Ddorf“, „KA“). „Kölle“ findet Köln vor
+  Kölleda. Die Reise findet Halte auch über ihre Gemeinde: „Stuttgart Hbf“ und „Stuttgart“ führen zum Stuttgarter
+  Hauptbahnhof, den der VVS nur „Hauptbahnhof“ nennt, statt zu „Stadtwerke Stuttgart“.
+
 ## 0.6.0 (17.12.2026)
 
 - `POST /muster/gleiswechsel`, `/muster/ursachen` und `/muster/entstehung` nehmen `stunden` (1 bis 48) wie Erkunden:

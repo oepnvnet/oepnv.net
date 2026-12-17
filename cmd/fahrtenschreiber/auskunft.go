@@ -108,6 +108,9 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 		go func() {
 			// Grenzen im Hintergrund: der Abruf der Gemeinden dauert, die Auskunft antwortet schon
 			g := ladeGebiete(ctx, ed, e.Abruf.Nutzeragent, log)
+			if g.MitGemeinden() {
+				ak.MitGemeinden(func(lat, lon float64) string { return g.Bestimme(lat, lon).Gemeinde })
+			}
 			if ctx.Err() == nil {
 				var kal *kalender.Kalender
 				if ed.FeiertageURL != "" {

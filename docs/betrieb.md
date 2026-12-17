@@ -975,6 +975,21 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
   gezeigten Namen (nach `editor.betreiber_namen`). Namen im Fahrplan prüfen:
   `SELECT toString(betreiber) b, sum(halte) n FROM ankunft_linie WHERE tag = yesterday() GROUP BY b ORDER BY n DESC`.
 
+## Suche nach Orten und Halten
+
+- `POST /editor/werte` (Kopfsuche, Ortssuche, Erkunden): Jedes Wort muss im Wert stehen, in einer seiner
+  Schreibweisen aus `editor.suche_gleich` („Kölle|Köln“, „FFM|Frankfurt am Main“, „Hbf|Hauptbahnhof|Bahnhof“). Die
+  Reihenfolge wertet den ganzen Namen, den Namensanfang und den Zusatz aus `editor.suche_vorrang`; jede Schreibweise
+  zählt dabei wie der Text selbst, sonst stand „Kölleda“ für „Kölle“ vor „Köln“. Bei gleicher Wertung entscheidet
+  die Zahl der Halte: der große Ort vor dem kleinen, der nur gleich anfängt („Ham“: Hamburg vor Hameln). Testtabelle
+  mit echten Namen: `TestOrtssucheReihenfolgeEcht` in `internal/abfrage`.
+- Reise (`/reise/zeiten`, `/reise/einzeln`, `ort=`): Die Auskunft sucht Halte im Fahrplan. Ein Wort, das der Name
+  nicht trägt, darf im Namen seiner Gemeinde stehen (BKG VG250, sobald die Grenzen geladen sind), wenn der Name ein
+  anderes Wort der Eingabe oder Bahnhof/Hauptbahnhof trägt: der VVS nennt den Stuttgarter Hauptbahnhof nur
+  „Hauptbahnhof“, „Stuttgart Hbf“ fand vorher „Stadtwerke Stuttgart“. Nur eine Stadt („Stuttgart“, „Ulm“) führt zu
+  ihrem Bahnhof, wenn dessen Name nur aus der Stadt und Bahnhof/Hauptbahnhof besteht. Eine Suche über alle Halte
+  dauert auf dem DELFI-Fahrplan rund 16 ms (vorher 11 bis 15 ms).
+
 ## Suchmaschinen und Teilen
 
 - Seiten der Oberfläche: Titel, Beschreibung, Kanon und Vorschau aus `editor.ansicht_name`, `editor.seo_titel`,
