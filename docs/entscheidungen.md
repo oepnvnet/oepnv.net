@@ -3,6 +3,15 @@
 Fortlaufendes Protokoll der Entscheidungen des Maintainers, neueste oben. Jede
 Entscheidung nennt Datum, Frage, Wahl und Begründung.
 
+## 17.12.2026 · Auskunft schneller, kleiner und mit Zwischenspeichern
+
+Messung des Betriebs am 17.12.2026: Neustart 48 s, davon 23 s Fahrplan; Bahntafel 0,4 s je Bahnhof; Speicher bis
+7,45 GiB bei 3,2 GB lebenden Daten.
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E33 | Fahrplan nach dem Neustart | vorbereiteter Fahrplan als Datei neben den Tagesdateien, gültig je Version und Einstellungen der Vorbereitung; ClickHouse nur bei neuer Version | aus ClickHouse 17 bis 20 s und 4,6 GiB gelesen, aus der Datei 2,2 s; dasselbe Muster wie die Tagesdateien, keine neue Einstellung |
+
 ## 17.12.2026 · Oberfläche als eigenes Projekt
 
 Entscheidung des Maintainers: Die eingebettete Oberfläche entfällt, die neue lebt in https://github.com/oepnvnet/frontend.

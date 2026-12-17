@@ -388,6 +388,37 @@ und rückblickend bestmöglich.
   Halt Soll, Ist und „bedient“, wie die Suche sie sieht; `/debug/zugang?ort=Hamburg%20Hbf` die Halte, mit
   denen Start oder Ziel beginnen, samt Fußwegen.
 
+### Neustart und Aktualisieren ohne Unterbrechung
+
+- Ablauf beim Start: Fahrplan (aus der Fahrplandatei, sonst aus ClickHouse), dann die Echtzeit der Tage für „jetzt“
+  (heute, kurz nach Mitternacht auch gestern; offene Tage kommen immer aus ClickHouse, rund 15 s für einen ganzen
+  Tag), danach im Hintergrund die abgeschlossenen Tage aus den Tagesdateien.
+- `GET /bereit` (interner und öffentlicher Port) antwortet erst mit 200, wenn Fahrplan und die Tage für „jetzt“ im
+  Speicher liegen; vorher 503 mit `fehlt` (etwa `["Echtzeit 2026-12-17"]`), immer mit `Cache-Control: no-store`.
+  `/health` bleibt die Prüfung, ob der Dienst lebt (200, sobald der Fahrplan da ist).
+- Neue Fassung ohne Unterbrechung für Besucher:
+  1. Die neue Auskunft als zweiten Container neben der alten starten, mit demselben Ordner `auskunft.tag_dateien`
+     (sie liest Fahrplan und Tagesdateien von dort; beide schreiben Dateien nur über eine Zwischendatei und
+     Umbenennen, gleichzeitiges Schreiben ist so unschädlich). Speicher: während des Wechsels laufen beide.
+  2. Warten, bis `curl -fs http://<neu>:8083/bereit` 200 liefert.
+  3. Im Eingangsproxy beide Ziele eintragen, die alte zuerst, mit Prüfung über `/bereit`, etwa in Caddy:
+     ```
+     reverse_proxy auskunft-alt:8083 auskunft-neu:8083 {
+         lb_policy first
+         lb_try_duration 10s
+         health_uri /bereit
+         health_interval 2s
+         header_up X-Forwarded-For {header.X-Forwarded-For}
+     }
+     ```
+  4. Die alte Auskunft beenden (`docker stop` schickt SIGTERM; laufende Anfragen enden innerhalb von
+     `status.abschaltfrist`). Neue Verbindungen gehen sofort an die neue, abgewiesene Versuche wiederholt der Proxy
+     innerhalb von `lb_try_duration`.
+  5. Später das Ziel im Proxy auf die neue allein stellen. Rückweg: die alte wieder starten, sie wird nach
+     `/bereit` von selbst wieder Ziel.
+  Laufende Rechnungen von `/reise/zeiten` in der alten Auskunft gehen dabei verloren; die Seite fragt neu und die
+  neue Auskunft rechnet sie (fertige Ergebnisse liegen in ClickHouse).
+
 ### Reisezeiten (Sicht „Reise“, seit 10.10.2026)
 
 - `GET /reise/zeiten?von=&nach=&von_h=&bis_h=&tage=alle|werktag|samstag|sonntag`, mit `fortschritt=1` als
@@ -429,6 +460,16 @@ und rückblickend bestmöglich.
   12.10.2026, siehe „Fahrten ohne Sollzeiten“). Sind es mehr als `tag_dateien_max_abweichend` (1000), kommt der
   Tag aus ClickHouse. Dateien, die `tag_dateien_tage` (35) zurückliegen, löscht die Auskunft.
   **Nach einer Änderung am Laden der Echtzeit `auskunft.tag_dateien_stand` erhöhen.**
+- Fahrplandatei (seit Version @@VERSION@@): Neben den Tagesdateien liegt der fertig vorbereitete Fahrplan
+  (`fahrplan-<auskunft.fahrplan_quelle>.fsplan`, Sollzeiten ersetzt, Gattungen aus IRIS, Linien ohne Gleis als Bus).
+  Beim Start fragt die Auskunft ClickHouse nur nach der neuesten Version; passt die Datei dazu, liest sie den
+  Fahrplan von dort. Gemessen am 17.12.2026 mit dem DELFI-Fahrplan (3,64 Mio. Fahrten, 40 Mio. Halte): Datei 185 MB,
+  aus ClickHouse 17 bis 20 s (darin eine Abfrage über 4,6 GiB), aus der Datei 2,2 s, danach 1,5 s für die Fußwege. Die Datei gilt nicht mehr bei
+  einer neuen Version, anderer Quelle oder anderen Einstellungen der Vorbereitung (`sollzeiten_*`,
+  `echtzeit_zuordnung`-Regeln, `linien_ohne_gleis`, `iris_gattungen*`); dann lädt die Auskunft aus ClickHouse und
+  schreibt die Datei neu. Logs: „Fahrplan aus der Fahrplandatei gelesen“, „Fahrplandatei geschrieben“, „Fahrplandatei
+  passt nicht“. Die Gattungen aus IRIS und die Typen aus der Streckendatei sind so alt wie die Datei, wie bei einer
+  Auskunft, die seit dem Laden der Version läuft. Von Hand erneuern: Datei löschen und die Auskunft neu starten.
 
 ## Zahlen live
 
