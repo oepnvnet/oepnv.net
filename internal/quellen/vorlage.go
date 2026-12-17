@@ -52,8 +52,17 @@ func (q *Vorlage) Anfragen(ctx context.Context, jetzt time.Time) ([]abruf.Anfrag
 	}
 	gedaechtnis, _ := q.h.(erfolgsGedaechtnis)
 	var a []abruf.Anfrage
+	// Adressen ohne Schlüssel einmal je Takt (etwa die Liste der Stationen eines DWD-Verzeichnisses)
+	for _, v := range q.e.URLs {
+		if !strings.Contains(v, "{schluessel}") {
+			a = append(a, abruf.Anfrage{Strom: v, URL: v, Zugang: q.e.Zugang})
+		}
+	}
 	for _, k := range q.schluessel {
 		for _, v := range q.e.URLs {
+			if !strings.Contains(v, "{schluessel}") {
+				continue
+			}
 			u := strings.ReplaceAll(v, "{schluessel}", url.PathEscape(k))
 			if q.e.NurNeue && gedaechtnis != nil && gedaechtnis.Erfolgreich(u) {
 				continue
@@ -110,4 +119,19 @@ func (q *Vorlage) ladeIndex(ctx context.Context, jetzt time.Time) error {
 	q.schluessel = slices.Compact(s)
 	q.geladenAm = jetzt
 	return nil
+}
+
+// NachtragAnfragen liefert die Abrufe für die Geschichte: nachtrag_urls mit den Schlüsseln aus nachtrag_index_url
+// (Muster index_muster), Adressen ohne {schluessel} einmal. Ohne nachtrag_urls dieselben Abrufe wie ein Takt.
+func (q *Vorlage) NachtragAnfragen(ctx context.Context, _, _, jetzt time.Time) ([]abruf.Anfrage, error) {
+	if len(q.e.NachtragURLs) == 0 {
+		return q.Anfragen(ctx, jetzt)
+	}
+	n := *q
+	n.e.IndexURL, n.e.URLs, n.e.NurNeue, n.e.Rotieren = q.e.NachtragIndexURL, q.e.NachtragURLs, false, false
+	if n.e.IndexURL == "" {
+		n.e.IndexURL = q.e.IndexURL
+	}
+	n.schluessel = nil
+	return n.Anfragen(ctx, jetzt)
 }

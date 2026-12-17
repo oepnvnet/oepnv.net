@@ -708,15 +708,54 @@ func (e Einstellungen) Pruefe() error {
 		}
 	}
 
+	p.umwelt(e.Umwelt)
+
 	for _, name := range e.QuellenNamen() {
 		q := e.Quellen[name]
 		pr := "quellen." + name
-		p.eins(pr+".art", q.Art, "einfach", "iris", "vorlage", "gbfs")
+		p.eins(pr+".art", q.Art, "einfach", "iris", "vorlage", "gbfs", "zeitreihe", "pegelonline")
 		p.zerlegung(pr+".zerlegung", q.Zerlegung)
 		p.eins(pr+".kompression", q.Kompression, "zstd", "keine")
 		p.eins(pr+".format", q.Format, Formate...)
 		p.eins(pr+".zugang", q.Zugang, "", "db")
 		p.dauer(pr+".intervall", q.Intervall, time.Second, 24*time.Hour)
+		p.zeitplan(pr, q)
+		p.eins(pr+".nachtrag_kuerzen", q.NachtragKuerzen, "", "csv")
+		if q.NachtragIndexURL != "" {
+			p.url(pr+".nachtrag_index_url", q.NachtragIndexURL)
+		}
+		for _, u := range q.NachtragURLs {
+			p.url(pr+".nachtrag_urls", strings.ReplaceAll(u, "{schluessel}", "x"))
+		}
+		if q.Art == "zeitreihe" {
+			p.dauer(pr+".schritt", q.Schritt, time.Minute, 31*24*time.Hour)
+			p.dauer(pr+".verzug", q.Verzug, 0, 31*24*time.Hour)
+			// ein Strom gelingt frühestens verzug nach seinem Zeitpunkt und fällt rohspeicher.zustand_behalten danach aus
+			// dem Gedächtnis; läge er dann noch im Fenster, käme er ein zweites Mal
+			p.dauer(pr+".rueckschau", q.Rueckschau, q.Verzug.D()+q.Intervall.D(), max(q.Verzug.D()+e.Rohspeicher.ZustandBehalten.D()-q.Schritt.D(), q.Verzug.D()+q.Intervall.D()))
+			if q.Aktiv && len(q.URLs) == 0 {
+				p.melde("%s ist aktiv, hat aber keine Adresse. %s.urls mit {JJJJ}, {MM}, {TT}, {hh} eintragen.", pr, pr)
+			}
+			for _, u := range q.URLs {
+				if !strings.Contains(u, "{") {
+					p.melde("%s.urls enthält %q ohne Platzhalter für die Zeit. Jede Datei einer Zeitreihe braucht {JJJJ}, {MM}, {TT} oder {hh}.", pr, u)
+				}
+				p.url(pr+".urls", zeitPlatzhalterLeer.Replace(u))
+			}
+		}
+		if q.Art == "pegelonline" {
+			p.dauer(pr+".index_abstand", q.IndexAbstand, time.Minute, 7*24*time.Hour)
+			if q.Aktiv {
+				p.url(pr+".index_url", q.IndexURL)
+				p.url(pr+".basis_url", q.BasisURL)
+			}
+			if len(q.Zeitreihen) == 0 {
+				p.melde("%s.zeitreihen ist leer. Kürzel der Zeitreihen eintragen, etwa [\"W\", \"Q\"].", pr)
+			}
+			if q.Erstabruf == "" || q.Folgeabruf == "" {
+				p.melde("%s.erstabruf und %s.folgeabruf brauchen einen Zeitraum nach ISO 8601, etwa \"P31D\" und \"P2D\".", pr, pr)
+			}
+		}
 		p.zahl(pr+".budget_pro_tag", int64(q.BudgetProTag), 0, 100_000_000)
 		p.zahl(pr+".max_pro_minute", int64(q.MaxProMinute), 0, 1_000_000)
 		p.zahl(pr+".wiederholungen", int64(q.Wiederholungen), 0, 20)
@@ -749,10 +788,12 @@ func (e Einstellungen) Pruefe() error {
 			if m, err := regexp.Compile(q.IndexMuster); err != nil || m.NumSubexp() < 1 {
 				p.melde("%s.index_muster = %q ist kein gültiger regulärer Ausdruck mit einer Klammergruppe für den Schlüssel, etwa \"(A[0-9]+)\".", pr, q.IndexMuster)
 			}
+			mitSchluessel := false
 			for _, u := range q.URLs {
-				if !strings.Contains(u, "{schluessel}") {
-					p.melde("%s.urls enthält %q ohne {schluessel}. Jede Vorlage braucht die Stelle, an der der Schlüssel eingesetzt wird.", pr, u)
-				}
+				mitSchluessel = mitSchluessel || strings.Contains(u, "{schluessel}")
+			}
+			if len(q.URLs) > 0 && !mitSchluessel {
+				p.melde("%s.urls hat keine Vorlage mit {schluessel}. Adressen ohne {schluessel} kommen einmal je Takt dazu; mindestens eine braucht die Stelle für den Schlüssel.", pr)
 			}
 		}
 		if q.Art == "gbfs" {
@@ -912,5 +953,42 @@ func pruefeStatistik(p *pruefer, st Statistik) {
 	}
 	if st.IPKopf != "" && !regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`).MatchString(st.IPKopf) {
 		p.melde("statistik.ip_kopf = %q ist kein Name einer Kopfzeile. Etwa \"X-Real-Ip\" oder leer lassen (Adresse der Verbindung).", st.IPKopf)
+	}
+}
+
+// zeitPlatzhalterLeer ersetzt die Platzhalter einer Zeitreihe zum Prüfen der Adresse.
+var zeitPlatzhalterLeer = strings.NewReplacer("{JJJJ}", "2026", "{JJ}", "26", "{MM}", "10", "{TT}", "06", "{hh}", "00", "{mm}", "00")
+
+// Wochentage nennt die erlaubten Kürzel für quellen.<name>.wochentage, Montag zuerst.
+var Wochentage = []string{"mo", "di", "mi", "do", "fr", "sa", "so"}
+
+// zeitplan prüft uhrzeiten, wochentage und monate einer Quelle.
+func (p *pruefer) zeitplan(pr string, q Quelle) {
+	for _, u := range q.Uhrzeiten {
+		if _, err := time.Parse("15:04", u); err != nil {
+			p.melde("%s.uhrzeiten enthält %q. Erlaubt sind Uhrzeiten in UTC als \"HH:MM\", etwa \"01:30\".", pr, u)
+		}
+	}
+	for _, w := range q.Wochentage {
+		p.eins(pr+".wochentage", w, Wochentage...)
+	}
+	for _, m := range q.Monate {
+		p.zahl(pr+".monate", int64(m), 1, 12)
+	}
+	if len(q.Uhrzeiten) == 0 && (len(q.Wochentage) > 0 || len(q.Monate) > 0) {
+		p.melde("%s.wochentage und %s.monate gelten nur mit %s.uhrzeiten. Mindestens eine Uhrzeit eintragen.", pr, pr, pr)
+	}
+}
+
+// umwelt prüft den Abschnitt [umwelt].
+func (p *pruefer) umwelt(u Umwelt) {
+	if _, err := time.Parse(time.DateOnly, u.Ab); err != nil {
+		p.melde("umwelt.ab = %q ist kein Tag in der Form JJJJ-MM-TT, etwa \"2026-10-06\".", u.Ab)
+	}
+	p.dauer("umwelt.takt", u.Takt, time.Minute, 24*time.Hour)
+	p.zahl("umwelt.kalender_vorlauf_tage", int64(u.KalenderVorlaufTage), 0, 3660)
+	p.zahl("umwelt.bezug_tage", int64(u.BezugTage), 1, 60)
+	for q, m := range u.BezugUmkreis {
+		p.zahl("umwelt.bezug_umkreis."+q, int64(m), 100, 200_000)
 	}
 }

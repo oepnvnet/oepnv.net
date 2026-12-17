@@ -93,6 +93,9 @@ services:
       clickhouse: { condition: service_healthy }
     volumes:
       - ${QUELLE_DATEN:-/daten/fahrtenschreiber/daten}/roh:/daten/roh:ro
+      # eigener Rohspeicher, nur lesend: Quellen, die nur dieser Stapel abruft (Umweltdaten), und ihre Nachträge
+      # (verarbeiter.weitere_rohspeicher); Quellen, die auch der laufende Stapel hat, liest er weiter von dort
+      - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/daten/roh:/daten/eigen:ro
       - ${QUELLE_DATEN:-/daten/fahrtenschreiber/daten}/woerterbuecher:/daten/woerterbuecher:ro
       - ./fahrtenschreiber.toml:/konfig/fahrtenschreiber.toml:ro
     tmpfs:

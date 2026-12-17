@@ -5,13 +5,14 @@ import (
 
 	"github.com/oepnvnet/server/internal/abruf"
 	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/planer"
 )
 
 // verzoegerung liefert, wie lange eine einfache Quelle nach einem Neustart bis zum ersten Abruf
 // wartet: bis das Intervall abläuft, das mit dem letzten Erfolg begonnen hat. Eine nie abgerufene
 // URL und die IRIS-Rotation beginnen sofort.
 func verzoegerung(q einstellungen.Quelle, zst map[string]abruf.StromZustand, jetzt time.Time) time.Duration {
-	if q.Art != "einfach" || len(q.URLs) == 0 {
+	if q.Art != "einfach" || len(q.URLs) == 0 || len(q.Uhrzeiten) > 0 {
 		return 0
 	}
 	warte := q.Intervall.D()
@@ -42,6 +43,9 @@ func naechsterLauf(jetzt time.Time, uhrzeit string) time.Time {
 // gesundheitsIntervall ist das Intervall, an dem /health eine Quelle misst. Mit Minutengrenze
 // wartet eine Quelle planmäßig bis zur nächsten Minute; die Frist ist dann mindestens eine Minute.
 func gesundheitsIntervall(q einstellungen.Quelle) time.Duration {
+	if len(q.Uhrzeiten) > 0 {
+		return planer.LaengsteLuecke(q, time.Now())
+	}
 	if q.MaxProMinute > 0 {
 		return max(q.Intervall.D(), time.Minute)
 	}

@@ -9,6 +9,58 @@ in Konfiguration, Datenformat oder API.
   Verspätung am Ziel, je Halt in der Reihenfolge der Fahrt mittlere und 90-%-Verspätung, Zuwachs seit dem vorigen
   Halt, Pünktlichkeit und Ausfälle. Ohne Zeitraum die letzten `editor.zug_tage` (28) Tage bis gestern.
 
+## 0.7.0 (17.12.2026)
+
+- `/muster/anlagen` nennt für Aufzüge und Rolltreppen, die am Ende des Zeitraums stehen, den Beginn des laufenden
+  Ausfalls (`seit`, `seit_beginn`), wie `/muster/anlagen/lage`.
+
+## 0.6.1 (17.12.2026)
+
+- Ortssuche: Schreibweisen aus `editor.suche_gleich` zählen in der Reihenfolge wie der Text selbst, und die Vorgabe
+  kennt verbreitete Kurzformen großer Städte („Kölle“, „FFM“, „HH“, „MUC“, „Ddorf“, „KA“). „Kölle“ findet Köln vor
+  Kölleda. Die Reise findet Halte auch über ihre Gemeinde: „Stuttgart Hbf“ und „Stuttgart“ führen zum Stuttgarter
+  Hauptbahnhof, den der VVS nur „Hauptbahnhof“ nennt, statt zu „Stadtwerke Stuttgart“.
+
+## 0.6.0 (17.12.2026)
+
+- `POST /muster/gleiswechsel`, `/muster/ursachen` und `/muster/entstehung` nehmen `stunden` (1 bis 48) wie Erkunden:
+  die letzten Stunden bis jetzt statt ganzer Tage. Gleiswechsel nennt dann je Stunde den Tag. Andere Muster lehnen
+  `stunden` mit einer Meldung ab (#48).
+
+## 0.5.4 (17.12.2026)
+
+- Echtzeit: Angaben eines anderen Laufs unter derselben Fahrt zählen nicht mehr. Der DELFI-Feed meldet für SWU Ulm nach
+  dem Ende einer Fahrt die Zeiten des nächsten Laufs unter derselben trip_id; Ulm zeigte darum rund 40 % Pünktlichkeit
+  (Linie 4 immer einen Takt „zu spät“). Auf der Aufnahme vom 14.12.2026: SWU 37 → 79 %, ganz Deutschland 91,1 →
+  91,8 %. Gilt für Fakten, Tafel, Karte und Reise; schon geschriebene Fakten ändern sich mit `fakten-neu`.
+  `auskunft.reise_zeiten_stand` steht auf 4.
+
+## 0.5.3 (17.12.2026)
+
+- Die Pünktlichkeit einer Frage (Editor, Vorschaubilder, Teilen) wartet wie jede andere Abfrage bis zu
+  `editor.warten` auf einen freien Platz, statt sofort 503 „zu viele Abfragen“ zu melden. Mit zwei Plätzen belegten
+  die Orte eines Vorschaubilds beide und die Pünktlichkeit daneben scheiterte (#45, der Test schlug in CI zeitweise fehl).
+
+## 0.5.2 (17.12.2026)
+
+- Umweltdaten: neue Quellen für Pegelonline, DWD-Stationen im 10-Minuten-Takt, Schneehöhe, Radarniederschlag
+  (RADOLAN), WarnWetter-Meldungen, Laubfall, Fußballspiele (OpenLigaDB mit Stadien aus Wikidata) und RKI (Abwasser,
+  Grippe, Atemwegserkrankungen), alle per Vorgabe aus. Neue Tabellen `umwelt_*` in wenigen Formen (Punktreihe,
+  Flächenreihe, Tageskalender, Ereignis, Profil) mit Bezug über AGS und Zeit; Umweltlauf im Verarbeiter
+  (`umwelt.aktiv`) mit Kalender, Tageslicht je Kreis, nächstem Messort je Gemeinde und Tabellen von Hand (Streiks,
+  Messen, Konzerte, Semester). Beschreibung: `docs/betrieb.md`, „Umweltdaten“.
+- Neuer Befehl `nachtrag`: holt die Geschichte einer Quelle einmalig und gedrosselt nach `<quelle>.nachtrag`.
+- Quellen können nach festen Uhrzeiten laufen (`uhrzeiten`, `wochentage`, `monate`); neue Arten `zeitreihe` und
+  `pegelonline`; eine `vorlage` holt Adressen ohne `{schluessel}` einmal je Takt.
+- Der Verarbeiter liest weitere Rohspeicher nur lesend (`verarbeiter.weitere_rohspeicher`); der zweite Stapel bindet
+  dafür seinen eigenen unter `/daten/eigen` ein.
+
+## 0.5.1 (17.12.2026)
+
+- Vorschaubilder (`/vorschau.png`, `/vorschau/ort/…`, `/teilen/{z}/vorschau.png`) und Teilen-Seiten scheiterten
+  zeitweise mit 503 „zu viele Abfragen“, obwohl Plätze frei waren: Die Pünktlichkeit belegte einen zweiten Platz,
+  während der äußere schon einen hielt. Jetzt belegen beide Abfragen nur ihre eigenen Plätze (#45).
+
 ## 0.5.0 (17.12.2026)
 
 - Öffentliche Statusseite unter status.oepnv.net (`cmd/statusseite`, `deploy/status`): ob die Seite antwortet, ob die

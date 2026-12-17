@@ -25,8 +25,10 @@ type Netz struct {
 	bahn    []bool // Halt wird von Zügen bedient
 	station []bool // Halt ist Station mit Bahnsteigen
 	namen   *namenIndex
-	zellen  map[[2]int32][]int32
-	cosLat  float64
+	// gemeinde nennt die Gemeinde einer Stelle für die Namenssuche; nil ohne Grenzen (Auskunft.MitGemeinden)
+	gemeinde Gemeindename
+	zellen   map[[2]int32][]int32
+	cosLat   float64
 
 	umStart []int32 // Umstiege von Halt h: umZiel[umStart[h]:umStart[h+1]]
 	umZiel  []Fussweg

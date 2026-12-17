@@ -616,3 +616,109 @@ CREATE TABLE IF NOT EXISTS nutzung (
     anzahl UInt64,
     besucher UInt64
 ) ENGINE = SummingMergeTree ORDER BY (tag, art, schluessel);
+
+-- Umweltdaten (Wetter, Wasser, Kalender, Ereignisse, Gesundheit, Ortsprofil) in wenigen Formen, die über Ort und Zeit
+-- an die Fakten passen. Ort: Gemeinde = ags (8 Stellen), Kreis = substring(ags, 1, 5), Land = substring(ags, 1, 2);
+-- Messorte über umwelt_bezug (je Gemeinde der nächste) oder ihre Koordinaten. Zeit: zeit ist der Beginn des Zeitraums
+-- in UTC, dauer_s seine Länge (600, 3600, 86400, 604800); Tage und Wochen beginnen um 00:00 des Kalendertags in
+-- Deutschland, als UTC-Zeit geschrieben (toDate(zeit) = ankunft.tag). Abfragen je Form: docs/betrieb.md „Umweltdaten“.
+
+-- Herkunft je Quelle für die Namensnennung (Umweltlauf aus den Einstellungen)
+CREATE TABLE IF NOT EXISTS umwelt_quelle (
+    quelle LowCardinality(String),
+    name String,
+    lizenz String,
+    namensnennung String,
+    bedingungen String,
+    oeffentlich UInt8,
+    geschrieben DateTime('UTC')
+) ENGINE = ReplacingMergeTree(geschrieben) ORDER BY quelle;
+
+-- Messorte der Punktreihen: Wetterstationen, Pegel, Meldestationen der Phänologie, Kläranlagen
+CREATE TABLE IF NOT EXISTS umwelt_ort (
+    quelle LowCardinality(String),
+    ort String,
+    name String,
+    lat Float32,
+    lon Float32,
+    hoehe_m Nullable(Float32),
+    land LowCardinality(String),
+    daten Map(String, String),
+    abgerufen DateTime('UTC')
+) ENGINE = ReplacingMergeTree(abgerufen) ORDER BY (quelle, ort);
+
+-- Form 1, Punktreihe: ein Wert je Messort, Größe und Zeitraum (DWD 10 Minuten und Tag, Pegel, RADOLAN je Rasterzelle,
+-- Abwasser je Kläranlage)
+CREATE TABLE IF NOT EXISTS umwelt_punkt (
+    quelle LowCardinality(String),
+    groesse LowCardinality(String),
+    ort String CODEC(ZSTD(3)),
+    zeit DateTime('UTC') CODEC(Delta, ZSTD(3)),
+    dauer_s UInt32 CODEC(ZSTD(3)),
+    wert Float32 CODEC(ZSTD(3)),
+    abgerufen DateTime('UTC') CODEC(Delta, ZSTD(3))
+) ENGINE = ReplacingMergeTree(abgerufen) PARTITION BY toYYYYMM(zeit) ORDER BY (quelle, groesse, ort, zeit);
+
+-- Form 2, Flächenreihe: ein Wert je Gebiet (ebene land, kreis oder gemeinde, gebiet = AGS-Präfix, '00' für Deutschland),
+-- Größe und Zeitraum (Grippe je Land und Woche, Tageslicht je Kreis)
+CREATE TABLE IF NOT EXISTS umwelt_gebiet (
+    quelle LowCardinality(String),
+    groesse LowCardinality(String),
+    ebene LowCardinality(String),
+    gebiet LowCardinality(String),
+    zeit DateTime('UTC') CODEC(Delta, ZSTD(3)),
+    dauer_s UInt32,
+    wert Float32,
+    abgerufen DateTime('UTC')
+) ENGINE = ReplacingMergeTree(abgerufen) PARTITION BY toYear(zeit) ORDER BY (quelle, groesse, ebene, gebiet, zeit);
+
+-- Form 3, Tageskalender: Merkmale eines Tages je Land (land = AGS-Präfix, '00' für ganz Deutschland), wert meist 1,
+-- text etwa der Name des Feiertags
+CREATE TABLE IF NOT EXISTS umwelt_kalender (
+    quelle LowCardinality(String),
+    tag Date,
+    land LowCardinality(String),
+    merkmal LowCardinality(String),
+    wert Float32,
+    text String,
+    abgerufen DateTime('UTC')
+) ENGINE = ReplacingMergeTree(abgerufen) PARTITION BY toYear(tag) ORDER BY (quelle, merkmal, land, tag);
+
+-- Form 4, Ereignis mit Ort und Zeitspanne: Spiele, Streiks, Messen, Konzerte, Semester, Laubfall, Meldungen der
+-- WarnWetter-App. Ort als Punkt (lat, lon, umkreis_m) oder Gebiet (ags-Präfix in gebiet, '00' bundesweit).
+CREATE TABLE IF NOT EXISTS umwelt_ereignis (
+    quelle LowCardinality(String),
+    art LowCardinality(String),
+    kennung String,
+    name String,
+    beginn DateTime('UTC'),
+    ende DateTime('UTC'),
+    lat Nullable(Float32),
+    lon Nullable(Float32),
+    umkreis_m UInt32,
+    gebiet LowCardinality(String),
+    wert Nullable(Float32),
+    link String,
+    daten Map(String, String),
+    abgerufen DateTime('UTC')
+) ENGINE = ReplacingMergeTree(abgerufen) PARTITION BY toYYYYMM(beginn) ORDER BY (quelle, art, kennung);
+
+-- Form 5, Profil: feste Kennzahlen je Gebiet (gemeinde, kreis, land) zu einem Stand
+CREATE TABLE IF NOT EXISTS umwelt_profil (
+    quelle LowCardinality(String),
+    merkmal LowCardinality(String),
+    ebene LowCardinality(String),
+    gebiet String,
+    wert Float64,
+    stand Date,
+    abgerufen DateTime('UTC')
+) ENGINE = ReplacingMergeTree(abgerufen) ORDER BY (quelle, merkmal, ebene, gebiet, stand);
+
+-- Zuordnung je Gemeinde: der nächste Messort einer Punktquelle zur Mitte ihrer Haltestellen (Umweltlauf)
+CREATE TABLE IF NOT EXISTS umwelt_bezug (
+    quelle LowCardinality(String),
+    ags LowCardinality(String),
+    ort String,
+    abstand_m UInt32,
+    gebaut DateTime('UTC')
+) ENGINE = ReplacingMergeTree(gebaut) ORDER BY (quelle, ags);

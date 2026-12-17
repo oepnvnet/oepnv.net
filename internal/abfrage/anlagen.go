@@ -26,6 +26,10 @@ type Anlage struct {
 	Zuletzt        string  `json:"zuletzt"` // „an“, „aus“ oder „unbekannt“ am Ende des Zeitraums
 	AusfallStunden float64 `json:"ausfall_stunden"`
 	Ausfaelle      uint64  `json:"ausfaelle"` // Wechsel in einen Ausfall-Status
+	// Seit: mit Zuletzt „aus“ die erste Meldung des laufenden Ausfalls (RFC 3339), auch vor dem Zeitraum;
+	// SeitBeginn: der Ausfall lief schon bei der ersten Meldung der Aufzeichnung, Seit ist dann nur eine Grenze
+	Seit       string `json:"seit,omitempty"`
+	SeitBeginn bool   `json:"seit_beginn,omitempty"`
 }
 
 // AnlagenTyp zählt die Anlagen eines Typs.
@@ -53,8 +57,6 @@ type Anlagen struct {
 // AnlageAus ist eine Anlage, die zu einem Zeitpunkt außer Betrieb war.
 type AnlageAus struct {
 	Anlage
-	Seit         string `json:"seit"` // erste Meldung des laufenden Ausfalls, RFC 3339
-	SeitBeginn   bool   `json:"seit_beginn"`
 	Erlaeuterung string `json:"erlaeuterung"`
 }
 
@@ -250,9 +252,10 @@ func (d *Dienst) anlagenVerlauf(ctx context.Context, stamm map[string]*Anlage, s
 	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageAnlagenVerlauf, "SELECT anlage_id,"+
 		" toFloat64(sumIf(dateDiff('millisecond', greatest(ab, toDateTime64(@start, 3, 'UTC')), least(naechste, toDateTime64(@ende, 3, 'UTC'))), status IN (@aus) AND naechste > toDateTime64(@start, 3, 'UTC'))) / 3600000,"+
 		" countIf(status IN (@aus) AND vorher NOT IN (@aus) AND naechste > toDateTime64(@start, 3, 'UTC')),"+
-		" toString(argMax(status, ab)) FROM ("+
+		" toString(argMax(status, ab)), toString(minIf(ab, status IN (@aus) AND ab > letzt_an)), any(letzt_an) < toDateTime64('2000-01-01 00:00:00', 3, 'UTC') FROM ("+
 		"SELECT anlage_id, abgerufen AS ab, status, lagInFrame(status, 1, '') OVER w AS vorher,"+
-		" leadInFrame(abgerufen, 1, toDateTime64(@ende, 3, 'UTC')) OVER w AS naechste"+
+		" leadInFrame(abgerufen, 1, toDateTime64(@ende, 3, 'UTC')) OVER w AS naechste,"+
+		" maxIf(abgerufen, status NOT IN (@aus)) OVER w AS letzt_an"+
 		" FROM anlage_status WHERE quelle IN (@quellen) AND anlage_id IN (@ids) AND abgerufen < toDateTime64(@ende, 3, 'UTC')"+
 		" WINDOW w AS (PARTITION BY anlage_id ORDER BY abgerufen ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)) GROUP BY anlage_id",
 		clickhouse.Named("start", start.Format(zeitFormat)), clickhouse.Named("ende", ende.Format(zeitFormat)),
@@ -270,10 +273,11 @@ func (d *Dienst) anlagenVerlauf(ctx context.Context, stamm map[string]*Anlage, s
 		betrieb[s] = true
 	}
 	for rows.Next() {
-		var id, zuletzt string
+		var id, zuletzt, seit string
 		var stunden float64
 		var n uint64
-		if err := rows.Scan(&id, &stunden, &n, &zuletzt); err != nil {
+		var vonBeginn bool
+		if err := rows.Scan(&id, &stunden, &n, &zuletzt, &seit, &vonBeginn); err != nil {
 			return uebersetze(err)
 		}
 		a := stamm[id]
@@ -283,7 +287,7 @@ func (d *Dienst) anlagenVerlauf(ctx context.Context, stamm map[string]*Anlage, s
 		a.AusfallStunden, a.Ausfaelle = stunden, n
 		switch {
 		case ausfall[zuletzt]:
-			a.Zuletzt = "aus"
+			a.Zuletzt, a.Seit, a.SeitBeginn = "aus", seitZeit(seit), vonBeginn
 		case betrieb[zuletzt]:
 			a.Zuletzt = "an"
 		}
@@ -340,11 +344,8 @@ func (d *Dienst) AnlagenAus(ctx context.Context, f Anlagenfrage) ([]AnlageAus, e
 		if a == nil || a.Lat == 0 {
 			continue
 		}
-		x := AnlageAus{Anlage: *a, Erlaeuterung: d.anlagenGrund(erl), SeitBeginn: vonBeginn}
-		x.Zuletzt = "aus"
-		if t, err := time.Parse("2006-01-02 15:04:05.999", seit); err == nil && t.Year() > 2000 {
-			x.Seit = t.Format(time.RFC3339)
-		}
+		x := AnlageAus{Anlage: *a, Erlaeuterung: d.anlagenGrund(erl)}
+		x.Zuletzt, x.Seit, x.SeitBeginn = "aus", seitZeit(seit), vonBeginn
 		aus = append(aus, x)
 	}
 	if err := rows.Err(); err != nil {
@@ -353,6 +354,14 @@ func (d *Dienst) AnlagenAus(ctx context.Context, f Anlagenfrage) ([]AnlageAus, e
 	sort.Slice(aus, func(i, j int) bool { return aus[i].Seit < aus[j].Seit })
 	d.inSpeicher(schluessel, aus, d.ortsTag(zeit))
 	return aus, nil
+}
+
+// seitZeit liest den Beginn eines Ausfalls aus ClickHouse (UTC) als RFC 3339; leer ohne Beginn.
+func seitZeit(s string) string {
+	if t, err := time.Parse("2006-01-02 15:04:05.999", s); err == nil && t.Year() > 2000 {
+		return t.Format(time.RFC3339)
+	}
+	return ""
 }
 
 // anlagenGrund übersetzt die Erläuterung der Quelle nach editor.anlagen_gruende; unbekannte bleiben, wie sie sind.
