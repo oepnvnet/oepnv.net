@@ -987,12 +987,14 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
   (`src/lib/weg.svelte.js`): nur die Parameter, die die Seite kennt, mit gültigen Werten, ohne Vorgaben, in fester
   Reihenfolge. Titel: Startseite mit `tag` „Pünktlichkeit am 16. Dezember 2026“; `/ort/<Name>` „<Name>: wie pünktlich
   Bus und Bahn fahren“ (mit `tag` „… am <Tag> fuhren“) und als Beschreibung der Satz des Teilen-Bilds, wenn er in
-  300 ms vorliegt; `/verbindung?von=A&nach=B` „Von A nach B: wann am besten losfahren“; `/zahlen`, `/lage`,
-  `/erkunden`, `/abfrage` feste Titel. Bilder: `/vorschau.png?tag=…` für die Startseite, `/vorschau/ort/<Name>.png?tag=…`
+  300 ms vorliegt; `/verbindung?von=A&nach=B` „Von A nach B: wann am besten losfahren“; `/zug/<Name>` „<Name>:
+  Pünktlichkeit an jedem Halt“, `/linie/<Linie · Betreiber>` „Linie <Linie> (<Betreiber>): …“ (beide ohne Parameter);
+  `/zahlen`, `/karte`, `/lage`, `/erkunden`, `/abfrage` feste Titel. Bilder: `/vorschau.png?tag=…` für die Startseite, `/vorschau/ort/<Name>.png?tag=…`
   für einen Ort (die Gemeinde, ohne Halte dort der Bahnhof dieses Namens), sonst das Bild der Startseite.
 - `/robots.txt` erlaubt alles und nennt `/sitemap.xml`; die Sitemap nennt unter `seo_adresse` die Seiten `/`, `/verbindung`,
   `/zahlen`, `/lage`, `/erkunden`, `/abfrage` und `/ort/<Name>` für die `editor.sitemap_orte` (100) Gemeinden mit den
-  meisten Halten am Vortag.
+  meisten Halten am Vortag, in derselben Schreibweise wie der Kanon der Seite. `/karte` kommt dazu, sobald die
+  Oberfläche die Seite zeigt; Züge und Linien stehen nicht darin (zu viele, sie ändern sich mit dem Fahrplan).
 - Teilen: Der Link `/teilen/{z}` trägt die Ansicht (Tage `v` und `b`, Toleranz `t`, Filter `f`) und einen eigenen Text
   (Feld `n`) als base64url-JSON, höchstens `teilen_max_laenge` Zeichen. Die Seite dahinter nennt Titel, Beschreibung und
   `og:image` (`/teilen/{z}/vorschau.png`), steht auf `noindex` und leitet Menschen sofort weiter: mit genau einem
@@ -1196,7 +1198,7 @@ aus dem Ordner `auskunft.oberflaeche_ordner` (Vorgabe `/oberflaeche/aktuell`), a
 
 | Adresse | Antwort |
 |---|---|
-| `/`, `/ort/<Name>`, `/verbindung`, `/zahlen`, `/lage`, `/erkunden`, `/abfrage` | `index.html` mit gesetzten Platzhaltern, `Cache-Control: no-cache`; was gewählt ist, steht hinter dem Fragezeichen |
+| `/`, `/ort/<Name>`, `/zug/<Name>`, `/linie/<Name>`, `/verbindung`, `/zahlen`, `/karte`, `/lage`, `/erkunden`, `/abfrage` | `index.html` mit gesetzten Platzhaltern, `Cache-Control: no-cache`; was gewählt ist, steht hinter dem Fragezeichen |
 | `/assets/…` | Dateien mit Hash im Namen, `Cache-Control: public, max-age=31536000, immutable` |
 | `/favicon.svg` und andere Dateien der obersten Ebene | unverändert, `Cache-Control: no-cache` |
 | `/editor`, `/karte` (302), `/entwurf/…` (301) | Weiterleitung auf `/`; `/karte/…` und `/erkunden/…` bleiben Schnittstellen |

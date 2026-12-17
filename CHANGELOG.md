@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Die Seiten `/zug/<Name>`, `/linie/<Name>` und `/karte` der Oberfläche bekommen `index.html` mit eigenem Titel,
+  Beschreibung und Kanon; `/karte` leitete auf die Startseite. Die Sitemap schreibt Orte wie ihren Kanon
+  (`Frankfurt%20(Oder)` statt `Frankfurt%20%28Oder%29`).
+
 ## 0.5.0 (17.12.2026)
 
 - Öffentliche Statusseite unter status.oepnv.net (`cmd/statusseite`, `deploy/status`): ob die Seite antwortet, ob die

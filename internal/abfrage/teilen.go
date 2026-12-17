@@ -8,7 +8,6 @@ import (
 	"html/template"
 	"math"
 	"net/http"
-	urlpkg "net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -340,7 +339,7 @@ func (d *Dienst) teilenRouten(mux *frische.Mux) {
 			url(pfad, "daily")
 		}
 		for _, name := range d.sitemapOrte(r.Context()) {
-			url("/ort/"+urlpkg.PathEscape(name), "daily")
+			url(oberflaeche.Adresse("ort", name, nil), "daily") // wie der Kanon der Seite
 		}
 		b.WriteString("</urlset>\n")
 		w.Write([]byte(b.String()))

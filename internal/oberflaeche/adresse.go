@@ -37,14 +37,18 @@ func rang(k string) (int, int) {
 }
 
 // pfade der Seiten
-var seitenPfad = map[string]string{"ueberblick": "/", "ort": "/ort/", "verbindung": "/verbindung", "zahlen": "/zahlen",
-	"lage": "/lage", "erkunden": "/erkunden", "abfrage": "/abfrage"}
+var seitenPfad = map[string]string{"ueberblick": "/", "ort": "/ort/", "zug": "/zug/", "linie": "/linie/", "verbindung": "/verbindung",
+	"zahlen": "/zahlen", "karte": "/karte", "lage": "/lage", "erkunden": "/erkunden", "abfrage": "/abfrage"}
 
-// Adresse baut die Adresse der Seite (ueberblick, ort, verbindung, zahlen, lage, erkunden, abfrage) mit dem Namen (nur
-// ort) und den Parametern. Leere Werte und Vorgaben fallen heraus, mehrere Werte stehen als wiederholter Parameter.
+// mitNamen: Seiten, deren Pfad einen Namen trägt
+var mitNamen = map[string]bool{"ort": true, "zug": true, "linie": true}
+
+// Adresse baut die Adresse der Seite (ueberblick, ort, zug, linie, verbindung, zahlen, karte, lage, erkunden, abfrage)
+// mit dem Namen (ort, zug, linie) und den Parametern. Leere Werte und Vorgaben fallen heraus, mehrere Werte stehen als
+// wiederholter Parameter.
 func Adresse(seite, name string, frage url.Values) string {
 	weg := seitenPfad[seite]
-	if seite == "ort" {
+	if mitNamen[seite] {
 		weg += komponente(name)
 	}
 	namen := make([]string, 0, len(frage))
