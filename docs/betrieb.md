@@ -1228,11 +1228,15 @@ jede Abweichung; Einzelheiten liegen in `/opt/oepnv-zweit/vergleich/<Tag>/`.
   Version, die der zweite Stapel kennt. Nicht verglichen: `verarbeitung_stand`, `nutzung`, `reise_*`,
   `gtfs_fahrtinhalt` (über den Inhalts-Hash in `gtfs_fahrt` erfasst).
 - Anfragen: die Antworten beider Auskünfte auf die Anfragen in `vergleich-anfragen.txt`, auf den Tag festgelegt;
-  JSON sortiert und ohne Laufzeitfelder (`millisekunden` und ähnliche).
+  JSON sortiert und ohne Laufzeitfelder (`millisekunden`, `alter_s` und ähnliche), Listen ohne feste Reihenfolge
+  (GeoJSON-Objekte, `wacklig`, #27) sortiert, Text wie CSV Zeile für Zeile.
+- GTFS-Versionen: Der zweite Stapel vergibt für denselben Abruf eine andere Version, wenn er ein schon nachts neu
+  abgelegtes ZIP liest (#39). Der Vergleich ordnet Versionen über Quelle, Strom und Abrufzeit zu und übersetzt
+  `version` und `fahrplan` des zweiten Stapels in die Werte des laufenden.
 - Roh: Antworten der selbst abgerufenen Quellen in beiden Rohspeichern; gleich heißt höchstens 2 % Unterschied.
 
 Lesende Abfragen an die laufende ClickHouse mit `readonly`, `max_threads` 2 und 2 GB Speicher, nacheinander.
-`VERGLEICH_STOERUNG=1` verändert jede dritte Anfrage an den zweiten Stapel und muss „verschieden“ melden. Ein Tag zählt
+`VERGLEICH_TABELLEN="ankunft iris_plan"` beschränkt den Teil Tabellen. `VERGLEICH_STOERUNG=1` verändert jede dritte Anfrage an den zweiten Stapel und muss „verschieden“ melden. Ein Tag zählt
 für den Vergleich nur, wenn der Stand des zweiten Stapels an ihm gleich blieb (`ausrollen.log`) und beide Verarbeiter
 ihn ganz verarbeitet haben.
 
