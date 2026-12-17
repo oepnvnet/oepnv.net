@@ -136,3 +136,36 @@ func TestKartenHTTP(t *testing.T) {
 	}
 	r.Body.Close()
 }
+
+// /karte/lage: ohne Rahmen nur die Summe über ganz Deutschland, mit Rahmen die Objekte darin; die Summe zählt alle
+// Halte im Rahmen, auch über karte_max_objekte hinaus.
+func TestKartenlageSummeUndRahmen(t *testing.T) {
+	a := testAuskunft(t)
+	mitEchtzeitF1(t, a)
+	a.e.KarteMaxObjekte = 1
+	srv := httptest.NewServer(a.OeffentlicherHandler())
+	defer srv.Close()
+	hole := func(q string) map[string]any {
+		r, err := srv.Client().Get(srv.URL + "/karte/lage?zeit=2026-10-06%2008:15" + q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		var m map[string]any
+		json.NewDecoder(r.Body).Decode(&m)
+		return m
+	}
+	ohne := hole("")
+	if _, ok := ohne["halte"]; ok {
+		t.Fatalf("ohne Rahmen keine Objekte: %v", ohne)
+	}
+	s := ohne["summe"].(map[string]any)
+	if s["ankuenfte"].(float64) < 3 || s["mit_echtzeit"].(float64) != 3 || s["mittel_min"].(float64) != 3 || s["halte"].(float64) < 3 {
+		t.Fatalf("Summe über ganz Deutschland (F1 an drei Halten 3 min spät): %v", s)
+	}
+	mit := hole("&rahmen=12.9,51.95,13.1,52.15")
+	halte := mit["halte"].(map[string]any)["features"].([]any)
+	if len(halte) != 1 || mit["summe"].(map[string]any)["halte"].(float64) < 2 {
+		t.Fatalf("Rahmen um Anfang und Bahnhof: ein Objekt (Grenze 1), die Summe zählt beide: %v", mit["summe"])
+	}
+}

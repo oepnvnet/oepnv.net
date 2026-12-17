@@ -3,7 +3,7 @@ package rekonstruktion
 // Messungen und Vergleiche auf aufgenommenen echten Daten. Sie laufen nur mit FS_AUFNAHME=<Ordner>; der Ordner enthält
 // fahrtenschreiber.toml (Konfiguration des Servers), die Fahrplandatei (fahrplan-<quelle>.fsplan) und Tagesdateien
 // (tag-JJJJ-MM-TT.fstag), wie die Auskunft sie in auskunft.tag_dateien schreibt. FS_AUFNAHME_JETZT setzt „jetzt“
-// (Vorgabe 2026-12-16 12:00); Tage davor kommen aus den Tagesdateien, fehlende Tage bleiben ohne Echtzeit.
+// (Vorgabe 2026-12-17 12:00); abgeschlossene Tage (vor gestern) kommen aus den Tagesdateien, andere bleiben ohne Echtzeit.
 //
 //	FS_AUFNAHME=C:/aufnahme go test -run '^$' -bench Aufnahme -benchtime 20x ./internal/rekonstruktion
 //	FS_AUFNAHME=C:/aufnahme go test -run TestAufnahme ./internal/rekonstruktion
@@ -89,7 +89,7 @@ func ladeAufnahme(ordner string) (*Auskunft, error) {
 	if err != nil {
 		return nil, err
 	}
-	jetzt := time.Date(2026, 12, 16, 12, 0, 0, 0, a.zone)
+	jetzt := time.Date(2026, 12, 17, 12, 0, 0, 0, a.zone)
 	if s := os.Getenv("FS_AUFNAHME_JETZT"); s != "" {
 		if jetzt, err = a.ParseZeit(s); err != nil {
 			return nil, err
@@ -141,9 +141,7 @@ func BenchmarkAufnahmeKartenlage(b *testing.B) {
 			musterIndexAus = aus
 			defer func() { musterIndexAus = false }()
 			for b.Loop() {
-				a.karte.mu.Lock()
-				a.karte.lagen, a.karte.reihe = map[kartenSchluessel]*Kartenlage{}, nil
-				a.karte.mu.Unlock()
+				a.karte.lagen.Leere()
 				if _, err := a.Kartenlage(context.Background(), t, true, verkehrAus("")); err != nil {
 					b.Fatal(err)
 				}
@@ -264,9 +262,7 @@ func TestAufnahmeMusterIndexGleich(t *testing.T) {
 	antworten := func(aus bool) []string {
 		musterIndexAus = aus
 		defer func() { musterIndexAus = false }()
-		a.karte.mu.Lock()
-		a.karte.lagen, a.karte.reihe = map[kartenSchluessel]*Kartenlage{}, nil
-		a.karte.mu.Unlock()
+		a.karte.lagen.Leere()
 		var b strings.Builder
 		aufnahmeAntworten(t, a, &b)
 		return strings.Split(b.String(), "\n")
@@ -336,4 +332,54 @@ func TestAufnahmeReisenGleich(t *testing.T) {
 		}
 	}
 	t.Logf("%d Reisen gleich", n)
+}
+
+// TestAufnahmeRahmenGleich vergleicht Lagen im Rahmen mit dem Ausschnitt der Lage für ganz Deutschland.
+func TestAufnahmeRahmenGleich(t *testing.T) {
+	a := aufnahmeAuskunft(t)
+	ctx := context.Background()
+	n := 0
+	for _, z := range []string{"2026-12-14 07:30", "2026-12-15 13:37", "2026-12-14 23:50"} {
+		t0 := aufnahmeZeit(t, a, z)
+		for _, verkehr := range []string{"", "zug,sbahn"} {
+			ganz, err := a.Kartenlage(ctx, t0, true, verkehrAus(verkehr))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range [][4]float64{{9.8, 53.45, 10.15, 53.65}, {13.2, 52.4, 13.6, 52.6}, {6.8, 50.85, 7.1, 51.05}, {5.5, 47.0, 15.5, 55.2}} {
+				teil, err := a.KartenlageIm(ctx, t0, true, verkehrAus(verkehr), &r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				h1, k1, n1, m1 := ganz.GeoJSON(r, 1<<30, 11) // ohne Grenze: Gleichstände an der Grenze ordnet die Map zufällig
+				h2, k2, n2, m2 := teil.GeoJSON(r, 1<<30, 11)
+				a1, _ := json.Marshal([]any{geordnet(h1["features"]), geordnet(k1["features"]), n1, m1, ganz.Summe(r)})
+				a2, _ := json.Marshal([]any{geordnet(h2["features"]), geordnet(k2["features"]), n2, m2, teil.Summe(r)})
+				if string(a1) != string(a2) {
+					t.Fatalf("%s %q Rahmen %v weicht ab", z, verkehr, r)
+				}
+				n++
+			}
+		}
+	}
+	t.Logf("%d Lagen im Rahmen gleich", n)
+}
+
+func BenchmarkAufnahmeKartenlageRahmen(b *testing.B) {
+	a := aufnahmeAuskunft(b)
+	t := aufnahmeZeit(b, a, "2026-12-15 13:37")
+	hamburg := [4]float64{9.8, 53.45, 10.15, 53.65}
+	for _, x := range []struct {
+		name   string
+		rahmen *[4]float64
+	}{{"ganz Deutschland", nil}, {"Hamburg", &hamburg}} {
+		b.Run(x.name, func(b *testing.B) {
+			for b.Loop() {
+				a.karte.lagen.Leere()
+				if _, err := a.KartenlageIm(context.Background(), t, true, verkehrAus(""), x.rahmen); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
 }

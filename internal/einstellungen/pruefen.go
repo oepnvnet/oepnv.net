@@ -592,7 +592,7 @@ func (e Einstellungen) Pruefe() error {
 	p.dauer("auskunft.karte_abspielen_schritt", a.KarteAbspielenSchritt, time.Minute, 6*time.Hour)
 	p.dauer("auskunft.karte_abspielen_takt", a.KarteAbspielenTakt, 500*time.Millisecond, time.Minute)
 	p.zahl("auskunft.karte_max_objekte", int64(a.KarteMaxObjekte), 100, 1_000_000)
-	p.zahl("auskunft.karte_zwischenspeicher", int64(a.KarteZwischenspeicher), 1, 1000)
+	p.zahl("auskunft.karte_zwischenspeicher_mb", int64(a.KarteZwischenspeicherMB), 0, 8192)
 	p.zahl("auskunft.karte_rechenkerne", int64(a.KarteRechenkerne), 1, 64)
 	p.zahl("auskunft.karte_rand_prozent", int64(a.KarteRandProzent), 0, 300)
 	p.dauer("auskunft.startseite_takt", a.StartseiteTakt, 10*time.Second, 24*time.Hour)

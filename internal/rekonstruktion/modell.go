@@ -132,6 +132,7 @@ type Fahrplan struct {
 	mu             sync.Mutex // schützt aktiv und zeitraum, die bei gleichzeitigen Anfragen entstehen
 	aktiv          map[Datum][]int32
 	bits           map[Datum]bitListe // aktiv als Bitliste (Musterindex)
+	aktivReihe     []Datum            // Tage in aktiv und bits, älteste zuerst (merkeTag)
 	ende           map[Datum]int32    // späteste Ankunft der an einem Tag aktiven Fahrten
 	ohneSollzeiten int
 	// eigenePositionen: Fahrten, die beim Ersetzen der Sollzeiten eigene Positionen bekamen (geteilter Inhalt,
@@ -249,7 +250,26 @@ func (p *Fahrplan) Aktiv(d Datum) []int32 {
 		p.aktiv = map[Datum][]int32{}
 	}
 	p.aktiv[d] = a
+	p.merkeTag(d)
 	return a
+}
+
+// aktivTageMax: so viele Tage behalten Aktiv und aktivBits zwischengespeichert (je Tag rund 3,7 MB mit dem DELFI-Fahrplan);
+// genug für Reise über vier Wochen, die Karte und morgen. Bisher wuchs der Speicher mit jedem je gefragten Tag.
+const aktivTageMax = 40
+
+// merkeTag hält die Reihenfolge der zwischengespeicherten Tage und entfernt den am längsten nicht neu angelegten,
+// sobald mehr als aktivTageMax Tage da sind (Aufruf mit gehaltenem p.mu).
+func (p *Fahrplan) merkeTag(d Datum) {
+	if !slices.Contains(p.aktivReihe, d) {
+		p.aktivReihe = append(p.aktivReihe, d)
+	}
+	for len(p.aktivReihe) > aktivTageMax {
+		alt := p.aktivReihe[0]
+		p.aktivReihe = p.aktivReihe[1:]
+		delete(p.aktiv, alt)
+		delete(p.bits, alt)
+	}
 }
 
 // Gueltig meldet, ob der Fahrplan den Betriebstag abdeckt.
@@ -280,7 +300,7 @@ func (p *Fahrplan) indexeOhneSortieren() {
 		p.HaltNach[h.ID] = int32(i)
 	}
 	p.mu.Lock()
-	p.aktiv, p.bits, p.ende, p.zeitGesetzt = nil, nil, nil, false
+	p.aktiv, p.bits, p.ende, p.zeitGesetzt, p.aktivReihe = nil, nil, nil, false, nil
 	p.idxEinmal, p.idx = sync.Once{}, nil // Fahrten oder Halte geändert: der Musterindex entsteht neu
 	p.mu.Unlock()
 }

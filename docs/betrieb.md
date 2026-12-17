@@ -542,9 +542,39 @@ und rückblickend bestmöglich.
   Beginn des Ladens. Beendete Anfragen stehen als Info „Kartenanfrage beendet“ im Log.
 - Profiler nur am internen Port: `curl -o cpu.prof "127.0.0.1:8082/debug/pprof/profile?seconds=60"`,
   auswerten mit `go tool pprof -top cpu.prof`; Speicher unter `/debug/pprof/heap`.
-- Speicher: `FS_AUSKUNFT_SPEICHER` und `FS_AUSKUNFT_GOMEMLIMIT` (oepnv.net: 16g und 14GiB). Mit
-  DELFI-Original als Fahrplan und drei Tagen Echtzeit belegt die Auskunft rund 3,7 GiB (07.10.2026, nach
-  geteilten Fahrtinhalten und `auskunft.speicher_zurueckgeben`; vorher 6,6 GiB).
+- Speicher (seit Version @@VERSION@@): Jeder Zwischenspeicher hat eine Grenze und meldet seine Größe unter
+  `fahrtenschreiber_zwischenspeicher_bytes{speicher}`:
+
+  | Speicher | Grenze |
+  |---|---|
+  | Echtzeit der Tage (`tage`) | `tage_im_speicher` Tage und `echtzeit_max_aenderungen` Änderungen |
+  | Kartenlagen (`karte`) | `karte_zwischenspeicher_mb` (256 MB; eine Lage für ganz Deutschland mit allen Verkehrsmitteln rund 80 MB) |
+  | Reisen abgeschlossener Tage (`reise_einzeln`) | `reise_einzeln_speicher_mb` (32 MB) |
+  | gepackte Antworten (`gepackt`) | `antworten_gepackt_mb` (64 MB) |
+  | Antworten der Abfragen (`abfrage`) | `editor.zwischenspeicher_max_mb` |
+  | Reisezeiten (`reise_zeiten`) | `reise_zeiten_speicher` Ergebnisse |
+  | aktive Fahrten je Tag | 40 Tage (je rund 3,7 MB) |
+
+  Kleiner geworden: Wege der Gleis- und Straßendatei bleiben kodiert im Speicher (375 → 121 MiB, gemessen mit den
+  Dateien vom 13.12.2026), Texte des Fahrplans liegen in großen Blöcken (nach dem Laden aus ClickHouse 1,3 statt
+  10,7 Mio. Objekte, 112 MiB weniger), Fahrten nach trip_id in einer Liste statt einer Map (100 → 14 MiB).
+- Speicherbereinigung: `GOGC` bleibt bei 100, `GOMEMLIMIT` steht auf dem lebenden Heap mal rund 1,3. Gemessen am
+  17.12.2026 mit dem Programm und aufgenommenen Daten (Fahrplan, 20 Tage Echtzeit, Anfragen an Tafel, Karte und Reise
+  im Wechsel, Windows-PC, Werte des Prozesses):
+
+  | Programm und Einstellung | Speicher nach dem Laden | unter Last | Rechenzeit |
+  |---|---|---|---|
+  | vor diesen Änderungen, `GOGC=100`, `GOMEMLIMIT=12500MiB` (wie auf der VM) | 2,74 GiB | 7,85 GiB, bleibt | 146 s |
+  | neu, `GOGC=100`, `GOMEMLIMIT=12500MiB` | 2,75 GiB | 5,13 GiB | 151 s |
+  | neu, `GOGC=50` | 2,71 GiB | 4,17 GiB | 177 s |
+  | neu, `GOGC=25` | 2,46 GiB | 3,36 GiB | 187 s |
+  | neu, `GOGC=100`, `GOMEMLIMIT=3500MiB` | 2,75 GiB | 3,43 GiB | 154 s |
+
+  Für oepnv.net mit 31 Tagen: `FS_AUSKUNFT_GOMEMLIMIT=4800MiB` und `FS_AUSKUNFT_SPEICHER=6g` (die Vorgaben in
+  `compose.yml`) statt 12,5 GiB und 16g. Geschätzt, nicht gemessen: 31 statt 20 Tage legen rund 0,7 GB zu (rund
+  60 MB je Tag), dazu Gleis- und Straßenwege (121 MiB) und die Zwischenspeicher bis zu ihren Grenzen; der lebende
+  Heap liegt dann bei rund 3,7 GB. Steigt er über `GOMEMLIMIT`, räumt Go häufiger auf (höchstens die Hälfte der
+  Rechenzeit), bis `FS_AUSKUNFT_SPEICHER` erreicht ist; der Wächter meldet vorher 85 % der Grenze.
 - Prüfung der Suche nur am internen Port: `/debug/fahrt?tag=2026-10-06&linie=ICE%2018&halt=Hamburg` zeigt je
   Halt Soll, Ist und „bedient“, wie die Suche sie sieht; `/debug/zugang?ort=Hamburg%20Hbf` die Halte, mit
   denen Start oder Ziel beginnen, samt Fußwegen.
@@ -843,14 +873,14 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
   nach erster Abfahrt und merkt sich je Bahnhof die Muster, die ihn bedienen; ob eine Fahrt an einem Tag verkehrt,
   sagt eine Bitliste je Tag. Die Tafel fragt so nur die Fahrten, die den Bahnhof im Fenster bedienen können, die Karte
   nur die Fahrten im Zeitfenster (ohne Echtzeit nur mit ihren Sollzeiten, mit Echtzeit um `verspaetung_puffer`
-  erweitert). Gemessen am 17.12.2026 mit dem Fahrplan `bf24126e783ea339` (294.000 Muster): Tafel 221–242 ms →
-  1,4–3,7 ms, Kartenlage für ganz Deutschland 434 → 267 ms. Speicher: 50 MiB für den Index, 0,43 MiB je Tag;
+  erweitert). Gemessen am 17.12.2026 mit dem Fahrplan `bf24126e783ea339` (294.000 Muster): Tafel mit der Echtzeit
+  des 15.12. 323–340 ms → 0,9–3,2 ms, Kartenlage für ganz Deutschland 830 → 766 ms. Speicher: 50 MiB für den Index, 0,43 MiB je Tag;
   gebaut in rund 1,3 s neben den Fußwegen. Antworten mit und ohne Index sind gleich (3.606 Tafeln, Kartenlagen,
   Fahrten an Halten und Reisen auf aufgenommenen Daten, `TestAufnahmeMusterIndexGleich`).
 - Verbindungssuche (seit Version 0.3.20): Auch die Suche nimmt ihre Fahrten aus dem Musterindex. Der Korridor
   (`auskunft.korridor_faktor`) wird je Muster statt je Fahrt geprüft und für dasselbe Paar von Start und Ziel nur
   einmal gebaut; Halte weit nördlich oder südlich fallen ohne die volle Rechnung heraus. Gemessen am 17.12.2026 auf
-  aufgenommenen Daten (Kassel Hbf → Göttingen, 15.12. 8 Uhr): 1,37 s → 0,16 s je Reise, gleiche Antworten für 40 Reisen
+  aufgenommenen Daten (Kassel Hbf → Göttingen, 15.12. 8 Uhr, mit Echtzeit): 1,08 s → 0,14 s je Reise, gleiche Antworten für 40 Reisen
   (`TestAufnahmeReisenGleich`).
 - Ein Tag, der nicht im Speicher liegt, kommt aus seiner Tagesdatei (0,2 bis 0,7 s) und nur ohne Datei aus ClickHouse
   (rund 15 s); Tagesdateien bleiben `auskunft.tag_dateien_tage` (35) Tage liegen. Länger dauert eine Reise nur für
@@ -1081,7 +1111,7 @@ Danach `http://127.0.0.1:18082/` öffnen.
 | Pfad | Liefert |
 |---|---|
 | `/karte/konfig` | Grundkarte, Bibliothek, Zoomstufen, Zeitfenster, Verkehrsmittel |
-| `/karte/lage?zeit&wissen=ist\|stand&verkehr&rahmen` | Halte und Abschnitte als GeoJSON |
+| `/karte/lage?zeit&wissen=ist\|stand&verkehr&rahmen` | `summe` (Ankünfte, Ausfälle, Ankünfte mit Echtzeit, mittlere Verspätung in min, Halte, Abschnitte) über den ganzen Rahmen; nur mit `rahmen` dazu Halte und Abschnitte darin als GeoJSON, je höchstens `karte_max_objekte` (5000), die mit den meisten Fahrten zuerst. Ohne `rahmen` gilt ganz Deutschland und die Antwort enthält nur die Summe (seit Version @@VERSION@@; vorher 11,8 MB GeoJSON) |
 | `/karte/halt?id&zeit&wissen&verkehr` | Fahrten eines Halts im Zeitfenster, mit Durchfahrten (`durchfahrt: true`), höchstens `karte_halt_max_fahrten` |
 | `/karte/baustellen?zeit&rahmen&linien=0\|1` | Autobahn-Ereignisse im Stand des Zeitpunkts, aus `autobahn_ereignis` |
 | `/karte/baustelle?id&zeit` | ein Autobahn-Ereignis mit Beschreibung und Linie |
@@ -1089,12 +1119,12 @@ Danach `http://127.0.0.1:18082/` öffnen.
 
 - Antworten der Karte gehen kompakt und, wenn der Browser es annimmt, gzip-gepackt raus.
   `/karte/lage` nutzt kurze Schlüssel ohne Namen (Legende in `/karte/konfig` unter
-  `schluessel`); Namen liefert `/karte/namen?ids=…` beim Klick.
+  `schluessel`); Namen liefert `/karte/namen?ids=…` beim Klick. Abschnitte nennen die Zahl der durchfahrenen Bahnhöfe
+  (`u`), ihre Kennungen nicht mehr (früher `p`).
 - Tages-Speicher: Die Auskunft hält höchstens `tage_im_speicher` Tage und
   `echtzeit_max_aenderungen` Änderungen (Vorgabe 100 Mio., rund 16 Byte je Änderung);
   darüber weicht der am längsten ungenutzte Tag. Die Karte lädt nur Tage, deren
-  Fahrten das Zeitfenster erreichen. Speicher des Dienstes: `FS_AUSKUNFT_SPEICHER`
-  und `FS_AUSKUNFT_GOMEMLIMIT` (auf der VM 16g und 14GiB).
+  Fahrten das Zeitfenster erreichen. Speicher des Dienstes: siehe „Auskunft“, Punkt Speicher.
 - Geschwindigkeit: Eine Kartenlage rechnet auf `karte_rechenkerne` Kernen (compose
   gibt `auskunft` 4 Kerne, `FS_AUSKUNFT_CPUS`). `vorladen` holt beim Start die Tage,
   die die Karte für „jetzt“ braucht. Lagen gelten wie Daten von heute, bis ihr Zeitfenster samt

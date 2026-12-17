@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/oepnvnet/server/internal/zwischenspeicher"
 )
 
 // Verkehrsklasse fasst route_type für die Karte zusammen: zug, sbahn, stadtbahn, bus, faehre, sonst.
@@ -67,6 +69,7 @@ type kartenSchluessel struct {
 	zeit    int64
 	ist     bool
 	verkehr string
+	rahmen  [4]float64 // leer: ganz Deutschland
 }
 
 type kartenSpeicher struct {
@@ -74,8 +77,19 @@ type kartenSpeicher struct {
 	p     *Fahrplan
 	netz  *Streckennetz
 	gleis *gleisStrecken
-	lagen map[kartenSchluessel]*Kartenlage
-	reihe []kartenSchluessel
+	// berechnete Lagen je Minute, Wissen und Verkehr, begrenzt nach Bytes (auskunft.karte_zwischenspeicher_mb)
+	lagen *zwischenspeicher.Speicher[kartenSchluessel, *Kartenlage]
+}
+
+// groesse schätzt den Speicher einer Lage: je Halt Eintrag und Zähler, je Abschnitt Eintrag, Zähler und die Map der
+// Linien. Abgeglichen am 17.12.2026 mit dem Heap echter Lagen: ganz Deutschland mit 308.000 Halten und 284.000
+// Abschnitten 81,8 MB (geschätzt 86), nur Züge und S-Bahnen mit 6.900 Halten 2,0 MB (geschätzt 2,2).
+func (k *Kartenlage) groesse() int64 {
+	n := int64(len(k.halte))*80 + int64(len(k.kanten))*200
+	for _, x := range k.kanten {
+		n += int64(len(x.linien)) * 16
+	}
+	return n
 }
 
 // streckennetz liefert das Netz des Fahrplans, einmal je Fahrplan gebaut.
@@ -83,7 +97,8 @@ func (a *Auskunft) streckennetz(p *Fahrplan) *Streckennetz {
 	a.karte.mu.Lock()
 	defer a.karte.mu.Unlock()
 	if a.karte.p != p {
-		a.karte.p, a.karte.lagen, a.karte.reihe, a.karte.netz = p, map[kartenSchluessel]*Kartenlage{}, nil, nil
+		a.karte.p, a.karte.netz = p, nil
+		a.karte.lagen.Leere()
 	}
 	if a.karte.netz == nil && len(a.e.KarteStreckeKlassen) > 0 {
 		a.karte.netz = NeuesStreckennetz(p, a.e.KarteStreckeKlassen, float64(a.e.KarteStreckeAb), a.e.KarteStreckeUmweg)
@@ -119,7 +134,8 @@ func (a *Auskunft) kartenTage(p *Fahrplan, t time.Time) []Datum {
 // kartenFahrten ruft f für jede Fahrt im Fenster auf, die zu den gewählten Verkehrsklassen passt.
 // Mit arbeiter > 1 laufen die Aufrufe auf so vielen Goroutinen; w ist die Nummer der Goroutine,
 // damit f ohne Sperren je Goroutine eigene Ergebnisse sammeln kann.
-func (a *Auskunft) kartenFahrten(ctx context.Context, p *Fahrplan, t time.Time, ist bool, verkehr map[string]bool, arbeiter int, f func(w int, basis int64, fahrt int32, l *Lage, von, bis int64)) error {
+// muster (nil: alle) beschränkt auf markierte Muster des Index.
+func (a *Auskunft) kartenFahrten(ctx context.Context, p *Fahrplan, t time.Time, ist bool, verkehr map[string]bool, arbeiter int, muster []bool, f func(w int, basis int64, fahrt int32, l *Lage, von, bis int64)) error {
 	halb := int64(a.e.KarteFenster.D().Seconds() / 2)
 	von, bis := t.Unix()-halb, t.Unix()+halb
 	wissen := uint32(t.Unix())
@@ -141,7 +157,7 @@ func (a *Auskunft) kartenFahrten(ctx context.Context, p *Fahrplan, t time.Time, 
 		basis := tag.Basis(p.Zone)
 		fahrten := p.Aktiv(tag)
 		if idx := p.index(); idx != nil { // nur Fahrten, die im Fenster unterwegs sein können; Reihenfolge wie Aktiv
-			kandidaten := ordneTagFahrten(idx.fahrtenImFenster(p, tag, basis, von, bis, puffer, p.aktivBits(tag), z.HatEchtzeit, nil, nil))
+			kandidaten := ordneTagFahrten(idx.fahrtenImFenster(p, tag, basis, von, bis, puffer, p.aktivBits(tag), z.HatEchtzeit, muster, nil))
 			fahrten = make([]int32, len(kandidaten))
 			for i, k := range kandidaten {
 				fahrten[i] = k.fahrt
@@ -176,8 +192,15 @@ func (a *Auskunft) kartenFahrten(ctx context.Context, p *Fahrplan, t time.Time, 
 	return ctx.Err()
 }
 
-// Kartenlage berechnet die Lage für einen Zeitpunkt (zwischengespeichert je Minute).
+// Kartenlage berechnet die Lage für einen Zeitpunkt in ganz Deutschland (zwischengespeichert je Minute).
 func (a *Auskunft) Kartenlage(ctx context.Context, t time.Time, ist bool, verkehr map[string]bool) (*Kartenlage, error) {
+	return a.KartenlageIm(ctx, t, ist, verkehr, nil)
+}
+
+// KartenlageIm berechnet die Lage im Rahmen (w, s, o, n; nil: ganz Deutschland). Sie rechnet nur Fahrten, deren
+// Muster den Rahmen berührt, und zählt nur Halte darin und Abschnitte mit einem Ende darin: Halte, Abschnitte und
+// Summe im Rahmen sind dieselben wie in der Lage für ganz Deutschland.
+func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verkehr map[string]bool, rahmen *[4]float64) (*Kartenlage, error) {
 	a.mu.RLock()
 	p := a.p
 	a.mu.RUnlock()
@@ -191,28 +214,34 @@ func (a *Auskunft) Kartenlage(ctx context.Context, t time.Time, ist bool, verkeh
 		}
 	}
 	sort.Strings(namen)
-	sch := kartenSchluessel{t.Unix() / 60, ist, strings.Join(namen, ",")}
+	sch := kartenSchluessel{zeit: t.Unix() / 60, ist: ist, verkehr: strings.Join(namen, ",")}
+	var muster []bool
+	drin := func(int32) bool { return true }
+	if rahmen != nil {
+		sch.rahmen = *rahmen
+		if idx := p.index(); idx != nil {
+			muster = idx.musterImRahmen(*rahmen)
+		}
+		drin = func(h int32) bool { return imRahmen(p.Halte[h], *rahmen) }
+	}
 	netz := a.streckennetz(p)
 	gleis := a.gleisStreckenVon(p)
 	a.karte.mu.Lock()
-	if a.karte.p == p {
-		if k, ok := a.karte.lagen[sch]; ok {
-			a.karte.mu.Unlock()
-			speicherKarte.Zugriff(true)
-			return k, nil
-		}
-	} else {
-		a.karte.p, a.karte.lagen, a.karte.reihe, a.karte.netz = p, map[kartenSchluessel]*Kartenlage{}, nil, nil
+	if a.karte.p != p {
+		a.karte.p, a.karte.netz = p, nil
+		a.karte.lagen.Leere()
 	}
 	a.karte.mu.Unlock()
-	speicherKarte.Zugriff(false)
+	if k, ok := a.karte.lagen.Hole(sch); ok {
+		return k, nil
+	}
 
 	arbeiter := max(1, a.e.KarteRechenkerne)
 	teile := make([]*Kartenlage, arbeiter)
 	for i := range teile {
 		teile[i] = &Kartenlage{p: p, netz: netz, gleis: gleis, halte: map[int32]*kartenHalt{}, kanten: map[[2]int32]*kartenKante{}}
 	}
-	err := a.kartenFahrten(ctx, p, t, ist, verkehr, arbeiter, func(w int, basis int64, fahrt int32, l *Lage, von, bis int64) {
+	err := a.kartenFahrten(ctx, p, t, ist, verkehr, arbeiter, muster, func(w int, basis int64, fahrt int32, l *Lage, von, bis int64) {
 		k := teile[w]
 		s := p.Start[fahrt]
 		klasse := klassenBit(Verkehrsklasse(p.Linien[p.Fahrten[fahrt].Linie].Typ))
@@ -220,7 +249,7 @@ func (a *Auskunft) Kartenlage(ctx context.Context, t time.Time, ist bool, verkeh
 		for i := range l.Bedient {
 			h := ort(p, p.HaltIdx[s+int32(i)])
 			sollAn := basis + int64(p.An[s+int32(i)])
-			if sollAn >= von && sollAn <= bis {
+			if sollAn >= von && sollAn <= bis && drin(h) {
 				kh := k.halte[h]
 				if kh == nil {
 					kh = &kartenHalt{}
@@ -244,7 +273,7 @@ func (a *Auskunft) Kartenlage(ctx context.Context, t time.Time, ist bool, verkeh
 			}
 			if l.Echtzeit && vorher >= 0 && l.Ab[vorher] >= von && l.Ab[vorher] <= bis { // Abschnitte nur mit Echtzeit
 				hv := ort(p, p.HaltIdx[s+int32(vorher)])
-				if hv != h {
+				if hv != h && (drin(hv) || drin(h)) {
 					sch := [2]int32{min(hv, h), max(hv, h)}
 					kk := k.kanten[sch]
 					if kk == nil {
@@ -270,14 +299,7 @@ func (a *Auskunft) Kartenlage(ctx context.Context, t time.Time, ist bool, verkeh
 	for _, t := range teile[1:] {
 		k.fuegeHinzu(t)
 	}
-	a.karte.mu.Lock()
-	a.karte.lagen[sch] = k
-	a.karte.reihe = append(a.karte.reihe, sch)
-	for len(a.karte.reihe) > a.e.KarteZwischenspeicher {
-		delete(a.karte.lagen, a.karte.reihe[0])
-		a.karte.reihe = a.karte.reihe[1:]
-	}
-	a.karte.mu.Unlock()
+	a.karte.lagen.Lege(sch, k, k.groesse())
 	return k, nil
 }
 
@@ -303,6 +325,43 @@ func (k *Kartenlage) fuegeHinzu(t *Kartenlage) {
 			y.linien[l] += c
 		}
 	}
+}
+
+// KartenSumme fasst eine Lage im Rahmen zusammen: Ankünfte und Ausfälle aller Halte, die mittlere Verspätung der Ankünfte
+// mit Echtzeit und die Zahl der Halte und Abschnitte.
+type KartenSumme struct {
+	Ankuenfte   int64    `json:"ankuenfte"`
+	Ausfaelle   int64    `json:"ausfaelle"`
+	MitEchtzeit int64    `json:"mit_echtzeit"`
+	MittelMin   *float64 `json:"mittel_min"` // nil ohne Echtzeit
+	Halte       int      `json:"halte"`
+	Abschnitte  int      `json:"abschnitte"`
+}
+
+// Summe zählt über alle Halte und Abschnitte im Rahmen (w, s, o, n), ohne Grenze der Objekte.
+func (k *Kartenlage) Summe(rahmen [4]float64) KartenSumme {
+	var s KartenSumme
+	var verspaetung int64
+	for h, x := range k.halte {
+		if !imRahmen(k.p.Halte[h], rahmen) {
+			continue
+		}
+		s.Halte++
+		s.Ankuenfte += int64(x.n)
+		s.Ausfaelle += int64(x.ausfall)
+		s.MitEchtzeit += int64(x.echt)
+		verspaetung += x.summe
+	}
+	for sch := range k.kanten {
+		if imRahmen(k.p.Halte[sch[0]], rahmen) || imRahmen(k.p.Halte[sch[1]], rahmen) {
+			s.Abschnitte++
+		}
+	}
+	if s.MitEchtzeit > 0 {
+		m := runde(float64(verspaetung) / float64(s.MitEchtzeit) / 60)
+		s.MittelMin = &m
+	}
+	return s
 }
 
 func imRahmen(h Halt, r [4]float64) bool {
@@ -395,15 +454,11 @@ func (k *Kartenlage) GeoJSON(rahmen [4]float64, grenze int, stufe int) (map[stri
 				punkte = append(punkte, []float64{rundeGrad(k.p.Halte[h].Lon), rundeGrad(k.p.Halte[h].Lat)})
 			}
 		}
-		ids := make([]string, 0, len(weg))
-		for _, h := range weg {
-			ids = append(ids, k.p.Halte[h].ID)
-		}
 		a, b := k.p.Halte[von], k.p.Halte[nach]
-		// u: Zahl der Bahnhöfe, die die Fahrten ohne Halt durchfahren; p: ihre Kennungen
+		// u: Zahl der Bahnhöfe, die die Fahrten ohne Halt durchfahren
 		kanten = append(kanten, map[string]any{"type": "Feature", "geometry": map[string]any{"type": "LineString", "coordinates": punkte},
 			"properties": map[string]any{"v": a.ID, "w": b.ID, "n": e.x.n, "z": runde(float64(e.x.zuwachs) / float64(e.x.n) / 60),
-				"d": runde(float64(e.x.verspaet) / float64(e.x.n) / 60), "k": e.x.klassen, "u": len(weg), "p": strings.Join(ids, ","), "l": k.linienText(e.x.linien), "g": k.gleis.gleisVerlauf(von, nach, stufe) != nil}})
+				"d": runde(float64(e.x.verspaet) / float64(e.x.n) / 60), "k": e.x.klassen, "u": len(weg), "l": k.linienText(e.x.linien), "g": k.gleis.gleisVerlauf(von, nach, stufe) != nil}})
 	}
 	return map[string]any{"type": "FeatureCollection", "features": halte}, map[string]any{"type": "FeatureCollection", "features": kanten}, alleH, alleK
 }
@@ -437,7 +492,7 @@ func (a *Auskunft) HaltFahrten(ctx context.Context, id string, t time.Time, ist 
 	var liste []HaltFahrt
 	netz := a.streckennetz(p)
 	zh := p.Halte[ziel]
-	err := a.kartenFahrten(ctx, p, t, ist, verkehr, 1, func(_ int, basis int64, fahrt int32, l *Lage, von, bis int64) {
+	err := a.kartenFahrten(ctx, p, t, ist, verkehr, 1, nil, func(_ int, basis int64, fahrt int32, l *Lage, von, bis int64) {
 		s, e := p.Positionen(fahrt)
 		if netz != nil {
 			if x, ok := durchfahrt(p, netz, zh, ziel, fahrt, l, basis, von, bis); ok {

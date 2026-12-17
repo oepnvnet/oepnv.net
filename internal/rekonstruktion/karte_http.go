@@ -100,15 +100,27 @@ func (a *Auskunft) kartenRouten(mux *frische.Mux) {
 			}
 		}
 		start := time.Now()
-		k, err := a.Kartenlage(r.Context(), t, q.Get("wissen") != "stand", verkehrAus(q.Get("verkehr")))
+		var nurRahmen *[4]float64
+		if q.Get("rahmen") != "" {
+			nurRahmen = &rahmen
+		}
+		k, err := a.KartenlageIm(r.Context(), t, q.Get("wissen") != "stand", verkehrAus(q.Get("verkehr")), nurRahmen)
 		if err != nil {
 			a.kartenFehler(w, err)
 			return
 		}
-		zoom, _ := strconv.ParseFloat(q.Get("zoom"), 64)
-		halte, kanten, nh, nk := k.GeoJSON(rahmen, a.e.KarteMaxObjekte, a.gleisStufe(zoom))
-		schreibeKompakt(w, r, http.StatusOK, map[string]any{"zeit": t.In(a.zone).Format(time.RFC3339), "halte": halte, "abschnitte": kanten,
-			"halte_gesamt": nh, "abschnitte_gesamt": nk, "grenze": a.e.KarteMaxObjekte, "millisekunden": time.Since(start).Milliseconds()})
+		// summe gilt für den ganzen Rahmen, auch über die Grenze der Objekte hinaus; Objekte nur mit Rahmen: ganz
+		// Deutschland als GeoJSON waren 11,8 MB (17.12.2026), die Seite braucht dort nur die Summe
+		summe := k.Summe(rahmen)
+		antwort := map[string]any{"zeit": t.In(a.zone).Format(time.RFC3339), "summe": summe, "halte_gesamt": summe.Halte,
+			"abschnitte_gesamt": summe.Abschnitte, "grenze": a.e.KarteMaxObjekte}
+		if q.Get("rahmen") != "" {
+			zoom, _ := strconv.ParseFloat(q.Get("zoom"), 64)
+			halte, kanten, nh, nk := k.GeoJSON(rahmen, a.e.KarteMaxObjekte, a.gleisStufe(zoom))
+			antwort["halte"], antwort["abschnitte"], antwort["halte_gesamt"], antwort["abschnitte_gesamt"] = halte, kanten, nh, nk
+		}
+		antwort["millisekunden"] = time.Since(start).Milliseconds()
+		schreibeKompakt(w, r, http.StatusOK, antwort)
 	})
 	mux.HandleFunc("GET /karte/halt", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
