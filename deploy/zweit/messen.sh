@@ -36,18 +36,19 @@ aufzeichnen() {
 }
 
 auswerten() {
-  local datei=$1 von=${2:-0000} bis=${3:-9999}
-  awk -F'\t' -v von="$von" -v bis="$bis" 'NR>1 && $1>=von && $1<=bis' "$datei" > "$datei.ausschnitt"
-  local n; n=$(wc -l < "$datei.ausschnitt")
+  local datei=$1 von=${2:-0000} bis=${3:-9999} aus
+  aus=$(mktemp)
+  awk -F'\t' -v von="$von" -v bis="$bis" 'NR>1 && $1>=von && $1<=bis' "$datei" > "$aus"
+  local n; n=$(wc -l < "$aus")
   [ "$n" -gt 0 ] || { echo "Keine Zeilen zwischen $von und $bis."; return 1; }
   for spalte in 2:health_ms 3:zahlen_ms; do
-    sort -n -t$'\t' -k"${spalte%%:*}","${spalte%%:*}" "$datei.ausschnitt" | cut -f"${spalte%%:*}" \
+    sort -n -t$'\t' -k"${spalte%%:*}","${spalte%%:*}" "$aus" | cut -f"${spalte%%:*}" \
       | awk -v name="${spalte#*:}" '{v[NR]=$1} END {printf "%-10s p50 %5d  p95 %5d  max %5d  (n=%d)\n", name, v[int(NR*0.5+0.5)], v[int(NR*0.95+0.5)], v[NR], NR}'
   done
   awk -F'\t' '{f+=$4; l+=$5; p+=$6; cl+=$7; cz+=$8; ml+=$9; mz+=$10; if (min=="" || $4<min) min=$4}
     END {printf "Mittel: frei %d MiB (min %d), Last %.2f, Platte %.0f %%, CPU live %.2f / zweit %.2f Kerne, Speicher live %d / zweit %d MiB\n",
-      f/NR, min, l/NR, p/NR, cl/NR, cz/NR, ml/NR, mz/NR}' "$datei.ausschnitt"
-  rm -f "$datei.ausschnitt"
+      f/NR, min, l/NR, p/NR, cl/NR, cz/NR, ml/NR, mz/NR}' "$aus"
+  rm -f "$aus"
 }
 
 case "${1:-}" in
