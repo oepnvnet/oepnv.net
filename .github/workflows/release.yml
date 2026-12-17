@@ -11,7 +11,9 @@
 # Die Läufe dieses Ablaufs warten aufeinander. Mergen mehrere Pull Requests dicht hintereinander, verwirft GitHub wartende Läufe bis auf den
 # neuesten; dessen Version enthält dann auch die Änderungen der übersprungenen Pull Requests, und das Label des neuesten bestimmt die Stufe.
 # Damit der Push nach main durch den Schutz des Zweigs kommt, pusht der Lauf mit einem Deploy-Key (Secret RELEASE_DEPLOY_KEY), der im
-# Regelsatz "main" als Ausnahme steht. GitHub Actions selbst lässt sich bei Repositories ohne Organisation nicht als Ausnahme eintragen.
+# Regelsatz "main" als Ausnahme ("Deploy keys") steht. Die Organisation oepnvnet muss Deploy-Keys erlauben (Einstellung "Allow deploy keys");
+# ist sie aus, deaktiviert GitHub den Key und der Push scheitert mit "Permission ... denied to deploy key". GitHub Actions selbst lässt sich
+# in dieser Organisation (Plan Free) nicht als Ausnahme eintragen.
 # Deploy-Key erneuern: neues Schlüsselpaar erzeugen, den öffentlichen Teil als Deploy-Key mit Schreibrecht eintragen, den privaten als
 # Secret RELEASE_DEPLOY_KEY, den alten Key löschen.
 name: Version vergeben
