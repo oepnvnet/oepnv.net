@@ -27,7 +27,7 @@ services:
       - --storage.tsdb.path=/prometheus
       # Begründung in docs/betrieb.md, Abschnitt „Überwachung“
       - --storage.tsdb.retention.time=${PROMETHEUS_AUFBEWAHRUNG:-90d}
-      - --storage.tsdb.retention.size=${PROMETHEUS_HOECHSTENS:-8GB}
+      - --storage.tsdb.retention.size=${PROMETHEUS_HOECHSTENS:-12GB}
       - --web.external-url=https://prometheus.oepnv.net/
       - --web.listen-address=:9090
     volumes:

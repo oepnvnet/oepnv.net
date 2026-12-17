@@ -13,6 +13,7 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
 | Zugangsdaten | nur in `deploy/.env` (Rechte 600) und im Passwortmanager des Betreibers, nie im Git |
 | Aktualisieren | auf dem Server in `deploy/` `sudo bash aktualisieren.sh` (siehe „Ausrollen und Wächter“) |
 | Oberfläche | `<Daten>/oberflaeche/aktuell`, geholt von `deploy/oberflaeche.sh` (siehe „Oberfläche“) |
+| Eingang, Anmeldung, Überwachung | eigene Compose-Projekte `/opt/oepnv-proxy`, `/opt/oepnv-anmeldung`, `/opt/oepnv-monitoring`, `/opt/oepnv-next` (siehe „Eingang und interne Namen“ und folgende) |
 
 ## Einrichtung auf einem neuen Server
 
@@ -266,6 +267,165 @@ beim ersten Gebrauch.
 
 Neue Quellen, Routen oder Abfragestellen erhöhen die Zahl entsprechend; Pfade, Bahnhöfe, Ströme und Eingaben
 der Besucher nie.
+
+## Eingang und interne Namen
+
+Alle Namen unter oepnv.net zeigen auf einen vorgeschalteten NetBird-Proxy. Er beendet TLS und reicht die Anfragen über
+das VPN an Port 8083 der VM; `oepnv-proxy-eingang.service` lenkt sie auf den Caddy in `/opt/oepnv-proxy`
+(`deploy/proxy`). Der Caddy verteilt nach Namen; jeder Name, der in der Caddyfile nicht steht, geht an die öffentliche
+Seite (Auskunft, Port 8083).
+
+| Name | Ziel | Zugang |
+|---|---|---|
+| auth.oepnv.net | authentik (`/opt/oepnv-anmeldung`) | öffentlich, ist die Anmeldung |
+| next.oepnv.net | neue Oberfläche (`/opt/oepnv-next`) | nur mit Sitzung |
+| grafana.oepnv.net | Grafana (`/opt/oepnv-monitoring`) | nur mit Sitzung, dann Anmeldung per OIDC |
+| prometheus.oepnv.net | Prometheus (`/opt/oepnv-monitoring`) | nur mit Sitzung |
+| status.oepnv.net | Testzeile (zeigt Protokoll und Adresse des Besuchers) | öffentlich |
+
+Die Dienste hängen am Netz des Eingangs (`oepnv-proxy_default`, 172.31.90.0/24) mit festen Adressen ab 172.31.90.10
+und Namen (`oepnv-anmeldung`, `oepnv-prometheus`, `oepnv-grafana`, `oepnv-next`); der Container des Eingangs bleibt
+dabei unverändert. Die Kennzahlen des Eingangs liegen auf Port 2020 (`metrics` in der Caddyfile), erreichbar nur aus
+den Docker-Netzen.
+
+Wege ändern: `deploy/proxy/Caddyfile` bearbeiten, dann auf dem Rechner mit dem Repo
+
+```bash
+bash deploy/anmeldung/eingang-neu-laden.sh
+```
+
+Das Skript prüft, dass https://oepnv.net/ vorher mit 200 antwortet, prüft die neue Datei mit `caddy validate` im
+Container, sichert die laufende als `/opt/oepnv-proxy/Caddyfile.vorher`, schreibt die neue in die bestehende Datei
+(der Container bindet die Datei selbst ein und sähe eine ersetzte nicht) und lädt mit `caddy reload` neu. Danach prüft
+es https://oepnv.net/ und, solange status.oepnv.net die Testzeile zeigt, dass dort die öffentliche Adresse der VM als
+Besucher steht. Misslingt eine Prüfung, schreibt es die gesicherte Datei zurück und lädt erneut. Die letzten zehn
+Stände liegen als `Caddyfile.<Zeitstempel>` daneben. Den Container des Eingangs nie neu starten oder neu erstellen und
+`oepnv-proxy-eingang` nicht anfassen: beides trennt laufende Verbindungen.
+
+## Anmeldung (authentik)
+
+authentik 2026.11 unter auth.oepnv.net, Compose-Projekt `/opt/oepnv-anmeldung` (`deploy/anmeldung`): Server, Worker
+und PostgreSQL 16, seit 2025.10 ohne Redis. Daten unter `/daten/oepnv/anmeldung` (`postgres`, `daten`, `sicherung`).
+
+| Merkmal | Wert |
+|---|---|
+| Grenzen | Server 640 MB/1 Kern, Worker 512 MB/1 Kern, PostgreSQL 256 MB/0,5 Kern; Wurzel nur lesbar, alle Fähigkeiten entzogen; Protokolle 3 × 10 MB je Container |
+| Einrichtung | Blueprint `deploy/anmeldung/blueprints/oepnv.yaml`; der Worker wendet ihn beim Start und bei jeder Änderung an |
+| Benutzer | `akadmin` (Notfall), `linus`; Gruppe „oepnv Admins“ (Administratoren von authentik und Grafana) |
+| Anwendungen | Grafana (OIDC), Grafana Zugang, Prometheus und next (Proxy-Provider, forward_auth im Eingang über den eingebauten Outpost); Zugang nur für „oepnv Admins“ |
+| Zugangsdaten | `/opt/oepnv-anmeldung/.env` (Rechte 600); Vorlage `.env.beispiel` nennt die Einträge im Passwortmanager |
+| Mail | nicht eingerichtet: kein Zurücksetzen des Kennworts per Mail, keine Einladungen. Ein vergessenes Kennwort setzt ein Administrator in der Oberfläche (Verzeichnis > Benutzer) |
+
+Hinter zwei Proxys: authentik vertraut nur dem Eingang (`AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS` 172.31.90.0/24) und
+übernimmt von ihm Host, `X-Forwarded-Proto` und `X-Forwarded-For`, die der Eingang vom NetBird-Proxy unverändert
+weiterreicht. So zeigen alle Weiterleitungen auf `https://auth.oepnv.net`, und die Ereignisse nennen die Adresse des
+Besuchers.
+
+Neue Benutzer müssen ihr Kennwort bei der ersten Anmeldung ändern, wenn sie das Attribut `passwort_aendern: true`
+tragen: der Ablauf `default-authentication-flow` zeigt dann nach der Kennwortabfrage das Formular
+`oepnv-passwort-erstwechsel`, das neue Kennwort schreibt `default-password-change-write`, und ein verstecktes Feld
+setzt das Attribut zurück. `linus` bekommt das Attribut beim Anlegen. Der Blueprint legt `linus` nur einmal an
+(`state: created`) und überschreibt sein Kennwort danach nie.
+
+Ein weiterer Name hinter der Anmeldung: im Blueprint einen Proxy-Provider (`mode: forward_single`, `external_host`),
+eine Anwendung mit Bindung an „oepnv Admins“ und den Provider beim eingebauten Outpost eintragen; in der Caddyfile den
+Block wie bei Prometheus (`route { import anmeldung; reverse_proxy … }`).
+
+```bash
+bash deploy/anmeldung/ausrollen.sh                       # Dateien kopieren, Abbilder nach Digest, starten, prüfen
+ssh oepnv sudo bash /opt/oepnv-anmeldung/zurueck.sh      # Stand vor dem letzten Ausrollen
+```
+
+`ausrollen.sh` sichert vor jeder Änderung die Datenbank nach `sicherung/vor-ausrollen.sql.gz` und die Dateien nach
+`/opt/oepnv-anmeldung/vorher`; es endet mit Fehler, wenn Server, Worker oder Datenbank nicht gesund werden oder
+authentik dem Eingang nicht antwortet. `zurueck.sh` stellt die Dateien wieder her und spielt die Datenbank nur ein,
+wenn das letzte Ausrollen das Abbild gewechselt hat (eine neue Fassung baut die Datenbank um). Neue Fassung: Tag und
+Digest in `compose.yml` ändern (`docker buildx imagetools inspect ghcr.io/goauthentik/server:<Fassung>`).
+
+## next.oepnv.net
+
+Vorläufig, bis der zweite Stapel läuft: Compose-Projekt `/opt/oepnv-next` (`deploy/next`) mit einem Caddy (128 MB,
+0,5 Kern, Wurzel nur lesbar). Er liefert die neue Oberfläche aus `/daten/oepnv/next/oberflaeche/aktuell` und reicht
+die Datenwege an den öffentlichen Port der laufenden Auskunft (`auskunft:8083` im Netz `deploy_default`), dasselbe
+Ziel wie der allgemeine Weg im Eingang. `X-Forwarded-For` und `X-Real-Ip` gehen unverändert durch; Zählung und
+Länder-Sperre der Auskunft sehen den Besucher wie auf oepnv.net. Besuche auf next zählen deshalb in der Statistik der
+öffentlichen Seite mit.
+
+- Datenwege: allein in `deploy/next/Caddyfile` (`@daten`), abgeleitet aus `DATEN` in `vite.config.js` der Oberfläche
+  und den öffentlichen Routen der Auskunft. Jeder andere Weg bekommt `index.html` (die Oberfläche liest den Weg selbst).
+- Zwischenspeicher: Dateien unter `/assets/` `public, max-age=31536000, immutable`, alles andere `no-cache`.
+- Oberfläche: der Timer `oepnv-next-oberflaeche` startet alle 5 Minuten `/opt/oepnv-next/oberflaeche.sh`. Es fragt
+  GitHub nach dem neuesten Release von oepnvnet/frontend und lädt nur bei einem neuen. `frontend.tar.gz` wird neben
+  den aktuellen Stand entpackt, die Platzhalter `%%…%%` in `index.html` gesetzt (Adresse https://next.oepnv.net),
+  dann zeigt `aktuell` in einem Schritt auf den neuen Stand. Der vorige Stand bleibt liegen.
+
+```bash
+bash deploy/next/ausrollen.sh                      # Dateien, Timer, Oberfläche, Container, Prüfung
+ssh oepnv sudo bash /opt/oepnv-next/zurueck.sh     # Container und Caddyfile vor dem letzten Ausrollen
+ssh oepnv journalctl -u oepnv-next-oberflaeche     # was der Timer geholt hat
+```
+
+Sobald der zweite Stapel läuft, zeigt der Block `@next` in `deploy/proxy/Caddyfile` statt auf `oepnv-next:8080` auf
+dessen Auskunft, die den Ordner der Oberfläche selbst ausliefert; danach `/opt/oepnv-next` mit
+`docker compose down` abbauen und den Timer abschalten (`systemctl disable --now oepnv-next-oberflaeche.timer`).
+
+## Überwachung
+
+Compose-Projekt `/opt/oepnv-monitoring` (`deploy/monitoring`), Daten unter `/daten/oepnv/monitoring`.
+
+| Dienst | Aufgabe | Grenze | Weg |
+|---|---|---|---|
+| Prometheus 3.17 | sammelt alle 15 s | 1 GB, 1 Kern | Netze `deploy_default`, `oepnv-zweit`, Eingang (172.31.90.11) |
+| Grafana 13.4 | Dashboards | 384 MB, 1 Kern | Eingang (172.31.90.12) |
+| node_exporter | Werte der VM | 128 MB, 0,25 Kern | Netz des Hosts, hört nur auf 172.31.91.1:9100 |
+| cAdvisor | Werte je Container | 128 MB, 0,25 Kern | eigenes Netz |
+
+Was Prometheus liest (`deploy/monitoring/prometheus/prometheus.yml`):
+
+- Sammler, Verarbeiter und Auskunft beider Stapel über die Netze der Stapel unter den Namen ihrer Container, mit dem
+  Label `stack` (`live` für `deploy`, `zweit` für `oepnv-zweit`). Der laufende Stapel meldet nur die älteren
+  Kennzahlen; Tafeln mit den neuen Namen bleiben bei `live` leer.
+- ClickHouse des zweiten Stapels über seinen eingebauten Endpunkt (Port 9363), nur die Werte des Dashboards. Der
+  laufende ClickHouse fehlt: sein eingebauter Endpunkt verlangt eine Änderung an seiner Konfiguration, und der einzige
+  nur lesende Benutzer (`editor`) darf die Systemtabellen nicht lesen. Seine Rechenzeit, seinen Speicher und seine
+  Plattenzugriffe zeigt cAdvisor, die Dauer der Abfragen die Go-Dienste.
+- Eingang (Caddy, Port 2020), VM, Container; von authentik, Prometheus und Grafana nur je ein paar Werte (zusammen
+  sparen die Filter rund 6 500 Reihen).
+
+Dashboards (Startseite ist „VM“): Aufzeichnung je Quelle, Verarbeitung, Öffentliche Seite,
+ClickHouse, VM, Eingang. Sie stehen als JSON in `deploy/monitoring/grafana/dashboards` und lassen sich in Grafana nicht
+speichern: ändern im Repo, dann ausrollen. Bei den Dashboards der Stapel wählt „Stapel“ zwischen live und zweit.
+
+Anmeldung: grafana.oepnv.net steht hinter forward_auth wie Prometheus, ohne Sitzung kommt nichts von Grafana an.
+Danach meldet Grafana selbst per OIDC bei authentik an (`generic_oauth`, kein Anmeldeformular, keine Basic-Auth, kein
+anonymer Zugang). Mitglieder von „oepnv Admins“ werden Grafana-Administratoren, alle anderen kommen nicht hinein.
+Benutzer ohne Mailadresse in authentik bekommen in Grafana `<Name>@auth.oepnv.net`. Der lokale `admin` (Kennwort in
+`.env`) ist nur für den Notfall:
+`docker compose exec grafana grafana cli admin reset-admin-password …` setzt es neu.
+
+Abstand und Aufbewahrung: Prometheus liest alle 15 s, so oft wie cAdvisor die Container misst; kurze Spitzen der
+Auskunft und des Sammlers bleiben so sichtbar, und die Rechenzeit dafür ist kaum messbar (siehe Kosten). Gemessen am
+17.12.2026: 5 600 gespeicherte Reihen (VM 1 800, Container 1 250, Eingang 700, zweiter Stapel ohne Auskunft 700,
+laufender Stapel 230), 375 Proben je Sekunde. Der erste Block (04:35 bis 06:00 UTC) belegt 4,1 MB für 1,85 Mio.
+Proben, 2,2 Byte je Probe samt Index: heute rund 75 MB am Tag. Mit der Auskunft des zweiten Stapels (üblich 4 300
+Reihen) werden es rund 10 000 Reihen und 130 MB am Tag. Prometheus behält 90 Tage, damit der Vergleich der Stapel und
+die Entwicklung über Monate in Grafana bleiben, und höchstens 12 GB, so viel wie 90 Tage bei 130 MB am Tag
+(`PROMETHEUS_AUFBEWAHRUNG`, `PROMETHEUS_HOECHSTENS` in `.env`). Was zuerst erreicht ist, gilt: wächst die Zahl der
+Reihen, kürzt die Grenze die Zeit, statt die Platte zu füllen.
+
+Kosten am 17.12.2026 (cAdvisor, Mittel über 10 Minuten): Überwachung 0,02 Kerne und 315 MB (Grafana 214, Prometheus
+67, cAdvisor 23, node_exporter 11), authentik 0,03 Kerne und 527 MB, next 11 MB. cAdvisor allein kostet 0,3 % eines
+Kerns.
+
+```bash
+bash deploy/monitoring/ausrollen.sh                        # Dateien, Abbilder, starten, alle Ziele prüfen
+ssh oepnv sudo bash /opt/oepnv-monitoring/zurueck.sh       # Stand vor dem letzten Ausrollen, Messwerte bleiben
+```
+
+`ausrollen.sh` endet mit Fehler, wenn Prometheus oder Grafana nicht gesund werden oder Prometheus ein Ziel außerhalb
+des zweiten Stapels nicht erreicht; fehlende Ziele des zweiten Stapels nennt es nur. Ordner, die in Container
+eingebunden sind (`prometheus`, `grafana`, bei authentik `blueprints`), leeren und füllen die Skripte nur: ein ersetzter
+Ordner bliebe im laufenden Container der alte. Deshalb bindet `compose.yml` immer nur ganze Ordner ein.
 
 ## Verarbeitung in ClickHouse
 
