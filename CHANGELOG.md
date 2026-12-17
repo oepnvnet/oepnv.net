@@ -9,6 +9,8 @@ in Konfiguration, Datenformat oder API.
   `internal/datenbank` gleichzeitig gegen dieselbe Testdatenbank, schlug `TestVerdichtungInRunden` zeitweise fehl
   (lokal 2 von 6 Läufen).
 
+## 0.9.1 (17.12.2026)
+
 ## 0.9.0 (17.12.2026)
 
 - Die Seiten `/zug/<Name>`, `/linie/<Name>` und `/karte` der Oberfläche bekommen `index.html` mit eigenem Titel,
