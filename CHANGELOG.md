@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.7.0 (17.12.2026)
+
 - `/muster/anlagen` nennt für Aufzüge und Rolltreppen, die am Ende des Zeitraums stehen, den Beginn des laufenden
   Ausfalls (`seit`, `seit_beginn`), wie `/muster/anlagen/lage`.
 
