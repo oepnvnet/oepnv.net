@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.16 (17.12.2026)
+
 - Der Faktenschreiber baut die verdichteten Tabellen (`ankunft_tag`, `ankunft_linie`, `ankunft_bahnhof`) nicht mehr nach
   jeder Runde für jeden offenen Tag aus `ankunft FINAL` neu, sondern rechnet nur die Zeilen der Runde ein und legt einen
   Tag zusammen, sobald er auf das Doppelte gewachsen oder abgeschlossen ist. Gemessen an einem Tag: 153 s statt 3.422 s
