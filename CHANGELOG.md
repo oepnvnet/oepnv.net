@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.22 (17.12.2026)
+
 - Vorbereitet, nicht in Betrieb: `deploy/proxy/cache/` mit einem Eingang aus nginx, der die öffentliche Seite nach den
   Köpfen der Auskunft zwischenspeichert (veraltete Antworten während des Erneuerns, 304 zur Auskunft, getrennte gepackte
   Formen, höchstens 2 GB auf einem Volume) und Namen, Anmeldung und `X-Forwarded-For` wie der bisherige Eingang
