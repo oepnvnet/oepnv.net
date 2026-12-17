@@ -141,7 +141,7 @@ func (a *Auskunft) kartenFahrten(ctx context.Context, p *Fahrplan, t time.Time, 
 		basis := tag.Basis(p.Zone)
 		fahrten := p.Aktiv(tag)
 		if idx := p.index(); idx != nil { // nur Fahrten, die im Fenster unterwegs sein können; Reihenfolge wie Aktiv
-			kandidaten := ordneTagFahrten(idx.fahrtenImFenster(p, tag, basis, von, bis, puffer, p.aktivBits(tag), z.HatEchtzeit, nil))
+			kandidaten := ordneTagFahrten(idx.fahrtenImFenster(p, tag, basis, von, bis, puffer, p.aktivBits(tag), z.HatEchtzeit, nil, nil))
 			fahrten = make([]int32, len(kandidaten))
 			for i, k := range kandidaten {
 				fahrten[i] = k.fahrt

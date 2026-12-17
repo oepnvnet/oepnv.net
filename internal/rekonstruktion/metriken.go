@@ -44,9 +44,10 @@ var (
 	tagLadenDatei      = metrikTagLaden.WithLabelValues("datei")
 	tagLadenClickHouse = metrikTagLaden.WithLabelValues("clickhouse")
 
-	speicherTage        = zwischenspeicher.Neu("tage")
-	speicherKarte       = zwischenspeicher.Neu("karte")
-	speicherReiseZeiten = zwischenspeicher.Neu("reise_zeiten")
+	speicherTage         = zwischenspeicher.Neu("tage")
+	speicherKarte        = zwischenspeicher.Neu("karte")
+	speicherReiseZeiten  = zwischenspeicher.Neu("reise_zeiten")
+	speicherReiseEinzeln = zwischenspeicher.Neu("reise_einzeln")
 
 	reiseTageWartend atomic.Int64 // Tage von /reise/zeiten, die auf einen Platz unter reise_zeiten_gleichzeitig warten
 )

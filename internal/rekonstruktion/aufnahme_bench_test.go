@@ -306,3 +306,34 @@ func BenchmarkAufnahmeFahrplanDatei(b *testing.B) {
 		b.ReportMetric((time.Since(start) - lesen - netz).Seconds(), "s_index")
 	}
 }
+
+// TestAufnahmeReisenGleich vergleicht Reisen (Soll, realistisch, rückblickend) mit und ohne Musterindex.
+func TestAufnahmeReisenGleich(t *testing.T) {
+	a := aufnahmeAuskunft(t)
+	paare := [][2]string{{"Kassel Hbf", "Göttingen"}, {"Hamburg Hbf", "Berlin Hbf"}, {"Köln Hbf", "Frankfurt (Main) Hbf"},
+		{"München Hbf", "Augsburg Hbf"}, {"Leipzig Hbf", "Dresden Hbf"}, {"Hannover Hbf", "Bremen Hbf"}, {"Stuttgart Hbf", "Ulm Hbf"},
+		{"Kiel Hbf", "Lübeck Hbf"}, {"Göttingen", "Kassel-Wilhelmshöhe"}, {"Berlin Hbf", "Potsdam Hbf"}}
+	zeiten := []string{"2026-12-14 06:30", "2026-12-15 08:00", "2026-12-15 17:45", "2026-12-15 23:30"}
+	reise := func(aus bool, von, nach string, ab time.Time) string {
+		musterIndexAus = aus
+		defer func() { musterIndexAus = false }()
+		ant, err := a.Reise(context.Background(), von, nach, ab)
+		if err != nil {
+			return err.Error()
+		}
+		b, _ := json.Marshal(ant)
+		return string(b)
+	}
+	n := 0
+	for _, z := range zeiten {
+		ab := aufnahmeZeit(t, a, z)
+		for _, p := range paare {
+			alt, neu := reise(true, p[0], p[1], ab), reise(false, p[0], p[1], ab)
+			if alt != neu {
+				t.Fatalf("%s → %s um %s:\nohne Index %.800s\nmit Index  %.800s", p[0], p[1], z, alt, neu)
+			}
+			n++
+		}
+	}
+	t.Logf("%d Reisen gleich", n)
+}

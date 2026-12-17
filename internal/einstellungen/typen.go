@@ -500,6 +500,7 @@ type Auskunft struct {
 	ReiseZeitenAufbewahrung Dauer    `toml:"reise_zeiten_aufbewahrung"`    // gespeicherte Reisezeiten und gefragte Strecken bleiben so lange; nachts ergänzt werden nur Strecken, die in dieser Zeit gefragt wurden
 	ReiseZeitenNachtStunde  int      `toml:"reise_zeiten_nacht_stunde"`    // zu dieser Stunde (Ortszeit) ergänzt die Auskunft gefragte Strecken um neue Tage und räumt ab; -1 schaltet das ab
 	ReiseZeitenSpeicher     int      `toml:"reise_zeiten_speicher"`        // so viele Ergebnisse (Paar × Tag) hält der Zwischenspeicher
+	ReiseEinzelnSpeicherMB  int      `toml:"reise_einzeln_speicher_mb"`    // Antworten von /reise/einzeln über abgeschlossene Tage, höchstens so viele MB; 0: aus
 	ReiseZeitenAuftraege    int      `toml:"reise_zeiten_auftraege"`       // so viele verschiedene Rechnungen laufen höchstens zugleich; gleiche Anfragen teilen sich eine
 	ReiseZeitenFrist        Dauer    `toml:"reise_zeiten_frist"`           // eine Rechnung endet spätestens nach dieser Zeit, auch ohne Verbindung zur Seite
 	ReiseZeitenNachlauf     Dauer    `toml:"reise_zeiten_nachlauf"`        // so lange bleibt eine fertige Rechnung abrufbar, etwa nach einem Abbruch der Verbindung
