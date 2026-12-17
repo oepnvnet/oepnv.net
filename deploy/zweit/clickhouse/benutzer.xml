@@ -1,0 +1,18 @@
+<!-- Benutzer der ClickHouse des zweiten Stapels. Das Kennwort kommt aus der Umgebung (CLICKHOUSE_PASSWORT in
+     /opt/oepnv-zweit/.env), nie aus einer Datei im Repository. access_management erlaubt der Auskunft, den nur
+     lesenden Benutzer des Abfrage-Editors anzulegen. Den Benutzer default ohne Kennwort gibt es hier nicht. -->
+<clickhouse>
+    <users>
+        <default remove="1"/>
+        <fahrtenschreiber>
+            <password from_env="CLICKHOUSE_PASSWORT"/>
+            <networks>
+                <ip>::/0</ip>
+            </networks>
+            <profile>default</profile>
+            <quota>default</quota>
+            <access_management>1</access_management>
+            <named_collection_control>1</named_collection_control>
+        </fahrtenschreiber>
+    </users>
+</clickhouse>

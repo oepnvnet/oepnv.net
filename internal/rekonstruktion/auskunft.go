@@ -128,41 +128,19 @@ func (a *Auskunft) Aktualisiere(ctx context.Context) error {
 	a.mu.RUnlock()
 	if alt == nil || alt.Version != v {
 		start := time.Now()
-		a.log.Info("Fahrplan wird geladen", "quelle", a.e.FahrplanQuelle, "version", v)
-		p, err := a.q.LadeFahrplan(ctx, a.e.FahrplanQuelle, v, a.zone)
-		if err != nil {
-			a.setzeFehler(err)
-			return err
-		}
-		if a.e.LinienOhneGleis && a.e.KarteStreckenDatei != "" {
-			if d, err := gleise.LiesDateiStrecken(a.e.KarteStreckenDatei); err == nil {
-				a.log.Info("Linien ohne Gleis mit neuem Typ geführt (linien_ohne_gleis der Streckendatei)", "linien", p.SetzeTypen(d.LinienOhneGleis), "in_datei", len(d.LinienOhneGleis))
+		p, ausDatei := a.ladeFahrplanDatei(v)
+		if !ausDatei {
+			a.log.Info("Fahrplan wird geladen", "quelle", a.e.FahrplanQuelle, "version", v)
+			if p, err = a.ladeFahrplan(ctx, v); err != nil {
+				a.setzeFehler(err)
+				return err
 			}
 		}
-		if flach := p.MarkiereOhneSollzeiten(a.e.SollzeitenMindesthalte); flach > 0 {
-			if sq, ok := a.q.(sollQuelle); ok && len(a.e.SollzeitenErsatz) > 0 {
-				beginn := time.Now()
-				ersetzt, err := ErsetzeSollzeiten(ctx, p, sq, a.e.SollzeitenErsatz, a.echtzeit.Regeln, int32(a.e.SollzeitenToleranz.D().Seconds()), a.e.SollzeitenAnteil)
-				if err != nil {
-					a.log.Warn("Sollzeiten aus auskunft.sollzeiten_ersatz nicht übernommen; die Fahrten bleiben ohne Sollzeiten", "fehler", err)
-				}
-				a.log.Info("Sollzeiten übernommen", "quellen", a.e.SollzeitenErsatz, "fahrten", ersetzt, "von", flach,
-					"mit_eigenen_positionen", p.eigenePositionen, "sekunden", int(time.Since(beginn).Seconds()))
-			}
-			if rest := p.OhneSollzeiten(); rest > 0 {
-				a.log.Warn("Fahrten ohne verwertbare Sollzeiten (an allen Halten dieselbe Zeit); sie zählen nicht in Pünktlichkeit, Karte und Reisen",
-					"fahrten", rest, "anteil_prozent", 100*rest/max(len(p.Fahrten), 1))
-			}
-		}
-		if iq, ok := a.q.(irisQuelle); ok && len(a.e.IRISGattungen) > 0 {
-			g, err := iq.IRISGattungen(ctx, a.e.IRISGattungen, a.e.IRISGattungenTage)
-			if err != nil {
-				a.log.Warn("Gattungen aus IRIS nicht geladen; Fernverkehrslinien behalten ihre Nummer ohne Gattung", "fehler", err)
-			} else {
-				a.log.Info("Gattungen aus IRIS übernommen", "zugnummern", len(g), "fahrten", p.BenenneNachGattung(g))
-			}
-		}
+		// Musterindex für Tafel, Karte und Suche, bevor die erste Anfrage kommt; neben den Fußwegen gebaut (je rund 1,3 s)
+		indexFertig := make(chan struct{})
+		go func() { p.index(); close(indexFertig) }()
 		n := NeuesNetz(p, a.e)
+		<-indexFertig
 		if a.e.SpeicherZurueckgeben {
 			defer debug.FreeOSMemory() // nach dem Tausch: der alte Fahrplan ist dann frei
 		}
@@ -170,7 +148,10 @@ func (a *Auskunft) Aktualisiere(ctx context.Context) error {
 		a.p, a.n, a.r = p, n, NeuerRouter(p, n, a.e)
 		a.tage, a.genutzt, a.fehler = map[Datum]*Zeitleiste{}, map[Datum]time.Time{}, ""
 		a.mu.Unlock()
-		a.log.Info("Fahrplan geladen", "version", v, "fahrten", len(p.Fahrten), "halte", len(p.Halte), "sekunden", int(time.Since(start).Seconds()))
+		a.log.Info("Fahrplan geladen", "version", v, "fahrten", len(p.Fahrten), "halte", len(p.Halte), "aus_datei", ausDatei, "sekunden", int(time.Since(start).Seconds()))
+		if !ausDatei {
+			a.speichereFahrplan(p)
+		}
 	}
 	a.mu.RLock()
 	p := a.p
@@ -193,6 +174,44 @@ func (a *Auskunft) Aktualisiere(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// ladeFahrplan lädt die Version v aus ClickHouse und bereitet sie vor: Typen der Linien ohne Gleis, Sollzeiten aus
+// auskunft.sollzeiten_ersatz, Gattungen aus IRIS. Das Ergebnis kommt in die Fahrplandatei.
+func (a *Auskunft) ladeFahrplan(ctx context.Context, v string) (*Fahrplan, error) {
+	p, err := a.q.LadeFahrplan(ctx, a.e.FahrplanQuelle, v, a.zone)
+	if err != nil {
+		return nil, err
+	}
+	if a.e.LinienOhneGleis && a.e.KarteStreckenDatei != "" {
+		if d, err := gleise.LiesDateiStrecken(a.e.KarteStreckenDatei); err == nil {
+			a.log.Info("Linien ohne Gleis mit neuem Typ geführt (linien_ohne_gleis der Streckendatei)", "linien", p.SetzeTypen(d.LinienOhneGleis), "in_datei", len(d.LinienOhneGleis))
+		}
+	}
+	if flach := p.MarkiereOhneSollzeiten(a.e.SollzeitenMindesthalte); flach > 0 {
+		if sq, ok := a.q.(sollQuelle); ok && len(a.e.SollzeitenErsatz) > 0 {
+			beginn := time.Now()
+			ersetzt, err := ErsetzeSollzeiten(ctx, p, sq, a.e.SollzeitenErsatz, a.echtzeit.Regeln, int32(a.e.SollzeitenToleranz.D().Seconds()), a.e.SollzeitenAnteil)
+			if err != nil {
+				a.log.Warn("Sollzeiten aus auskunft.sollzeiten_ersatz nicht übernommen; die Fahrten bleiben ohne Sollzeiten", "fehler", err)
+			}
+			a.log.Info("Sollzeiten übernommen", "quellen", a.e.SollzeitenErsatz, "fahrten", ersetzt, "von", flach,
+				"mit_eigenen_positionen", p.eigenePositionen, "sekunden", int(time.Since(beginn).Seconds()))
+		}
+		if rest := p.OhneSollzeiten(); rest > 0 {
+			a.log.Warn("Fahrten ohne verwertbare Sollzeiten (an allen Halten dieselbe Zeit); sie zählen nicht in Pünktlichkeit, Karte und Reisen",
+				"fahrten", rest, "anteil_prozent", 100*rest/max(len(p.Fahrten), 1))
+		}
+	}
+	if iq, ok := a.q.(irisQuelle); ok && len(a.e.IRISGattungen) > 0 {
+		g, err := iq.IRISGattungen(ctx, a.e.IRISGattungen, a.e.IRISGattungenTage)
+		if err != nil {
+			a.log.Warn("Gattungen aus IRIS nicht geladen; Fernverkehrslinien behalten ihre Nummer ohne Gattung", "fehler", err)
+		} else {
+			a.log.Info("Gattungen aus IRIS übernommen", "zugnummern", len(g), "fahrten", p.BenenneNachGattung(g))
+		}
+	}
+	return p, nil
 }
 
 func (a *Auskunft) setzeFehler(err error) {
@@ -356,6 +375,30 @@ func (a *Auskunft) Zustand() Zustand {
 	}
 	sort.Slice(z.Tage, func(i, j int) bool { return z.Tage[i].Datum < z.Tage[j].Datum })
 	return z
+}
+
+// Fehlt nennt, was noch geladen werden muss, bevor die Auskunft Besucher bedienen soll: den Fahrplan und die Echtzeit
+// der Tage, die Karte und Tafel für „jetzt“ brauchen. Leer: bereit.
+func (a *Auskunft) Fehlt() []string {
+	a.mu.RLock()
+	p := a.p
+	a.mu.RUnlock()
+	if p == nil {
+		return []string{"Fahrplan"}
+	}
+	fehlt := []string{}
+	for _, d := range a.kartenTage(p, a.jetzt()) {
+		if p.Gueltig(d) != nil {
+			continue
+		}
+		a.mu.RLock()
+		z := a.tage[d]
+		a.mu.RUnlock()
+		if z == nil {
+			fehlt = append(fehlt, "Echtzeit "+d.String())
+		}
+	}
+	return fehlt
 }
 
 // ParseZeit liest RFC 3339 oder „JJJJ-MM-TT HH:MM“ in Ortszeit.

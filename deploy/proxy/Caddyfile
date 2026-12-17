@@ -88,6 +88,16 @@ Adresse des Besuchers: {client_ip}
 " 200
 	}
 
+	# Bluesky: belegt, dass das Konto zu oepnv.net gehört (Handle @oepnv.net). Nur unter dem Hauptnamen.
+	@bluesky {
+		host oepnv.net
+		path /.well-known/atproto-did
+	}
+	handle @bluesky {
+		header Content-Type "text/plain; charset=utf-8"
+		respond "did:plc:wpyoqq27s7cgp4nhag3mo3db" 200
+	}
+
 	# Alles andere ist die öffentliche Seite
 	handle {
 		reverse_proxy auskunft:8083 {

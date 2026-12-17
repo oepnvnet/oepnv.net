@@ -5,6 +5,68 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.19 (17.12.2026)
+
+- Die Livezahlen (`/start/live`) misst die Auskunft nur noch, solange jemand sie abfragt (neue Einstellung
+  `auskunft.live_ruhe`, Vorgabe 1 Minute), sonst einmal je `auskunft.live_fenster`. Bisher fragte sie ClickHouse rund
+  um die Uhr alle 2 bis 3 Sekunden (1.080 Abfragepaare je Stunde). Die Antwort darf `auskunft.live_takt` lang aus einem
+  Zwischenspeicher kommen.
+
+## 0.3.18 (17.12.2026)
+
+- Neu: zweiter Stapel in `deploy/zweit/` (Compose-Projekt `oepnv-zweit`), der neben dem laufenden auf derselben VM
+  läuft: eigenes Image, eigene ClickHouse mit Prometheus-Endpunkt, eigene Ordner, Ports nur auf 127.0.0.1, Grenzen
+  für CPU und Speicher, nachrangig bei CPU und Speicher. Sein Verarbeiter liest die Rohdaten des laufenden Stapels nur
+  lesend; selbst ruft er nur Quellen, die einen zweiten Abrufer zulassen. `ausrollen.sh` und `zurueck.sh` bringen
+  ihn auf einen Stand und zurück, `vergleich.sh <Tag>` vergleicht Tabellen, Antworten der Auskunft und Rohdaten
+  beider Stapel, `messen.sh` misst, was er den laufenden kostet. Beschreibung in `docs/betrieb.md`, „Zweiter Stapel“.
+- `deploy/oberflaeche.sh` nimmt mit `OBERFLAECHE_ZIEL` einen anderen Zielordner.
+
+## 0.3.17 (17.12.2026)
+
+- Die Bahntafel antwortet in 1,4 bis 3,7 ms statt 0,22 bis 0,24 s (gemessen mit dem Fahrplan vom Dezember 2026), die
+  Kartenlage für ganz Deutschland in 0,27 statt 0,43 s: ein Index nach Haltemuster findet die Fahrten, die einen
+  Bahnhof bedienen oder im Zeitfenster fahren, statt alle Fahrten des Tages durchzugehen. Er belegt 50 MiB.
+
+## 0.3.16 (17.12.2026)
+
+- Der Faktenschreiber baut die verdichteten Tabellen (`ankunft_tag`, `ankunft_linie`, `ankunft_bahnhof`) nicht mehr nach
+  jeder Runde für jeden offenen Tag aus `ankunft FINAL` neu, sondern rechnet nur die Zeilen der Runde ein und legt einen
+  Tag zusammen, sobald er auf das Doppelte gewachsen oder abgeschlossen ist. Gemessen an einem Tag: 153 s statt 3.422 s
+  ClickHouse-Zeit, 34 Mio. statt 378 Mio. geschriebene Zeilen. Die Antworten der Sichten bleiben gleich. Neue
+  Einstellung `editor.verdichten_zusammenfassen` (Vorgabe 2). Beim ersten Start gleicht der Faktenschreiber alle Tage mit
+  `ankunft` ab und baut nur abweichende neu; Tabellen und Spalten ändern sich nicht.
+- `fakten-neu` löscht einen Tag auch aus den verdichteten Tabellen.
+
+## 0.3.15 (17.12.2026)
+
+- Die Auskunft legt den vorbereiteten Fahrplan neben die Tagesdateien (`auskunft.tag_dateien`) und liest ihn nach einem
+  Neustart von dort, solange ClickHouse dieselbe Version nennt: 2,2 s statt 17 bis 23 s, ohne die Abfrage über
+  4,6 GiB. Fahrten findet die Auskunft über ihre trip_id jetzt in einer sortierten Liste statt einer Map (86 MiB
+  weniger: 14 statt 100 MiB).
+- Neu: `GET /bereit` antwortet erst mit 200, wenn Fahrplan und die Echtzeit für „jetzt“ geladen sind. Damit kann ein
+  vorgeschalteter Proxy eine neue Auskunft erst dann bedienen lassen; der Ablauf für ein Aktualisieren ohne
+  Unterbrechung steht in `docs/betrieb.md`.
+
+## 0.3.14 (17.12.2026)
+
+- Neue Einstellung `status.profil` (Vorgabe aus): schaltet `/debug/pprof/` auf der Statusadresse des Sammlers ein, wie
+  `verarbeiter.profil` beim Verarbeiter.
+
+## 0.3.13 (17.12.2026)
+
+## 0.3.12 (17.12.2026)
+
+- Der nächtliche Antwort-Abgleich bricht bei leeren Antworten nicht mehr ab: Eine leere Antwort oder eine Antwort nach
+  einer leeren packt er ohne Bezug. Segmente, die deshalb liegen blieben (etwa `vbn_rt` vom 05.11.2026), legt die
+  nächste Nacht ab (#18).
+
+
+
+## 0.3.11 (17.12.2026)
+
+## 0.3.10 (17.12.2026)
+
 ## 0.3.9 (17.12.2026)
 
 ## 0.3.8 (17.12.2026)

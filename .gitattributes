@@ -1,4 +1,7 @@
+# Alle Textdateien mit LF, auch unter Windows (core.autocrlf): schema.sql wird an ";\n" getrennt, gofmt erwartet LF.
+* text=auto eol=lf
 *.sh text eol=lf
 deploy/systemd/* text eol=lf
 deploy/wachter.beispiel text eol=lf
 bin/* text eol=lf
+internal/e2e/testdata/** -text

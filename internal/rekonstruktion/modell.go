@@ -3,6 +3,7 @@
 package rekonstruktion
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -123,12 +124,15 @@ type Fahrplan struct {
 	Seq     []uint32
 	An, Ab  []int32 // Sekunden ab Mittag minus 12 h des Betriebstags
 
-	fahrtNach map[uint64]int32 // cityHash64(trip_id) → Fahrt
-	fahrtHash []uint64         // Fahrt → cityHash64(trip_id)
+	fahrtHash []uint64 // Fahrt → cityHash64(trip_id)
+	// nachHash: alle Fahrten nach (fahrtHash, Fahrt) sortiert, für FahrtNachHash; 4 Byte je Fahrt statt einer Map
+	// (3,6 Mio. Fahrten: 15 MB statt rund 100 MB, aufgebaut in einem Bruchteil der Zeit)
+	nachHash []int32
 
 	mu             sync.Mutex // schützt aktiv und zeitraum, die bei gleichzeitigen Anfragen entstehen
 	aktiv          map[Datum][]int32
-	ende           map[Datum]int32 // späteste Ankunft der an einem Tag aktiven Fahrten
+	bits           map[Datum]bitListe // aktiv als Bitliste (Musterindex)
+	ende           map[Datum]int32    // späteste Ankunft der an einem Tag aktiven Fahrten
 	ohneSollzeiten int
 	// eigenePositionen: Fahrten, die beim Ersetzen der Sollzeiten eigene Positionen bekamen (geteilter Inhalt,
 	// verschiedener Ersatz)
@@ -137,6 +141,8 @@ type Fahrplan struct {
 	hgUmkreis        float64
 	zeitraum         [2]int32 // früheste Abfahrt, späteste Ankunft aller Fahrten (Sekunden ab Basis)
 	zeitGesetzt      bool
+	idxEinmal        sync.Once
+	idx              *musterIndex // Fahrten nach Haltemuster für Tafel, Karte und Suche (index)
 }
 
 // Zeitraum liefert früheste Abfahrt und späteste Ankunft aller Fahrten (Sekunden ab Basis des
@@ -176,8 +182,14 @@ func (p *Fahrplan) Positionen(f int32) (int32, int32) { return p.Start[f], p.End
 
 // FahrtNachHash findet eine Fahrt über cityHash64 ihrer trip_id.
 func (p *Fahrplan) FahrtNachHash(h uint64) (int32, bool) {
-	f, ok := p.fahrtNach[h]
-	return f, ok
+	i, _ := slices.BinarySearchFunc(p.nachHash, h, func(f int32, h uint64) int { return cmp.Compare(p.fahrtHash[f], h) })
+	if i >= len(p.nachHash) || p.fahrtHash[p.nachHash[i]] != h {
+		return 0, false
+	}
+	for i+1 < len(p.nachHash) && p.fahrtHash[p.nachHash[i+1]] == h { // doppelte trip_id: die letzte Fahrt gilt
+		i++
+	}
+	return p.nachHash[i], true
 }
 
 // TagesEnde liefert die späteste Ankunft (Sekunden ab Basis) der Fahrten, die am Betriebstag d verkehren; ohne
@@ -257,17 +269,39 @@ func (p *Fahrplan) Gueltig(d Datum) error {
 
 // Indexe baut die Nachschlagetabellen nach dem Laden.
 func (p *Fahrplan) Indexe(fahrtHashes []uint64) {
+	p.fahrtHash, p.nachHash = fahrtHashes, sortiereNachHash(fahrtHashes)
+	p.indexeOhneSortieren()
+}
+
+// indexeOhneSortieren baut die Nachschlagetabellen außer nachHash (aus der Fahrplandatei schon geordnet).
+func (p *Fahrplan) indexeOhneSortieren() {
 	p.HaltNach = make(map[string]int32, len(p.Halte))
 	for i, h := range p.Halte {
 		p.HaltNach[h.ID] = int32(i)
 	}
-	p.fahrtNach, p.fahrtHash = make(map[uint64]int32, len(fahrtHashes)), fahrtHashes
-	for f, h := range fahrtHashes {
-		p.fahrtNach[h] = int32(f)
-	}
 	p.mu.Lock()
-	p.aktiv, p.ende, p.zeitGesetzt = nil, nil, false
+	p.aktiv, p.bits, p.ende, p.zeitGesetzt = nil, nil, nil, false
+	p.idxEinmal, p.idx = sync.Once{}, nil // Fahrten oder Halte geändert: der Musterindex entsteht neu
 	p.mu.Unlock()
+}
+
+// sortiereNachHash liefert die Fahrten nach (Hash, Fahrt) geordnet; sortiert werden Paare am Stück, nicht Verweise
+// (3,6 Mio. Fahrten: 0,3 statt 2,7 s).
+func sortiereNachHash(hashes []uint64) []int32 {
+	type paar struct {
+		h uint64
+		f int32
+	}
+	l := make([]paar, len(hashes))
+	for f, h := range hashes {
+		l[f] = paar{h, int32(f)}
+	}
+	slices.SortFunc(l, func(a, b paar) int { return cmp.Or(cmp.Compare(a.h, b.h), cmp.Compare(a.f, b.f)) })
+	aus := make([]int32, len(l))
+	for i, x := range l {
+		aus[i] = x.f
+	}
+	return aus
 }
 
 // Spanne liefert erste Abfahrt und letzte Ankunft (Soll, Sekunden ab Basis) einer Fahrt.

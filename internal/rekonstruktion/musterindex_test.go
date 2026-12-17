@@ -1,0 +1,110 @@
+package rekonstruktion
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/oepnvnet/server/internal/einstellungen"
+)
+
+// TestMusterIndexGleicheAntworten: Tafel, Fahrten am Halt und Kartenlage sind mit und ohne Musterindex gleich, für jeden
+// Bahnhof und Zeitpunkte über den ganzen Testtag (auch über Mitternacht und vor dem ersten Zug).
+func TestMusterIndexGleicheAntworten(t *testing.T) {
+	a := testAuskunft(t)
+	mitEchtzeitF1(t, a)
+	p := a.p
+	// kurze Fenster statt der Vorgaben: sonst überdecken Rückschau und Puffer Fahrten, die früh beginnen und den
+	// Bahnhof erst später erreichen
+	a.e.TafelRueckschau, a.e.TafelNachlauf, a.e.TafelFenster = einstellungen.Dauer(time.Minute), einstellungen.Dauer(time.Hour), einstellungen.Dauer(20*time.Minute)
+	a.e.VerspaetungPuffer, a.e.KarteFenster = einstellungen.Dauer(time.Minute), einstellungen.Dauer(10*time.Minute)
+	// eine Fahrt über Mitternacht und eine Schleife, die denselben Bahnhof zweimal bedient
+	p.FuegeFahrt(Fahrt{ID: "N", Linie: 0, Kalender: 0}, []int32{0, 1, 3}, []uint32{1, 2, 3}, []int32{uhr(23, 50), uhr(24, 10), uhr(24, 40)}, []int32{uhr(23, 50), uhr(24, 10), uhr(24, 40)})
+	p.FuegeFahrt(Fahrt{ID: "S", Linie: 6, Kalender: 0}, []int32{3, 1, 4, 2, 3}, []uint32{1, 2, 3, 4, 5}, []int32{uhr(9, 0), uhr(9, 5), uhr(9, 10), uhr(9, 15), uhr(9, 20)}, []int32{uhr(9, 0), uhr(9, 5), uhr(9, 10), uhr(9, 15), uhr(9, 20)})
+	hashes := make([]uint64, len(p.Fahrten))
+	for i := range hashes {
+		hashes[i] = uint64(1000 + i)
+	}
+	p.Indexe(hashes)
+	antwort := func(aus bool, f func() any) string {
+		musterIndexAus = aus
+		defer func() { musterIndexAus = false }()
+		a.karte.mu.Lock()
+		a.karte.lagen, a.karte.reihe = map[kartenSchluessel]*Kartenlage{}, nil
+		a.karte.mu.Unlock()
+		b, _ := json.Marshal(f())
+		return string(b)
+	}
+	ctx := context.Background()
+	verglichen := 0
+	for min := -60; min <= 26*60; min += 3 {
+		t0 := time.Unix(zeit(p, 0, 0)+int64(min)*60, 0)
+		for _, name := range []string{"Anfang", "Bahnhof", "Christusplatz", "Dorf", "Ecke"} {
+			for _, art := range []string{"ab", "an"} {
+				for _, wissen := range []string{"", "ist", "stand"} {
+					for _, verkehr := range []map[string]bool{nil, verkehrAus("bus")} {
+						f := func() any {
+							tafel, err := a.Bahntafel(ctx, name, t0, art, wissen, verkehr)
+							if err != nil {
+								return err.Error()
+							}
+							return tafel
+						}
+						if alt, neu := antwort(true, f), antwort(false, f); alt != neu {
+							t.Fatalf("Tafel %s %s %s um %s:\nohne Index %s\nmit Index  %s", name, art, wissen, t0.In(a.zone), alt, neu)
+						}
+						verglichen++
+					}
+				}
+			}
+		}
+		for _, ist := range []bool{true, false} {
+			f := func() any {
+				k, err := a.Kartenlage(ctx, t0, ist, verkehrAus(""))
+				if err != nil {
+					return err.Error()
+				}
+				h, kk, nh, nk := k.GeoJSON([4]float64{-180, -90, 180, 90}, 100, 0)
+				return []any{geordnet(h["features"]), geordnet(kk["features"]), nh, nk}
+			}
+			if alt, neu := antwort(true, f), antwort(false, f); alt != neu {
+				t.Fatalf("Karte um %s:\nohne Index %s\nmit Index  %s", t0.In(a.zone), alt, neu)
+			}
+		}
+		for _, id := range []string{"A", "B", "C", "D", "E"} {
+			f := func() any {
+				_, l, err := a.HaltFahrten(ctx, id, t0, true, verkehrAus(""))
+				if err != nil {
+					return err.Error()
+				}
+				return geordnet(l)
+			}
+			if alt, neu := antwort(true, f), antwort(false, f); alt != neu {
+				t.Fatalf("Halt %s um %s:\nohne Index %s\nmit Index  %s", id, t0.In(a.zone), alt, neu)
+			}
+		}
+	}
+	if verglichen < 1000 {
+		t.Fatalf("nur %d Tafeln verglichen", verglichen)
+	}
+}
+
+func TestMusterIndexFindetNurBedienteFahrten(t *testing.T) {
+	p := testPlan(t)
+	x := p.index()
+	orte := x.orteMitNamen(p, "Bahnhof")
+	if len(orte) != 1 || p.Halte[orte[0]].ID != "B" {
+		t.Fatalf("Bahnhof nach Namen: %v", orte)
+	}
+	basis := testTag.Basis(p.Zone)
+	l := x.fahrtenAmOrt(p, orte, testTag, basis, zeit(p, 8, 9), zeit(p, 8, 12), p.aktivBits(testTag), nil)
+	var ids []string
+	for _, k := range ordneTagFahrten(l) {
+		ids = append(ids, p.Fahrten[k.fahrt].ID)
+	}
+	// F1 hält 8:10 an B1, F3 fährt 8:11 an B1 ab; F2 (B2 8:15) und F7 (B2 8:45) liegen außerhalb
+	if len(ids) != 2 || ids[0] != "F1" || ids[1] != "F3" {
+		t.Fatalf("Fahrten an Bahnhof 8:09–8:12: %v", ids)
+	}
+}

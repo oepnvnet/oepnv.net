@@ -1,0 +1,61 @@
+name: E2E
+
+# Ganze Kette mit aufgezeichneten Antworten (internal/e2e): Rohspeicher, Verarbeiter, ClickHouse, Auskunft.
+# Läuft nachts und bei Änderungen am Go-Code, getrennt von test und build.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "internal/**"
+      - "cmd/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/e2e.yml"
+  pull_request:
+    paths:
+      - "internal/**"
+      - "cmd/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/e2e.yml"
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8
+        env:
+          CLICKHOUSE_USER: fahrtenschreiber
+          CLICKHOUSE_PASSWORD: ci-only-for-tests
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "clickhouse-client --user fahrtenschreiber --password ci-only-for-tests --query 'SELECT 1'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      FS_TEST_CLICKHOUSE: localhost:9000
+      FS_TEST_CLICKHOUSE_PASSWORT: ci-only-for-tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: vet
+        run: go vet -tags e2e ./internal/e2e/...
+      - name: e2e
+        run: go test -tags e2e -count=1 -v ./internal/e2e/...

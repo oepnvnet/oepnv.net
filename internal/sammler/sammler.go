@@ -167,7 +167,7 @@ func (s *Sammler) Lauf(ctx context.Context) error {
 		return fmt.Errorf("Statusseite kann %s nicht belegen: %w. status.adresse ändern oder den anderen Dienst auf diesem Port beenden.", s.e.Status.Adresse, err)
 	}
 	srv := &http.Server{
-		Handler:           status.Handler(s.zustand, s.e.Status.GesundNachIntervallen, func() time.Time { return time.Now().UTC() }, s.reg),
+		Handler:           status.Handler(s.zustand, s.e.Status.GesundNachIntervallen, func() time.Time { return time.Now().UTC() }, s.reg, s.e.Status.Profil),
 		ReadHeaderTimeout: s.e.Status.KopfFrist.D(),
 	}
 	go func() {

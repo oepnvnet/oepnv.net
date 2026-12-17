@@ -109,6 +109,8 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
   Antwort-Abgleich abgelegt und geprüft“. Gemessen 09.10.2026 an 40 DELFI-Antworten: 45,0 MB → 8,8 MB (Stufe 12).
   Jede Antwort wird vor dem Ersetzen gegen das Original geprüft; ältere, schon nachverdichtete Segmente wandelt
   der Lauf mit um. Von Hand: `docker compose run --rm sammler antwort-ablegen -quelle delfi_original_rt -tag 2026-10-08`.
+  Eine leere Antwort oder eine Antwort nach einer leeren packt der Lauf ohne Bezug (zstd bricht mit `--patch-from`
+  bei einer leeren Datei ab).
 - Lesen braucht das Programm nicht, aber den Inhalt der vorigen Antwort: Segmente im Antwort-Abgleich werden wie
   alle Segmente von Anfang an gelesen; je Strom hält der Leser eine Antwort (DELFI rund 50 MB). Zwischendateien
   liegen unter `rohspeicher.antwort_arbeit_pfad` (`/arbeit`, tmpfs, Größe `FS_ANTWORT_ARBEIT`).
@@ -171,6 +173,11 @@ Histogramme mit Grenzen (in Sekunden oder Bytes):
 | `zustand_datei_eintraege` | | Ströme in `abruf.json` |
 | `zustand_sichern_sekunden` | | Dauer des Sicherns von `abruf.json` |
 
+Fehlersuche: `status.profil = true` (oder `FS__STATUS__PROFIL=true` in `.env`) schaltet `/debug/pprof/` auf der
+Statusadresse des Sammlers ein, die Compose nur an `127.0.0.1` veröffentlicht (`FS_STATUS`). Vorgabe aus. Profile
+holen: `curl -s -o cpu.pb.gz "127.0.0.1:8080/debug/pprof/profile?seconds=30"` (etwa während des nächtlichen
+Nachverdichtens) und `curl -s -o heap.pb.gz 127.0.0.1:8080/debug/pprof/heap`, auswerten mit `go tool pprof -top cpu.pb.gz`.
+
 ### Verarbeiter
 
 | Name | Labels | Bedeutung |
@@ -224,8 +231,9 @@ nimmt die Verbindung keine Anweisung an; der Test `TestAbfrageNamenFest` prüft 
 feste Texte in Paketvariablen bekommt und kein Name doppelt vorkommt. Die Namen:
 
 - datenbank: `ankunft_lauf_stand`, `ankunft_partition`, `ankunft_tag_loeschen`, `ankunft_umbau`, `datenbank_anlegen`,
-  `datenstand`, `gtfs_inhalte`, `gtfs_versionen`, `leser_einrichten`, `loeschen`, `schema`, `unverdichtete_tage`,
-  `verarbeitung_stand`, `verdichten`, `verdichtet_zaehlen`
+  `datenstand`, `gtfs_inhalte`, `gtfs_versionen`, `leser_einrichten`, `loeschen`, `schema`, `verarbeitung_stand`,
+  `verdichten`, `verdichten_runde`, `verdichten_zusammenfassen`, `verdichtung_abweichend`, `verdichtung_bautabellen`,
+  `verdichtung_doppelte`, `verdichtung_stand`
 - Auskunft (rekonstruktion): `aufzeichnungsbeginn`, `baustellen`, `fahrplan_fahrten`, `fahrplan_fahrtinhalte`,
   `fahrplan_haltestellen`, `fahrplan_kalender`, `fahrplan_kalender_ausnahmen`, `fahrplan_linien`, `fakten_stand`,
   `fremde_fahrten`, `fremde_halte`, `fremde_linien`, `fremde_zeilen`, `gefragte_reisen`, `iris_gattungen`,
@@ -381,6 +389,37 @@ und rückblickend bestmöglich.
   Halt Soll, Ist und „bedient“, wie die Suche sie sieht; `/debug/zugang?ort=Hamburg%20Hbf` die Halte, mit
   denen Start oder Ziel beginnen, samt Fußwegen.
 
+### Neustart und Aktualisieren ohne Unterbrechung
+
+- Ablauf beim Start: Fahrplan (aus der Fahrplandatei, sonst aus ClickHouse), dann die Echtzeit der Tage für „jetzt“
+  (heute, kurz nach Mitternacht auch gestern; offene Tage kommen immer aus ClickHouse, rund 15 s für einen ganzen
+  Tag), danach im Hintergrund die abgeschlossenen Tage aus den Tagesdateien.
+- `GET /bereit` (interner und öffentlicher Port) antwortet erst mit 200, wenn Fahrplan und die Tage für „jetzt“ im
+  Speicher liegen; vorher 503 mit `fehlt` (etwa `["Echtzeit 2026-12-17"]`), immer mit `Cache-Control: no-store`.
+  `/health` bleibt die Prüfung, ob der Dienst lebt (200, sobald der Fahrplan da ist).
+- Neue Fassung ohne Unterbrechung für Besucher:
+  1. Die neue Auskunft als zweiten Container neben der alten starten, mit demselben Ordner `auskunft.tag_dateien`
+     (sie liest Fahrplan und Tagesdateien von dort; beide schreiben Dateien nur über eine Zwischendatei und
+     Umbenennen, gleichzeitiges Schreiben ist so unschädlich). Speicher: während des Wechsels laufen beide.
+  2. Warten, bis `curl -fs http://<neu>:8083/bereit` 200 liefert.
+  3. Im Eingangsproxy beide Ziele eintragen, die alte zuerst, mit Prüfung über `/bereit`, etwa in Caddy:
+     ```
+     reverse_proxy auskunft-alt:8083 auskunft-neu:8083 {
+         lb_policy first
+         lb_try_duration 10s
+         health_uri /bereit
+         health_interval 2s
+         header_up X-Forwarded-For {header.X-Forwarded-For}
+     }
+     ```
+  4. Die alte Auskunft beenden (`docker stop` schickt SIGTERM; laufende Anfragen enden innerhalb von
+     `status.abschaltfrist`). Neue Verbindungen gehen sofort an die neue, abgewiesene Versuche wiederholt der Proxy
+     innerhalb von `lb_try_duration`.
+  5. Später das Ziel im Proxy auf die neue allein stellen. Rückweg: die alte wieder starten, sie wird nach
+     `/bereit` von selbst wieder Ziel.
+  Laufende Rechnungen von `/reise/zeiten` in der alten Auskunft gehen dabei verloren; die Seite fragt neu und die
+  neue Auskunft rechnet sie (fertige Ergebnisse liegen in ClickHouse).
+
 ### Reisezeiten (Sicht „Reise“, seit 10.10.2026)
 
 - `GET /reise/zeiten?von=&nach=&von_h=&bis_h=&tage=alle|werktag|samstag|sonntag`, mit `fortschritt=1` als
@@ -422,15 +461,30 @@ und rückblickend bestmöglich.
   12.10.2026, siehe „Fahrten ohne Sollzeiten“). Sind es mehr als `tag_dateien_max_abweichend` (1000), kommt der
   Tag aus ClickHouse. Dateien, die `tag_dateien_tage` (35) zurückliegen, löscht die Auskunft.
   **Nach einer Änderung am Laden der Echtzeit `auskunft.tag_dateien_stand` erhöhen.**
+- Fahrplandatei (seit Version 0.3.15): Neben den Tagesdateien liegt der fertig vorbereitete Fahrplan
+  (`fahrplan-<auskunft.fahrplan_quelle>.fsplan`, Sollzeiten ersetzt, Gattungen aus IRIS, Linien ohne Gleis als Bus).
+  Beim Start fragt die Auskunft ClickHouse nur nach der neuesten Version; passt die Datei dazu, liest sie den
+  Fahrplan von dort. Gemessen am 17.12.2026 mit dem DELFI-Fahrplan (3,64 Mio. Fahrten, 40 Mio. Halte): Datei 185 MB,
+  aus ClickHouse 17 bis 20 s (darin eine Abfrage über 4,6 GiB), aus der Datei 2,2 s, danach 1,5 s für die Fußwege. Die Datei gilt nicht mehr bei
+  einer neuen Version, anderer Quelle oder anderen Einstellungen der Vorbereitung (`sollzeiten_*`,
+  `echtzeit_zuordnung`-Regeln, `linien_ohne_gleis`, `iris_gattungen*`); dann lädt die Auskunft aus ClickHouse und
+  schreibt die Datei neu. Logs: „Fahrplan aus der Fahrplandatei gelesen“, „Fahrplandatei geschrieben“, „Fahrplandatei
+  passt nicht“. Die Gattungen aus IRIS und die Typen aus der Streckendatei sind so alt wie die Datei, wie bei einer
+  Auskunft, die seit dem Laden der Version läuft. Von Hand erneuern: Datei löschen und die Auskunft neu starten.
 
 ## Zahlen live
 
 - Die Sicht „Zahlen“ aktualisiert sich selbst, solange sie offen und sichtbar ist:
   - **Livezahlen** alle `editor.ansicht_zahlen_live_ms` (3000; 0 schaltet ab): Datenpunkte, Rate je Sekunde, Größe der
     Datenbank, Änderungen je Echtzeitquelle und die Tabellen. Quelle ist `GET /start/live`; der Dienst misst höchstens
-    alle `auskunft.live_takt` (2 s, `system.parts` und ein Zähler je Quelle, einige Millisekunden) und rechnet die Rate
-    aus den Messungen der letzten `auskunft.live_fenster` (3 Minuten). Die Quellen liefern in Paketen (DELFI alle 2
-    Minuten), ein langes Fenster glättet. Der Zähler läuft zwischen den Messungen mit der Rate weiter und springt nie zurück.
+    alle `auskunft.live_takt` (2 s, `system.parts` und ein Zähler je Quelle, einige Millisekunden), gleich wie viele
+    Besucher fragen, und rechnet die Rate aus den Messungen der letzten `auskunft.live_fenster` (3 Minuten). Die Quellen
+    liefern in Paketen (DELFI alle 2 Minuten), ein langes Fenster glättet. Der Zähler läuft zwischen den Messungen mit
+    der Rate weiter und springt nie zurück.
+  - Seit Version 0.3.19 misst der Takt nur, solange in den letzten `auskunft.live_ruhe` (Vorgabe 1 Minute) jemand
+    `/start/live` gefragt hat; sonst einmal je `live_fenster`, damit die Rate für den nächsten Besucher einen Bezug hat.
+    Vorher maß er rund um die Uhr: 1.080 Abfragepaare je Stunde, 2.057 s ClickHouse in 7 Tagen. Die Antwort trägt
+    `Cache-Control: public, max-age=<live_takt>`, ein Zwischenspeicher davor beantwortet die übrigen Abrufe.
   - **Alle Abschnitte** alle `editor.ansicht_zahlen_auffrischen_s` (60; 0 schaltet ab) im Hintergrund, ohne Ladeanzeige und
     ohne neue Wachstumsanimation; nicht, solange ein Element des Inhalts den Fokus hat. Die Güte der Prognosen bleibt stehen.
 
@@ -556,6 +610,15 @@ und rückblickend bestmöglich.
 - Gleise aus `iris_plan` und `iris_aenderung` über Zugnummer und Soll-Minute (Ankunft und Abfahrt getrennt);
   an Halten ohne IRIS bleibt die Spalte leer. Doppelte Züge (gleiche Minute, Linie, Richtung) erscheinen einmal.
 - Die Seite frischt „jetzt“ alle `editor.ansicht_tafel_auffrischen_s` Sekunden auf.
+- Musterindex (seit Version 0.3.17): Tafel, Karte und Verbindungssuche gehen nicht mehr alle Fahrten des Tages
+  durch. Nach dem Laden des Fahrplans ordnet die Auskunft die Fahrten nach ihrem Haltemuster (Folge der Halte) und
+  nach erster Abfahrt und merkt sich je Bahnhof die Muster, die ihn bedienen; ob eine Fahrt an einem Tag verkehrt,
+  sagt eine Bitliste je Tag. Die Tafel fragt so nur die Fahrten, die den Bahnhof im Fenster bedienen können, die Karte
+  nur die Fahrten im Zeitfenster (ohne Echtzeit nur mit ihren Sollzeiten, mit Echtzeit um `verspaetung_puffer`
+  erweitert). Gemessen am 17.12.2026 mit dem Fahrplan `bf24126e783ea339` (294.000 Muster): Tafel 221–242 ms →
+  1,4–3,7 ms, Kartenlage für ganz Deutschland 434 → 267 ms. Speicher: 50 MiB für den Index, 0,43 MiB je Tag;
+  gebaut in rund 1,3 s neben den Fußwegen. Antworten mit und ohne Index sind gleich (3.606 Tafeln, Kartenlagen,
+  Fahrten an Halten und Reisen auf aufgenommenen Daten, `TestAufnahmeMusterIndexGleich`).
 
 ### Weitere Auswertungen (seit 10.10.2026)
 
@@ -890,7 +953,7 @@ schließt er aus; der Zustand steht in der Adresse. Reiter „Karte“ (Bahnhöf
 | Teil | Wo |
 |---|---|
 | Schnittstelle | `GET /erkunden/verzeichnis`, `POST /erkunden/abfrage` (Kacheln, Verlauf, Listen), `POST /erkunden/karte`, `POST /erkunden/pivot` (CSV) |
-| Verdichtung | `ankunft_linie` (je Tag, Stunde, Linie, Bundesland, Echtzeitquelle), `ankunft_bahnhof` (je Tag, Bahnhof, Linie) und `ankunft_tag` (eine Zeile je Tag mit den einzeln gezählten Fahrten); der Faktenschreiber baut einen Tag nach jeder Runde neu (`editor.verdichten`) und holt fehlende Tage nach. Beim Nachholen entstehen nur die Tabellen, die für den Tag noch keine Zeilen haben (so füllt sich eine neu hinzugekommene Tabelle für alle alten Tage, ohne die anderen noch einmal zu bauen) |
+| Verdichtung | `ankunft_linie` (je Tag, Stunde, Linie, Bundesland, Echtzeitquelle), `ankunft_bahnhof` (je Tag, Bahnhof, Linie) und `ankunft_tag` (eine Zeile je Tag mit den einzeln gezählten Fahrten); der Faktenschreiber rechnet nach jeder Runde nur deren neue Zeilen ein (`editor.verdichten`, Ablauf unter „Verdichtung je Runde“) |
 | Tabellenwahl | je Teilabfrage die kleinste Tabelle mit allen Spalten (`spalten` je Dimension, `ausdruck_verdichtet` je Kennzahl im Verzeichnis), sonst `ankunft` |
 | Grenzen | wie der Editor (Benutzer `editor`), dazu `editor.parallel_je_anfrage`, `editor.warten`, `editor.liste_max`, `editor.karte_max_bahnhoefe`, `editor.pivot_max_zeilen` |
 
@@ -898,8 +961,39 @@ schließt er aus; der Zustand steht in der Adresse. Reiter „Karte“ (Bahnhöf
   `ankunft_bahnhof`): volle Anfrage mit 9 Listen 0,3–0,4 s, Karte 0,08 s, Pivot 0,05 s.
 - Die Verteilung `verteilung` zählt gefahrene Halte mit Echtzeit je angefangener Verspätungsminute (0 bis 60,
   61 = mehr): Pünktlichkeit für jede Toleranz bis 60 min exakt; der 90-%-Wert hat Minutengenauigkeit.
-- Neu verdichten eines Tages: Zeilen des Tages in `ankunft_linie` und `ankunft_bahnhof` löschen; die nächste
-  Runde holt ihn nach.
+- Neu verdichten eines Tages: Zeilen des Tages in `ankunft_linie`, `ankunft_bahnhof` oder `ankunft_tag` löschen
+  (`ALTER TABLE … DROP PARTITION 'JJJJ-MM-TT'`) und die Auskunft neu starten; der Abgleich beim Start baut ihn neu.
+
+### Verdichtung je Runde
+
+Der Faktenschreiber schreibt alle 10 Minuten (`editor.schreibtakt`) die Fahrten nach `ankunft`, die inzwischen vorbei
+sind; jede Fahrt genau einmal, alle ihre Halte in einer Runde, alle Zeilen einer Runde mit demselben `geschrieben`.
+
+- Nach jeder Runde mit neuen Zeilen rechnet er nur diese Zeilen in die drei verdichteten Tabellen ein: je Tabelle ein
+  `INSERT … SELECT … FROM ankunft WHERE tag = … AND geschrieben = …` (Abfrage `verdichten_runde`). Ein offener Tag hat
+  so je Schlüssel mehrere Zeilen mit Teilsummen; alle Leser summieren (`sum`, `sumForEach`), die Antworten sind
+  dieselben wie mit einer Zeile je Schlüssel. Wer Zeilen zählt oder mittelt, gruppiert vorher nach den Schlüsseln
+  (`datenbank.VerdichtungsGruppen`).
+- Danach prüft er den Tag (`verdichtung_stand`): Die Summe von `halte` jeder verdichteten Tabelle muss gleich der Zahl
+  der Zeilen in `ankunft` sein. Weicht sie ab (Runde zwischen `ankunft` und Verdichtung abgebrochen, Neustart, neue
+  Tabelle), baut er die Tabelle für den Tag aus `ankunft FINAL` neu wie früher (Bautabelle, `REPLACE PARTITION`). Hat
+  `ankunft` doppelte Zeilen (eine abgebrochene Runde schrieb Fahrten, die die nächste noch einmal schrieb), legt
+  `OPTIMIZE TABLE ankunft PARTITION … FINAL` sie vorher zusammen (Log „doppelte Zeilen in ankunft zusammengelegt“).
+- Zusammenfassen: Hat eine Tabelle für den Tag `editor.verdichten_zusammenfassen`-mal (Vorgabe 2) so viele Zeilen wie
+  nach dem letzten Zusammenfassen, legt er sie zu einer Zeile je Schlüssel zusammen (aus der Tabelle selbst, nicht aus
+  `ankunft`; Abfrage `verdichten_zusammenfassen`, Tausch der Partition). Ebenso, sobald der Tag abgeschlossen ist, und
+  in der ersten Runde eines Tages nach dem Start. Ein abgeschlossener Tag hat damit genau die Zeilen des Neuaufbaus.
+- Beim Start gleicht er einmal alle Tage ab (`verdichtung_abweichend`, eine Abfrage über alle Tage, rund 0,5 s bei
+  73 Tagen) und baut nur abweichende neu. Das ist auch der Umzug einer bestehenden Datenbank: Tabellen und Spalten
+  bleiben gleich, eine Datenbank mit vollständig gebauten Tagen passt schon. Bricht eine Runde ab, prüft die nächste
+  den Tag zuerst.
+- `fakten-neu` löscht einen Tag auch aus den verdichteten Tabellen; die folgenden Runden rechnen ihn neu ein.
+- Messung mit den 269 Runden des 15.12.2026 (16,5 Mio. Zeilen in `ankunft`, Kopie vom Live-Stand, lokales
+  ClickHouse 25.8 mit 4 Kernen): Neuaufbau je Runde 3.422 s ClickHouse-Zeit, 378 Mio. geschriebene Zeilen
+  (64,8 GiB), je Runde im Median 12,8 s; je Runde einrechnen 153 s, 33,9 Mio. Zeilen (6,1 GiB), Median 0,22 s, dazu
+  43 s Merges im Hintergrund. Die Tabellen des abgeschlossenen Tages gleichen dem Neuaufbau Zeile für Zeile.
+- Erste Runde mit Zeilen nach einem Start oder Fehler: Sie prüft gegen `count() FINAL` (rund 0,5 s für einen Tag), denn
+  eine abgebrochene Runde kann Fahrten geschrieben haben, die die nächste noch einmal schreibt.
 - Die CSP der öffentlichen Seiten erlaubt `cdn.jsdelivr.net`, `blob:` und `'wasm-unsafe-eval'` für Perspective.
 
 ### Fahrten ohne Sollzeiten
@@ -1001,6 +1095,155 @@ Vorschläge, Treffer-Halte, Richtungen und Verläufe sind bei Gleichstand fest g
 
 Offen: Die Zuordnung fremder Echtzeit schwankt zwischen zwei Ladevorgängen um einige Dutzend Fahrten
 (VBB am 06.10.: 62.848 oder 62.852 von rund 63.000).
+
+## Zweiter Stapel
+
+Ein zweiter Stapel läuft auf derselben VM neben dem laufenden, mit eigenem Image, eigener ClickHouse, eigenen
+Ordnern und eigenen Grenzen. Er dient dem Probebetrieb neuer Stände und dem Vergleich mit dem laufenden Stapel;
+`next.oepnv.net` zeigt auf ihn. Er ändert nichts am laufenden Stapel und liest von ihm nur die aufgezeichneten
+Rohdaten. Dateien: `deploy/zweit/`.
+
+| Merkmal | Wert |
+|---|---|
+| Compose-Projekt | `oepnv-zweit`, Container `oepnv-zweit-<dienst>-1`, Netz `oepnv-zweit` |
+| Code | `/opt/oepnv-zweit/repo` (Checkout, von `ausrollen.sh` auf den gewünschten Stand gebracht) |
+| Zugangsdaten | `/opt/oepnv-zweit/.env` (Rechte 600): `CLICKHOUSE_PASSWORT`, `CLICKHOUSE_EDITOR_PASSWORT`; Vorlage `env.vorlage` |
+| Daten | `/daten/oepnv/zweit/`: `clickhouse/`, `daten/` (Rohspeicher des eigenen Sammlers), `tage/`, `oberflaeche/` |
+| Gelesen, nur lesend | `/daten/fahrtenschreiber/daten/roh`, `woerterbuecher/`, `gleise/` des laufenden Stapels |
+| Image | `oepnv-zweit:<Commit>`, in Betrieb `oepnv-zweit:aktuell`, der Stand davor `oepnv-zweit:vorher` |
+| ClickHouse | gleiche Hauptversion wie der laufende Stapel, über den Digest festgelegt; Prometheus-Endpunkt eingebaut |
+| Meldungen | keine: `benachrichtigung.ziele` leer, keine SMTP-Zugangsdaten, kein Wächter |
+
+Ports, alle nur auf 127.0.0.1:
+
+| Dienst | Port | Inhalt |
+|---|---|---|
+| sammler | 18190 | Statusseite, `/health`, `/metrics` |
+| verarbeiter | 18191 | `/health`, `/metrics` |
+| auskunft | 18192 | API, `/health`, `/metrics`, `/debug/pprof/` |
+| auskunft öffentlich | 18193 | Oberfläche und ihre Schnittstellen; im Netz `oepnv-zweit` unter `auskunft:8083` |
+| clickhouse | 19100 | natives Protokoll |
+| clickhouse | 19363 | `/metrics` (Prometheus) |
+
+### Quellen: selbst abrufen oder aus der Aufzeichnung
+
+Der Verarbeiter des zweiten Stapels liest den Rohspeicher des laufenden Stapels (Wiedergabe). Er verarbeitet jede
+Quelle, deren Ordner dort liegt, ob sie in `deploy/zweit/fahrtenschreiber.toml` aktiv ist oder nicht; ein Anbieter
+bekommt dadurch keinen einzigen Abruf mehr. `aktiv` gilt nur für den eigenen Sammler. Er ruft nur Quellen ab, deren
+Anbieter einen zweiten Abrufer ausdrücklich zulassen (ohne Schlüssel, ohne genannte Grenze, große öffentliche Stelle,
+klare Bedingungen): `callabike`, `callabike_stammdaten` (MobiData BW), `dwd_warnungen` (DWD), `openstation_netex`,
+`openstation_siri` (DB InfraGO über die Mobilithek). Er schreibt in einen eigenen Rohspeicher, den niemand verarbeitet;
+der Vergleich zählt seine Antworten gegen die des laufenden Stapels. Er meldet sich als `oepnv.net-zweit/0.1`.
+
+Alle anderen Quellen spielt der Stapel ab: Schlüssel und Kontingente (DB API Marketplace), Grenzen je Adresse
+(VBB: 7 Abrufe je Minute), kleine oder private Anbieter (MOTIS-Spiegel, gtfs.de, Verbünde, connect-info.net),
+inoffizielle Schnittstellen (IRIS) und Anbieter ohne Bedingungen (Autobahn, NINA, GBFS-Betreiber). Die Auskunft fragt
+weder Photon noch NINA (beide Adressen zeigen auf eine tote Adresse im Container) und sperrt keine Länder (Listen von
+ipdeny.com); `gleise` und `strassen` laufen nicht, die Auskunft liest deren Streckendateien vom laufenden Stapel.
+
+Ungetestet bleiben dadurch im neuen Sammler: IRIS-Planer, GBFS-Verzeichnis, GTFS-RT mit nächtlichem
+Antwort-Abgleich, Zugänge mit Schlüssel, ZIP-Ablage (`inhalt-ablegen`), Kontingente und 429-Pausen.
+
+### Grenzen
+
+Bemessen nach dem freien Speicher der VM (rund 12 bis 16 GiB von 27 GiB), nicht nach den Grenzen des laufenden
+Stapels, deren Summe schon über dem Speicher der VM liegt. Jeder Dienst hat `cpu_shares` 256 (der laufende Stapel
+1024: bei Knappheit bekommt er die CPU zuerst) und `oom_score_adj` 500 (bei Speichermangel beendet der Kernel
+zuerst Dienste dieses Stapels). Alle Dienste laufen mit nur lesbarem Wurzeldateisystem, ohne Capabilities, mit
+`no-new-privileges` und Log-Rotation (3 × 20 MB); ClickHouse läuft als Benutzer 101 ohne Startskript-Rechte.
+
+| Dienst | CPU | Speicher | `GOMEMLIMIT` | Gemessen |
+|---|---|---|---|---|
+| clickhouse | 2 | 2 GiB (`max_server_memory_usage` 1,5 GiB, kleine Caches, 4 Hintergrundplätze) | | 0,5 bis 0,9 GiB; beim Aufholen bis 1,6 Kerne |
+| sammler | 0,5 | 1,5 GiB | 1200 MiB | rund 20 MiB, beim täglichen Abruf der NeTEx-Datei kurz 1,1 GiB |
+| verarbeiter | 2 | 3 GiB | 2400 MiB | rund 1 GiB und unter 5 % CPU; beim Aufholen (4 GiB, 3 bis 4 Kerne) 3 bis 3,5 GiB |
+| auskunft | 2 | 4 GiB | 3200 MiB | 3,1 bis 3,4 GiB mit vier Tagen im Speicher; Fahrplan in 30 s geladen |
+
+Die Werte stehen als Vorgaben in `compose.yml` und lassen sich über die Umgebung ändern
+(`ZWEIT_<DIENST>_CPUS`, `_SPEICHER`, `_GOMEMLIMIT`). Gebaut wird in einem eigenen BuildKit (`oepnv-zweit-bau`) mit
+2 Kernen und 3 GiB, der nach dem Bauen ruht.
+
+### Einrichten, ausrollen, zurück
+
+Einmal einrichten:
+
+```bash
+# vom Rechner des Betreibers: Zugangsdaten aus dem Passwortmanager auf die VM
+vw exec --stdin-file deploy/zweit/env.vorlage -- ssh oepnv "sudo install -d -m 755 /opt/oepnv-zweit && sudo install -m 600 /dev/stdin /opt/oepnv-zweit/.env"
+# auf der VM
+sudo git clone https://github.com/oepnvnet/server.git /opt/oepnv-zweit/repo
+cd /opt/oepnv-zweit && sudo ZWEIT_START=clickhouse bash repo/deploy/zweit/ausrollen.sh main
+# Beginn der Verarbeitung je Quelle festlegen (siehe „Geschichte“), dann alles starten
+cd repo/deploy/zweit && sudo bash -c '. ./lib.sh; for q in $(ls /daten/fahrtenschreiber/daten/roh); do
+  dc run --rm --no-deps -T verarbeiter neuaufbau -konfig /konfig/fahrtenschreiber.toml -quelle $q -von 2026-12-13; done'
+sudo ZWEIT_START="clickhouse sammler verarbeiter" bash ausrollen.sh main   # die Auskunft erst, wenn er aufgeholt hat
+sudo bash ausrollen.sh main
+```
+
+| Zweck | Befehl (auf der VM) |
+|---|---|
+| Stand ausrollen | `sudo bash /opt/oepnv-zweit/repo/deploy/zweit/ausrollen.sh [main\|v0.3.8\|<Commit>]` |
+| Zurück zum vorigen Stand | `sudo bash /opt/oepnv-zweit/repo/deploy/zweit/zurueck.sh` |
+| Verlauf der Stände | `cat /opt/oepnv-zweit/ausrollen.log` |
+| Vergleich eines Tages | `sudo bash /opt/oepnv-zweit/repo/deploy/zweit/vergleich.sh 2026-12-18` |
+| Kosten für den laufenden Stapel | `bash deploy/zweit/messen.sh aufzeichnen <Datei>`, danach `… auswerten <Datei> <von> <bis>` |
+| Logs | `sudo docker logs --tail 50 oepnv-zweit-<dienst>-1` |
+
+`ausrollen.sh` holt den Stand, baut das Image, holt die Oberfläche (`oberflaeche.sh` mit `OBERFLAECHE_ZIEL`), startet
+alle Dienste neu, die vom Stand abweichen, und prüft, dass jeder Go-Dienst das neue Image nutzt und gesund antwortet
+(ClickHouse über ihren Healthcheck, der Verarbeiter darf 503 melden, solange er aufholt). Schlägt das fehl, endet es mit
+Fehler und nennt `zurueck.sh`; das vorige Image bleibt als `oepnv-zweit:vorher`. `zurueck.sh` setzt Image und Dateien
+auf diesen Stand und prüft ebenso. Ein Stand, der beim Start das Schema umbaut, braucht für den Rückweg zusätzlich die
+Daten von vorher.
+
+### Geschichte
+
+Die ClickHouse des zweiten Stapels beginnt leer. Die Geschichte kommt aus den Rohdaten, nicht aus der laufenden
+ClickHouse: Der Rohspeicher ist die Quelle der Wahrheit, und der Neuaufbau prüft dabei die Verarbeitung des neuen
+Stands. `neuaufbau -quelle <q> -von <Tag>` setzt auf einer leeren Datenbank nur den Stand der Quelle; der Verarbeiter
+beginnt dort. GTFS-Quellen müssen an dem Tag beginnen, an dem ihr Fahrplan zuletzt neu kam (ein unveränderter Abruf
+legt nur einen Verweis ab):
+`SELECT quelle, strom, max(abgerufen) FROM gtfs_version FINAL GROUP BY quelle, strom` auf der laufenden ClickHouse.
+
+Gemessen am 17.12.2026: 4,3 Tage Aufzeichnung (13.12. 00:00 bis 17.12. 06:42 UTC) in 1 h 40 min mit 3 bis 4 Kernen
+für den Verarbeiter, also rund 23 Minuten je Tag. Den Takt gibt `delfi_original_rt` vor: ein Strom, tagsüber rund eine
+Stunde Aufzeichnung je Minute; mehr Kerne helfen darüber hinaus kaum. Danach schreibt die Auskunft die Fakten, einen Tag
+je Runde in rund 3 Minuten. Die ganze Geschichte seit dem 06.10.2026 (rund 72 Tage, `regional_gtfs` muss dort beginnen,
+weil der Fahrplan der MVG seitdem unverändert ist) braucht damit rund 28 Stunden Verarbeitung und rund 4 Stunden Fakten.
+Für den Probebetrieb begann jede Quelle am 13.12.2026: dem Fahrplanwechsel und dem Tag des aktuellen DELFI-Fahrplans.
+
+Während des Aufholens stieg die Antwortzeit von `/health` der laufenden Auskunft im Median von 97 auf 100 bis 103 ms,
+im 95. Perzentil von 106 auf 104 bis 115 ms; `/start/zahlen` blieb bei 1 bis 2 ms, die Datenplatte war zu 1 bis 17 %
+beschäftigt, frei blieben mindestens 8,6 GiB. Mit 4 Kernen für den Verarbeiter stieg das 95. Perzentil auf 110 ms; der
+Neuaufbau läuft deshalb mit höchstens 3 Kernen.
+
+Was nur in der laufenden ClickHouse steht (Besucherzahlen `nutzung`, `reise_anfrage`, `reise_zeiten`), kommt beim
+Umschalten Tabelle für Tabelle mit `INSERT INTO … SELECT * FROM remote('clickhouse:9000', fahrtenschreiber.<tabelle>,
+'fahrtenschreiber', '<Kennwort>') SETTINGS max_threads = 2, max_memory_usage = 2000000000` herüber (die ClickHouse des
+zweiten Stapels muss dafür im Netz des laufenden Stapels erreichbar sein).
+
+### Vergleich
+
+`vergleich.sh <Tag>` vergleicht einen UTC-Tag in drei Teilen und gibt je Teil „gleich / verschieden“ aus, darunter
+jede Abweichung; Einzelheiten liegen in `/opt/oepnv-zweit/vergleich/<Tag>/`.
+
+- Tabellen: Zeilen und Prüfsumme je Tabelle und Quelle über die Spalten, die beide Seiten haben, ohne Einfügezeiten.
+  Änderungsprotokolle zählen die Zeilen aus den Abrufen des Tages, Tabellen mit Endstand den Stand je Schlüssel am
+  Tagesende (`argMax` nach `abgerufen`, unabhängig vom Zusammenführen), die Fakten den Tag nach `FINAL`, GTFS jede
+  Version, die der zweite Stapel kennt. Nicht verglichen: `verarbeitung_stand`, `nutzung`, `reise_*`,
+  `gtfs_fahrtinhalt` (über den Inhalts-Hash in `gtfs_fahrt` erfasst).
+- Anfragen: die Antworten beider Auskünfte auf die Anfragen in `vergleich-anfragen.txt`, auf den Tag festgelegt;
+  JSON sortiert und ohne Laufzeitfelder (`millisekunden`, `alter_s` und ähnliche), Listen ohne feste Reihenfolge
+  (GeoJSON-Objekte, `wacklig`, #27) sortiert, Text wie CSV Zeile für Zeile.
+- GTFS-Versionen: Der zweite Stapel vergibt für denselben Abruf eine andere Version, wenn er ein schon nachts neu
+  abgelegtes ZIP liest (#39). Der Vergleich ordnet Versionen über Quelle, Strom und Abrufzeit zu und übersetzt
+  `version` und `fahrplan` des zweiten Stapels in die Werte des laufenden.
+- Roh: Antworten der selbst abgerufenen Quellen in beiden Rohspeichern; gleich heißt höchstens 2 % Unterschied.
+
+Lesende Abfragen an die laufende ClickHouse mit `readonly`, `max_threads` 2 und 2 GB Speicher, nacheinander.
+`VERGLEICH_TABELLEN="ankunft iris_plan"` beschränkt den Teil Tabellen. `VERGLEICH_STOERUNG=1` verändert jede dritte Anfrage an den zweiten Stapel und muss „verschieden“ melden. Ein Tag zählt
+für den Vergleich nur, wenn der Stand des zweiten Stapels an ihm gleich blieb (`ausrollen.log`) und beide Verarbeiter
+ihn ganz verarbeitet haben.
 
 ## Rückweg
 

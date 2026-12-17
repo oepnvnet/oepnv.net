@@ -89,7 +89,46 @@ func TestLive(t *testing.T) {
 	var j map[string]any
 	json.NewDecoder(r.Body).Decode(&j)
 	r.Body.Close()
-	if r.StatusCode != 200 || j["zeilen_gesamt"].(float64) != 7 || r.Header.Get("Cache-Control") != "no-cache" {
+	if r.StatusCode != 200 || j["zeilen_gesamt"].(float64) != 7 || r.Header.Get("Cache-Control") != "public, max-age=2" {
 		t.Fatalf("Route: %d %v", r.StatusCode, j)
+	}
+}
+
+// Ohne Besucher misst der Takt nur einmal je auskunft.live_fenster; solange Besucher fragen, in jedem Takt, und viele
+// Besucher zugleich lösen keine weiteren Messungen aus.
+func TestLiveMisstNurWennJemandFragt(t *testing.T) {
+	a := testAuskunft(t)
+	q := &liveFake{testQuelle: a.q.(*testQuelle), zeilen: 1000, bytes: 2000, e: 100}
+	a.q = q
+	a.e.LiveTakt, a.e.LiveFenster, a.e.LiveRuhe = einstellungen.Dauer(3*time.Second), einstellungen.Dauer(3*time.Minute), einstellungen.Dauer(time.Minute)
+	jetzt := time.Date(2026, 12, 17, 3, 0, 0, 0, time.UTC)
+	a.jetzt = func() time.Time { return jetzt }
+	ctx := context.Background()
+	takt := func(n int, besucher int) {
+		for range n {
+			if a.liveFaellig() {
+				a.liveStand(ctx, false)
+			}
+			for range besucher {
+				if _, err := a.Live(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			jetzt = jetzt.Add(3 * time.Second)
+		}
+	}
+	takt(1200, 0) // eine Stunde ohne Besucher
+	if q.abrufe > 21 {
+		t.Fatalf("ohne Besucher %d Messungen in einer Stunde, höchstens 21", q.abrufe)
+	}
+	vorher := q.abrufe
+	takt(20, 50) // eine Minute lang 50 Besucher je Takt
+	if n := q.abrufe - vorher; n < 19 || n > 21 {
+		t.Fatalf("mit Besuchern eine Messung je Takt, gemessen %d in 20 Takten", n)
+	}
+	vorher = q.abrufe
+	takt(40, 0) // live_ruhe läuft aus
+	if n := q.abrufe - vorher; n < 19 || n > 22 {
+		t.Fatalf("nach dem letzten Besucher noch live_ruhe lang im Takt, dann Ruhe: %d Messungen", n)
 	}
 }

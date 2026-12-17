@@ -337,6 +337,7 @@ func Vorgaben() Einstellungen {
 			StartseiteTakt:          Dauer(time.Minute),
 			LiveTakt:                Dauer(2 * time.Second),
 			DatenstandTakt:          Dauer(time.Minute),
+			LiveRuhe:                Dauer(time.Minute),     // die Seite fragt alle 3 s, solange sie offen ist
 			LiveFenster:             Dauer(3 * time.Minute), // die Quellen liefern in Paketen (DELFI alle 2 Minuten): ein längeres Fenster glättet
 			StartseiteTage:          7,
 			StartseiteToleranz:      Dauer(5 * time.Minute),
@@ -659,11 +660,12 @@ func Vorgaben() Einstellungen {
 			PivotDimensionen: []string{"tag", "monat", "kalenderwoche", "wochentag", "werktag", "tagesart", "feiertag", "ferien", "wetter", "wetter_ereignis", "stunde", "tageszeit", "uhrzeit",
 				"gattung", "bereich", "verkehrsmittel", "bundesland", "landkreis", "gemeinde", "betreiber", "linie", "zugnummer", "richtung", "bahnhof",
 				"lage", "status", "verspaetungsklasse", "vorlaufklasse", "echtzeit", "echtzeitquelle"},
-			PivotMaxZeilen:    200_000,
-			ParallelJeAnfrage: 4,
-			Warten:            Dauer(10 * time.Second),
-			Verdichten:        true,
-			PerspectiveURL:    "https://cdn.jsdelivr.net/npm/@perspective-dev/{paket}@5.5.1",
+			PivotMaxZeilen:           200_000,
+			ParallelJeAnfrage:        4,
+			Warten:                   Dauer(10 * time.Second),
+			Verdichten:               true,
+			VerdichtenZusammenfassen: 2,
+			PerspectiveURL:           "https://cdn.jsdelivr.net/npm/@perspective-dev/{paket}@5.5.1",
 
 			AnsichtGutAb:                   92,
 			AnsichtMittelAb:                85,

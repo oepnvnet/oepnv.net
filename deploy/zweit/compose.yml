@@ -1,0 +1,135 @@
+# Zweiter Stapel neben dem laufenden (Compose-Projekt oepnv-zweit, auf dem Server unter /opt/oepnv-zweit).
+# Er ruft nur wenige offene Quellen selbst ab (Sammler) und verarbeitet sonst die aufgezeichneten Antworten des
+# laufenden Stapels, die er nur lesend einbindet (QUELLE_DATEN). So kosten Vergleich und Probebetrieb die Anbieter
+# keine weiteren Abrufe. Eigene ClickHouse, eigene Ordner (ZWEIT_DATEN), eigene Ports nur auf 127.0.0.1.
+#
+# Grenzen: aus dem freien Speicher der VM bemessen, nicht aus denen des laufenden Stapels. cpu_shares und
+# oom_score_adj lassen den laufenden Stapel bei Knappheit vorgehen: der Kernel verteilt CPU zuerst an ihn und
+# beendet bei Speichermangel zuerst Dienste dieses Stapels. Ausrollen und Rückweg: ausrollen.sh, zurueck.sh.
+name: oepnv-zweit
+
+x-dienst: &dienst
+  image: ${ZWEIT_IMAGE:-oepnv-zweit:aktuell}
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  cpu_shares: 256
+  oom_score_adj: 500
+  networks: [zweit]
+  logging: &protokoll
+    driver: json-file
+    options: { max-size: "20m", max-file: "3" }
+
+services:
+  clickhouse:
+    # dieselbe Hauptversion wie der laufende Stapel, fest über den Digest
+    image: ${ZWEIT_CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77}
+    restart: unless-stopped
+    # ohne root: das Startskript ändert dann keine Rechte und schreibt keine Benutzer; die stehen in benutzer.xml
+    user: "101:101"
+    env_file: ${ZWEIT_ENV:-/opt/oepnv-zweit/.env}
+    environment:
+      CLICKHOUSE_SKIP_USER_SETUP: "1"
+    volumes:
+      - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/clickhouse:/var/lib/clickhouse
+      - ./clickhouse/server.xml:/etc/clickhouse-server/config.d/zweit.xml:ro
+      - ./clickhouse/benutzer.xml:/etc/clickhouse-server/users.d/zweit.xml:ro
+      - ../clickhouse/protokolle.xml:/etc/clickhouse-server/config.d/protokolle.xml:ro
+      - ../clickhouse/profil.xml:/etc/clickhouse-server/users.d/profil.xml:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+      - /var/log/clickhouse-server:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:${ZWEIT_PORT_CLICKHOUSE:-19100}:9000"
+      - "127.0.0.1:${ZWEIT_PORT_CLICKHOUSE_METRIKEN:-19363}:9363" # eingebauter Prometheus-Endpunkt /metrics
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8123/ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    cpus: ${ZWEIT_CLICKHOUSE_CPUS:-2}
+    mem_limit: ${ZWEIT_CLICKHOUSE_SPEICHER:-2g}
+    cpu_shares: 256
+    oom_score_adj: 500
+    networks: [zweit]
+    logging: *protokoll
+    stop_grace_period: 120s
+
+  # ruft nur die Quellen ab, die fahrtenschreiber.toml einschaltet (offene Anbieter ohne Grenzen), in einen eigenen
+  # Rohspeicher; diese Aufzeichnung verarbeitet niemand, vergleich.sh zählt sie gegen die des laufenden Stapels
+  sammler:
+    <<: *dienst
+    command: ["sammler", "-konfig", "/konfig/fahrtenschreiber.toml"]
+    environment:
+      GOMEMLIMIT: ${ZWEIT_SAMMLER_GOMEMLIMIT:-1200MiB}
+    volumes:
+      - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/daten:/daten
+      # Wörterbücher des laufenden Stapels: dieselbe Kompression, Größen sind vergleichbar
+      - ${QUELLE_DATEN:-/daten/fahrtenschreiber/daten}/woerterbuecher:/daten/woerterbuecher:ro
+      - ./fahrtenschreiber.toml:/konfig/fahrtenschreiber.toml:ro
+    tmpfs:
+      - /tmp:size=16m
+      - /arbeit:size=64m,mode=1777
+    ports:
+      - "127.0.0.1:${ZWEIT_PORT_SAMMLER:-18190}:8080"
+    cpus: ${ZWEIT_SAMMLER_CPUS:-0.5}
+    mem_limit: ${ZWEIT_SAMMLER_SPEICHER:-1536m} # die tägliche NeTEx-Datei (rund 300 MB XML) braucht kurz rund 1,1 GiB, sonst rund 20 MiB
+    stop_grace_period: 60s
+
+  # liest die Rohdaten des laufenden Stapels nur lesend (Wiedergabe) und schreibt in die eigene ClickHouse
+  verarbeiter:
+    <<: *dienst
+    command: ["verarbeiter", "-konfig", "/konfig/fahrtenschreiber.toml"]
+    env_file: ${ZWEIT_ENV:-/opt/oepnv-zweit/.env}
+    environment:
+      GOMEMLIMIT: ${ZWEIT_VERARBEITER_GOMEMLIMIT:-2400MiB}
+    depends_on:
+      clickhouse: { condition: service_healthy }
+    volumes:
+      - ${QUELLE_DATEN:-/daten/fahrtenschreiber/daten}/roh:/daten/roh:ro
+      - ${QUELLE_DATEN:-/daten/fahrtenschreiber/daten}/woerterbuecher:/daten/woerterbuecher:ro
+      - ./fahrtenschreiber.toml:/konfig/fahrtenschreiber.toml:ro
+    tmpfs:
+      - /tmp:size=16m
+    ports:
+      - "127.0.0.1:${ZWEIT_PORT_VERARBEITER:-18191}:8081"
+    cpus: ${ZWEIT_VERARBEITER_CPUS:-2}
+    mem_limit: ${ZWEIT_VERARBEITER_SPEICHER:-3g}
+    stop_grace_period: 60s
+
+  auskunft:
+    <<: *dienst
+    command: ["auskunft", "-konfig", "/konfig/fahrtenschreiber.toml"]
+    env_file: ${ZWEIT_ENV:-/opt/oepnv-zweit/.env}
+    environment:
+      GOMEMLIMIT: ${ZWEIT_AUSKUNFT_GOMEMLIMIT:-3200MiB}
+      FS__AUSKUNFT__ADRESSE: "0.0.0.0:8082"
+      FS__AUSKUNFT__OEFFENTLICH_ADRESSE: "0.0.0.0:8083"
+      FS__AUSKUNFT__TAG_DATEIEN: "/tage"
+    depends_on:
+      clickhouse: { condition: service_healthy }
+    volumes:
+      - ./fahrtenschreiber.toml:/konfig/fahrtenschreiber.toml:ro
+      # Streckendateien der Dienste gleise und strassen des laufenden Stapels (dieser Stapel rechnet sie nicht selbst)
+      - ${QUELLE_DATEN:-/daten/fahrtenschreiber/daten}/gleise:/gleise:ro
+      - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/tage:/tage
+      - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/oberflaeche:/oberflaeche:ro
+    tmpfs:
+      - /tmp:size=16m
+    ports:
+      - "127.0.0.1:${ZWEIT_PORT_AUSKUNFT:-18192}:8082"
+      - "127.0.0.1:${ZWEIT_PORT_OEFFENTLICH:-18193}:8083"
+    cpus: ${ZWEIT_AUSKUNFT_CPUS:-2}
+    mem_limit: ${ZWEIT_AUSKUNFT_SPEICHER:-4g}
+    stop_grace_period: 30s
+
+networks:
+  # fester Name: der Eingang (deploy/proxy) tritt diesem Netz bei, um next.oepnv.net an auskunft:8083 zu geben
+  zweit:
+    name: oepnv-zweit

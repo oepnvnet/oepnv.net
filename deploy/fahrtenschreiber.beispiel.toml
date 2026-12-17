@@ -38,6 +38,7 @@ adresse = "0.0.0.0:8080"                    # Statusseite, /health, /metrics; im
 gesund_nach_intervallen = 3                 # /health meldet eine Quelle als gestört, wenn so viele Intervalle ohne Erfolg vergehen (1 bis 100)
 kopf_frist = "10s"                          # Zeit, die ein Aufrufer der Statusseite für die Anfrage-Kopfzeilen hat
 abschaltfrist = "10s"                       # Zeit zum Beenden der Statusseite beim Stopp
+profil = false                              # true: /debug/pprof/ auf der Statusadresse (CPU- und Speicherprofile des Sammlers zur Fehlersuche)
 
 [clickhouse]                                # Ziel des Verarbeiters; Passwort aus CLICKHOUSE_PASSWORT
 adresse = "clickhouse:9000"                 # host:port des nativen Protokolls
@@ -176,6 +177,7 @@ karte_cache_alt = "10m"                     # … für ältere Lagen (0 bis 24h)
 startseite_takt = "1m"                      # Zahlen der Startseite höchstens so oft neu berechnen (10s bis 24h)
 live_takt = "2s"                            # Livezahlen der Sicht „Zahlen“ höchstens so oft messen (1s bis 1m)
 live_fenster = "3m"                         # die Rate je Sekunde gilt für die Messungen dieses Zeitraums; die Quellen liefern in Paketen (5s bis 10m, mindestens live_takt)
+live_ruhe = "1m"                            # nach der letzten Anfrage nach /start/live misst der Takt noch so lange, danach nur einmal je live_fenster (0s bis 1h)
 datenstand_takt = "1m"                      # so oft den Datenstand je Quelle aus ClickHouse lesen, für /metrics und die Statusseite (10s bis 1h, 0: aus)
 startseite_tage = 7                         # Betriebstage auf der Startseite (1 bis 90)
 startseite_toleranz = "5m"                  # pünktlich bis zu dieser Verspätung (0 bis 1h)
@@ -400,7 +402,8 @@ pivot_dimensionen = ["tag", "monat", "kalenderwoche", "wochentag", "werktag", "t
 pivot_max_zeilen = 200000                   # vorsummierte Zeilen je Pivot (100 bis 5000000); darüber Filter enger setzen
 parallel_je_anfrage = 4                     # Teilabfragen einer Anfrage nebeneinander (1 bis 64, höchstens gleichzeitig)
 warten = "10s"                              # so lange auf einen freien Platz warten, sonst „belegt“ (0 bis 1m)
-verdichten = true                           # ankunft_linie und ankunft_bahnhof je Tag bauen und für /erkunden nutzen (schneller)
+verdichten = true                           # ankunft_linie, ankunft_bahnhof und ankunft_tag je Runde fortschreiben und für /erkunden nutzen (schneller)
+verdichten_zusammenfassen = 2.0             # offenen Tag einer verdichteten Tabelle zu einer Zeile je Schlüssel zusammenlegen, sobald er so viel mal so viele Zeilen hat wie nach dem letzten Mal (1,1 bis 100); kleiner: weniger Zeilen zu lesen, öfter zusammenlegen
 perspective_url = "https://cdn.jsdelivr.net/npm/@perspective-dev/{paket}@5.5.1"  # Perspective-Pakete; {paket}: client, viewer, viewer-datagrid, viewer-charts
 # Darstellung der Anwendung unter /
 ansicht_gut_ab = 92                         # Pünktlichkeit in %, ab der eine Stunde oder ein Bahnhof als „läuft rund“ gilt (1 bis 100)

@@ -40,6 +40,14 @@ docker run -d --name fs-clickhouse -p 9000:9000 \
 FS_TEST_CLICKHOUSE=localhost:9000 FS_TEST_CLICKHOUSE_PASSWORT=nur-fuer-tests go test ./...
 ```
 
+Die ganze Kette (Rohspeicher, Verarbeiter, ClickHouse, Auskunft) prüft ein Test mit aufgezeichneten Antworten aus
+`internal/e2e/testdata`. Er braucht dasselbe ClickHouse und das Build-Tag `e2e`; die CI führt ihn nachts und bei
+Änderungen am Go-Code aus (Workflow E2E):
+
+```bash
+FS_TEST_CLICKHOUSE=localhost:9000 FS_TEST_CLICKHOUSE_PASSWORT=nur-fuer-tests go test -tags e2e ./internal/e2e/...
+```
+
 Tests mit weiteren Voraussetzungen (Netz, große Dateien) nennen ihre Umgebungsvariable im Kommentar am Anfang.
 
 ## Aufbau des Codes

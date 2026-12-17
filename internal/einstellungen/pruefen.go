@@ -330,6 +330,7 @@ func (e Einstellungen) Pruefe() error {
 	p.zahl("editor.schreib_stapel", int64(ed.SchreibStapel), 100, 10_000_000)
 	p.dauer("editor.vorlauf_schwelle", ed.VorlaufSchwelle, 0, time.Hour)
 	p.zahl("editor.nachholen_je_runde", int64(ed.NachholenJeRunde), 0, 31)
+	p.kommazahl("editor.verdichten_zusammenfassen", ed.VerdichtenZusammenfassen, 1.1, 100)
 	p.zahl("editor.neu_schreiben_max_tage", int64(ed.NeuSchreibenMaxTage), 1, 3660)
 	if _, err := time.Parse("2006-01-02", ed.AbTag); err != nil {
 		p.melde("editor.ab_tag = %q ist kein Datum. Form JJJJ-MM-TT eintragen, etwa \"2026-10-06\".", ed.AbTag)
@@ -594,6 +595,7 @@ func (e Einstellungen) Pruefe() error {
 		p.dauer("auskunft.datenstand_takt", a.DatenstandTakt, 10*time.Second, time.Hour)
 	}
 	p.dauer("auskunft.live_fenster", a.LiveFenster, 5*time.Second, 10*time.Minute)
+	p.dauer("auskunft.live_ruhe", a.LiveRuhe, 0, time.Hour)
 	if a.LiveFenster.D() < a.LiveTakt.D() {
 		p.melde("auskunft.live_fenster = %s ist kürzer als auskunft.live_takt = %s. Das Fenster muss mindestens so lang sein wie der Takt, sonst fehlt der Bezug der Rate.", a.LiveFenster.D(), a.LiveTakt.D())
 	}
