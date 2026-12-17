@@ -644,6 +644,7 @@ func Vorgaben() Einstellungen {
 			KarteMaxBahnhoefe:       5000,
 			OrteAnzahl:              400,
 			LinienverlaufRichtungen: 2,
+			ZugTage:                 28,
 			LinienverlaufMinFahrten: 3,
 			ZusammenhangMinHalte:    1000,
 			WocheMinHalte:           500,

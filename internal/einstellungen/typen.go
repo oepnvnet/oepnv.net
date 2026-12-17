@@ -165,6 +165,7 @@ type Editor struct {
 	KarteMaxBahnhoefe        int      `toml:"karte_max_bahnhoefe"`       // Bahnhöfe auf der Karte (die mit den meisten Halten)
 	OrteAnzahl               int      `toml:"orte_anzahl"`               // Überblick im Expertenmodus: so viele Gemeinden (die mit den meisten Halten) zeigt die Karte
 	LinienverlaufRichtungen  int      `toml:"linienverlauf_richtungen"`  // Verspätung entlang der Linie: so viele Richtungen (die mit den meisten Fahrten)
+	ZugTage                  int      `toml:"zug_tage"`                  // GET /zug und /linie ohne Zeitraum: so viele Tage bis gestern
 	LinienverlaufMinFahrten  int      `toml:"linienverlauf_min_fahrten"` // eine Richtung braucht so viele Fahrten im Zeitraum
 	ZusammenhangMinHalte     int      `toml:"zusammenhang_min_halte"`    // Wetter, Ferien und Pünktlichkeit: eine Gruppe braucht so viele Halte
 	WocheMinHalte            int      `toml:"woche_min_halte"`           // Muster über die Woche: eine Stunde eines Wochentags braucht so viele Halte

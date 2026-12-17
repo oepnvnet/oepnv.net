@@ -348,6 +348,7 @@ func (e Einstellungen) Pruefe() error {
 	p.zahl("editor.karte_max_bahnhoefe", int64(ed.KarteMaxBahnhoefe), 10, 100_000)
 	p.zahl("editor.orte_anzahl", int64(ed.OrteAnzahl), 1, 20_000)
 	p.zahl("editor.linienverlauf_richtungen", int64(ed.LinienverlaufRichtungen), 1, 20)
+	p.zahl("editor.zug_tage", int64(ed.ZugTage), 1, int64(max(ed.MaxZeitraumTage, 1)))
 	p.zahl("editor.linienverlauf_min_fahrten", int64(ed.LinienverlaufMinFahrten), 1, 100_000)
 	p.zahl("editor.zusammenhang_min_halte", int64(ed.ZusammenhangMinHalte), 1, 100_000_000)
 	p.zahl("editor.woche_min_halte", int64(ed.WocheMinHalte), 1, 100_000_000)

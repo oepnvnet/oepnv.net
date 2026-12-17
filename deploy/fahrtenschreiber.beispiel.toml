@@ -386,6 +386,7 @@ verlauf_stunden_tage = 3                    # Verlauf je Stunde bis zu so vielen
 karte_max_bahnhoefe = 5000                  # Bahnhöfe auf der Karte, die mit den meisten Halten zuerst (10 bis 100000)
 orte_anzahl = 400                           # Überblick im Expertenmodus: so viele Gemeinden mit den meisten Halten auf der Karte (1 bis 20000)
 linienverlauf_richtungen = 2               # Verspätung entlang der Linie: so viele Richtungen, die mit den meisten Fahrten (1 bis 20)
+zug_tage = 28                               # GET /zug und /linie ohne Zeitraum: so viele Tage bis gestern (1 bis max_zeitraum_tage)
 linienverlauf_min_fahrten = 3              # eine Richtung braucht so viele Fahrten im Zeitraum (1 bis 100000)
 zusammenhang_min_halte = 1000              # Wetter, Ferien und Pünktlichkeit: eine Gruppe braucht so viele Halte
 woche_min_halte = 500                      # Muster über die Woche: eine Stunde eines Wochentags braucht so viele Halte

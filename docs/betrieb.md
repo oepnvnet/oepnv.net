@@ -975,6 +975,22 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
   gezeigten Namen (nach `editor.betreiber_namen`). Namen im Fahrplan prüfen:
   `SELECT toString(betreiber) b, sum(halte) n FROM ankunft_linie WHERE tag = yesterday() GROUP BY b ORDER BY n DESC`.
 
+## Zug und Linie
+
+- `GET /zug?name=S19%2032005&von=&bis=` (Wert der Dimension „Zug- oder Fahrtnummer“) und
+  `GET /linie?name=RE4%20%C2%B7%20DB%20Regio%20NRW` (Wert der Dimension „Linie“), ohne Zeitraum die letzten
+  `editor.zug_tage` (28) Tage bis gestern, höchstens `editor.max_zeitraum_tage`. Antwort: `name`, `linie`, `betreiber`,
+  `richtung`, `von`, `bis`, `toleranz_min`, `tage` (je Tag `puenktlich_anteil`, `ausfaelle`, `verspaetung_ziel_min`,
+  `fahrten`, `fahrten_ohne_echtzeit`) und `halte` in der Reihenfolge der Fahrt (`name`, `folge`, `soll_an` als
+  häufigste Zeit laut Plan, `mittel_an_min`, `p90_an_min`, `zuwachs_min` = Mittel minus Mittel am vorigen Halt,
+  `puenktlich_anteil`, `ausfaelle`, `fahrten`). `ankunft` kennt nur Ankünfte; am ersten Halt ist `soll_an` die Abfahrt.
+- Reihenfolge: mittlere Sekunden seit der ersten Abfahrt der Fahrt laut Plan. Eine Linie nennt die Halte ihrer
+  Hauptrichtung (Ziel mit den meisten Fahrten), auch Halte von Zweigen und Umleitungen mit ihrer Zahl der Fahrten;
+  die Tage zählen alle Fahrten beider Richtungen.
+- Ohne Fahrten im Zeitraum 404, falscher Name 400. Zeiträume bis gestern gelten wie abgeschlossene Tage
+  (`Cache-Control` der Klasse `abgeschlossen`). Auf dem zweiten Stapel über vier Tage rund 0,9 s je Anfrage mit zwei
+  Threads.
+
 ## Suchmaschinen und Teilen
 
 - Seiten der Oberfläche: Titel, Beschreibung, Kanon und Vorschau aus `editor.ansicht_name`, `editor.seo_titel`,

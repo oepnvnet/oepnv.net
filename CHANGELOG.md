@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Neu: `GET /zug` und `GET /linie` für die Seiten eines Zugs und einer Linie: je Tag Pünktlichkeit, Ausfälle und
+  Verspätung am Ziel, je Halt in der Reihenfolge der Fahrt mittlere und 90-%-Verspätung, Zuwachs seit dem vorigen
+  Halt, Pünktlichkeit und Ausfälle. Ohne Zeitraum die letzten `editor.zug_tage` (28) Tage bis gestern.
+
 ## 0.5.0 (17.12.2026)
 
 - Öffentliche Statusseite unter status.oepnv.net (`cmd/statusseite`, `deploy/status`): ob die Seite antwortet, ob die
