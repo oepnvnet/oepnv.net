@@ -5,6 +5,23 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.11.1 (17.12.2026)
+
+- next.oepnv.net: Die Seite `/erkunden` kommt aus dem Ordner der Oberfläche. Sie ging an die Auskunft, deren
+  `index.html` zu einem anderen Stand der Oberfläche gehört, und blieb weiß. `deploy/next/ausrollen.sh` prüft das
+  für jede Seite.
+
+## 0.11.0 (17.12.2026)
+
+- Fahrzeugkarte: `GET /karte/fahrzeuge/{z}/{x}/{y}` liefert jedes Fahrzeug, das gerade fährt, in einer Kachel mit den
+  Abschnitten bis mindestens zwei Takte weiter (Halte, geplante und erwartete Zeiten, Verlauf auf Gleis oder Straße als
+  Polyline); `GET /karte/fahrzeug?id=` eine Fahrt mit allen Halten und ihrem ganzen Verlauf. Alle 30 s
+  (`auskunft.karte_fahrzeuge_takt`) entsteht ein Stand für ganz Deutschland aus Fahrplan und Echtzeit im Speicher, an
+  der Uhr ausgerichtet; jede Antwort gilt genau bis zum nächsten Stand (`Cache-Control: max-age` bis dahin). Stufen
+  nach Zoom (`auskunft.karte_fahrzeuge_stufen`): ganz Deutschland nur Fern- und Regionalzüge, ab Zoom 8 alle Bahnen,
+  ab Zoom 11 auch Busse; was eine Stufe nicht einzeln zeigt, kommt als Zahl je Zelle. `/karte/konfig` nennt Takt und
+  Stufen unter `fahrzeuge`. Neue Metriken `fahrtenschreiber_fahrzeug_stand_sekunden`, `fahrtenschreiber_fahrzeuge_im_stand`.
+
 ## 0.10.0 (17.12.2026)
 
 - `GET /muster/zahlen`: je Gattung die geplante Strecke (`km_geplant`, `km_gefahren` ohne Ausfälle, Länge einer Fahrt im

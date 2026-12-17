@@ -52,4 +52,9 @@ docker compose up -d --wait --wait-timeout 60 >/dev/null || fehler "next startet
 [ "$(curl -s -o /dev/null -w '%{http_code}' http://172.31.90.13:8080/ort/Kassel)" = 200 ] || fehler "Tiefe Adressen bekommen nicht index.html."
 [ "$(curl -s -o /dev/null -w '%{http_code}' http://172.31.90.13:8080/start/zahlen)" = 200 ] || fehler "Die Auskunft antwortet über next nicht."
 curl -s http://172.31.90.13:8080/ | grep -q '%%' && fehler "index.html enthält noch Platzhalter %%…%%."
+# jede Seite bekommt dieselbe index.html wie die Startseite, keine geht an die Auskunft (sonst fehlen ihre Dateien)
+start=$(curl -s http://172.31.90.13:8080/ | grep -o 'assets/index-[^"]*\.js' | head -1)
+for seite in /erkunden /lage /abfrage /karte /zahlen /verbindung; do
+  [ "$(curl -s "http://172.31.90.13:8080$seite" | grep -o 'assets/index-[^"]*\.js' | head -1)" = "$start" ] || fehler "$seite bekommt nicht die index.html der Oberfläche."
+done
 echo "next läuft: Oberfläche $(cat /daten/oepnv/next/oberflaeche/.release)"

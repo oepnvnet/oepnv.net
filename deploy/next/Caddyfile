@@ -17,8 +17,8 @@
 
 	# Schnittstellen der Oberfläche, die an die Auskunft gehen. Die einzige Liste dieser Wege; Quelle: DATEN in
 	# vite.config.js von oepnvnet/frontend und die öffentlichen Routen der Auskunft (internal/rekonstruktion/http.go,
-	# internal/abfrage).
-	@daten path /start /start/* /erkunden /erkunden/* /muster /muster/* /karte/* /reise/* /editor/* /teilen /teilen/* /statistik /statistik/* /vorschau.png
+	# internal/abfrage). Keine Seite der Oberfläche darf hier stehen (/erkunden ist eine Seite, /erkunden/* Schnittstelle).
+	@daten path /start /start/* /erkunden/* /muster /muster/* /karte/* /reise/* /editor/* /teilen /teilen/* /statistik /statistik/* /vorschau.png
 	handle @daten {
 		# öffentlicher Port der Auskunft des zweiten Stapels (Netz oepnv-zweit); zurück zur laufenden: zurueck.sh
 		reverse_proxy auskunft:8083 {

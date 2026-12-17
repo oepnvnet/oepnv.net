@@ -589,6 +589,10 @@ type Auskunft struct {
 	KarteStrassenDatei      string   `toml:"karte_strassen_datei"`       // Streckendatei des Dienstes strassen (Busse auf Straßen, ODbL); leer: ohne
 	KarteGleiseAbZoom       []int    `toml:"karte_gleise_ab_zoom"`       // je Stufe der Streckendatei die kleinste Zoomstufe, fein zuerst; darunter die gröbste
 	KarteGleisePruefen      Dauer    `toml:"karte_gleise_pruefen"`       // so oft prüfen, ob die Streckendatei neu ist
+	KarteFahrzeugeTakt      Dauer    `toml:"karte_fahrzeuge_takt"`       // Fahrzeugkarte: so oft entsteht ein neuer Stand aller fahrenden Fahrzeuge, an der Uhr ausgerichtet
+	KarteFahrzeugeStufen    []string `toml:"karte_fahrzeuge_stufen"`     // Fahrzeugkarte: "ab_zoom|kachel_zoom|klassen" je Stufe, aufsteigend; andere Klassen kommen als Zahl je Zelle
+	KarteFahrzeugeRuhe      Dauer    `toml:"karte_fahrzeuge_ruhe"`       // Fahrzeugkarte: so lange nach der letzten Anfrage rechnet die Auskunft Stände im Voraus
+	KarteFahrzeugeMB        int      `toml:"karte_fahrzeuge_mb"`         // Fahrzeugkarte: Stände vergangener Zeitpunkte und fertige Kacheln höchstens so viele MB
 	LinienOhneGleis         bool     `toml:"linien_ohne_gleis"`          // Linien aus linien_ohne_gleis der Streckendatei mit neuem Typ führen (etwa Busse statt Straßenbahn)
 	KarteLadeLeisteAb       Dauer    `toml:"karte_lade_leiste_ab"`       // Ladeleiste oben erst nach dieser Wartezeit, kurze Anfragen flackern so nicht
 	KarteLadeHinweisAb      Dauer    `toml:"karte_lade_hinweis_ab"`      // ab dieser Wartezeit erklärt ein Hinweis über der Karte, was gerade lädt
