@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.8.2 (17.12.2026)
+
 ## 0.8.1 (17.12.2026)
 
 - Umweltdaten, weitere Quellen (aus): Sichtweite je Station und Stunde (`dwd_sicht`), Netzlast und Erzeugung aus Wind
