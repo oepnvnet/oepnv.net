@@ -1,0 +1,38 @@
+<!-- ClickHouse des zweiten Stapels: Speicher und Caches passend zur Grenze des Containers (ZWEIT_CLICKHOUSE_SPEICHER,
+     Vorgabe 2 GiB), Hintergrundarbeit gedrosselt, eingebauter Prometheus-Endpunkt auf Port 9363.
+     Die Vorgaben von ClickHouse (je 5 GiB für mehrere Caches, 16 Hintergrundplätze) passen zu einem eigenen Server,
+     nicht zu einem Stapel, der neben einem anderen läuft. -->
+<clickhouse>
+    <!-- feste Obergrenze unter der cgroup: eine zu große Abfrage bricht mit Fehler ab, statt den Container zu beenden.
+         memory_worker_use_cgroup aus wie beim laufenden Stapel (speicher.xml): der Zähler nahm dort den Dateicache mit. -->
+    <max_server_memory_usage>1610612736</max_server_memory_usage>
+    <memory_worker_use_cgroup>false</memory_worker_use_cgroup>
+
+    <mark_cache_size>268435456</mark_cache_size>
+    <index_mark_cache_size>67108864</index_mark_cache_size>
+    <primary_index_cache_size>134217728</primary_index_cache_size>
+    <uncompressed_cache_size>0</uncompressed_cache_size>
+    <query_condition_cache_size>33554432</query_condition_cache_size>
+    <mmap_cache_size>256</mmap_cache_size>
+
+    <background_pool_size>4</background_pool_size>
+    <background_schedule_pool_size>16</background_schedule_pool_size>
+    <max_concurrent_queries>100</max_concurrent_queries>
+
+    <!-- nur in den Container-Log (json-file mit Rotation), keine Dateien unter /var/log -->
+    <logger>
+        <level>warning</level>
+        <console>1</console>
+        <log remove="1"/>
+        <errorlog remove="1"/>
+    </logger>
+
+    <prometheus>
+        <endpoint>/metrics</endpoint>
+        <port>9363</port>
+        <metrics>true</metrics>
+        <events>true</events>
+        <asynchronous_metrics>true</asynchronous_metrics>
+        <errors>true</errors>
+    </prometheus>
+</clickhouse>

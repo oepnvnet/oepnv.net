@@ -1,0 +1,73 @@
+# Einstellungen des zweiten Stapels (oepnv-zweit). Alles Übrige nimmt die Vorgabe, wie beim laufenden Stapel.
+#
+# Der Verarbeiter verarbeitet jede Quelle, deren Ordner im Rohspeicher liegt, ob sie hier aktiv ist oder nicht. Er
+# liest den Rohspeicher des laufenden Stapels (compose.yml bindet ihn nur lesend unter /daten/roh ein). "aktiv" gilt
+# deshalb nur für den eigenen Sammler: er ruft nur Quellen ab, deren Anbieter einen zweiten Abrufer ausdrücklich
+# zulassen (offen, ohne Schlüssel, ohne Grenze, große öffentliche Stelle). Alle anderen spielt der Stapel aus der
+# Aufzeichnung ab. Begründung je Quelle: Abschnitt „Zweiter Stapel“ in docs/betrieb.md.
+#
+# Keine Meldungen per Mail: benachrichtigung.ziele bleibt leer (Vorgabe), .env enthält keine SMTP-Zugangsdaten.
+
+[abruf]
+# eigene Kennung, damit Anbieter den zweiten Abrufer vom ersten unterscheiden können
+nutzeragent = "oepnv.net-zweit/0.1 (+https://github.com/oepnvnet/server)"
+
+[status]
+adresse = "0.0.0.0:8080"
+
+[verarbeiter]
+adresse = "0.0.0.0:8081"
+
+[auskunft]
+# wie beim laufenden Stapel
+echtzeit_max_aenderungen = 450000000
+# weniger Tage im Speicher als beim laufenden Stapel (31 und 28): der Stapel hat 4 GiB statt 16 GiB
+tage_im_speicher = 4
+vorladen_tage = 2
+# keine Abrufe bei Anbietern, die einen zweiten Abrufer nicht zulassen: ohne Adresssuche (Photon), ohne
+# NINA-Warnungen, ohne Länder-Sperre (Listen von ipdeny.com; next.oepnv.net liegt hinter der Anmeldung). Beide
+# Adressen müssen gültig sein; Port 9 auf dem eigenen Container lehnt sofort ab, die Auskunft zeigt dann nichts davon.
+photon_url = "http://127.0.0.1:9/aus"
+nina_url = "http://127.0.0.1:9/aus"
+sperr_laender = []
+
+[quellen.callabike]
+aktiv = true
+[quellen.callabike_stammdaten]
+aktiv = true
+[quellen.dwd_warnungen]
+aktiv = true
+[quellen.openstation_netex]
+aktiv = true
+[quellen.openstation_siri]
+aktiv = true
+
+# Wiedergabe aus der Aufzeichnung des laufenden Stapels
+[quellen.autobahn]
+aktiv = false
+[quellen.delfi_gtfs]
+aktiv = false
+[quellen.delfi_original_gtfs]
+aktiv = false
+[quellen.delfi_original_rt]
+aktiv = false
+[quellen.gbfs_de]
+aktiv = false
+[quellen.gtfsde_rt]
+aktiv = false
+[quellen.iris]
+aktiv = false
+[quellen.iris_stationen]
+aktiv = false
+[quellen.nahsh_gtfs]
+aktiv = false
+[quellen.nina]
+aktiv = false
+[quellen.regional_gtfs]
+aktiv = false
+[quellen.vbb_rt]
+aktiv = false
+[quellen.vbn_gtfs]
+aktiv = false
+[quellen.vbn_rt]
+aktiv = false
