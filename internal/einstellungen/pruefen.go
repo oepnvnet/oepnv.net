@@ -595,6 +595,7 @@ func (e Einstellungen) Pruefe() error {
 		p.dauer("auskunft.datenstand_takt", a.DatenstandTakt, 10*time.Second, time.Hour)
 	}
 	p.dauer("auskunft.live_fenster", a.LiveFenster, 5*time.Second, 10*time.Minute)
+	p.dauer("auskunft.live_ruhe", a.LiveRuhe, 0, time.Hour)
 	if a.LiveFenster.D() < a.LiveTakt.D() {
 		p.melde("auskunft.live_fenster = %s ist kürzer als auskunft.live_takt = %s. Das Fenster muss mindestens so lang sein wie der Takt, sonst fehlt der Bezug der Rate.", a.LiveFenster.D(), a.LiveTakt.D())
 	}

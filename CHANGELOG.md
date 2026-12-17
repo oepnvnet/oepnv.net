@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Die Livezahlen (`/start/live`) misst die Auskunft nur noch, solange jemand sie abfragt (neue Einstellung
+  `auskunft.live_ruhe`, Vorgabe 1 Minute), sonst einmal je `auskunft.live_fenster`. Bisher fragte sie ClickHouse rund
+  um die Uhr alle 2 bis 3 Sekunden (1.080 Abfragepaare je Stunde). Die Antwort darf `auskunft.live_takt` lang aus einem
+  Zwischenspeicher kommen.
+
 ## 0.3.17 (17.12.2026)
 
 - Die Bahntafel antwortet in 1,4 bis 3,7 ms statt 0,22 bis 0,24 s (gemessen mit dem Fahrplan vom Dezember 2026), die

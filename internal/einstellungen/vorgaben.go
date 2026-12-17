@@ -337,6 +337,7 @@ func Vorgaben() Einstellungen {
 			StartseiteTakt:          Dauer(time.Minute),
 			LiveTakt:                Dauer(2 * time.Second),
 			DatenstandTakt:          Dauer(time.Minute),
+			LiveRuhe:                Dauer(time.Minute), // die Seite fragt alle 3 s, solange sie offen ist
 			LiveFenster:             Dauer(3 * time.Minute), // die Quellen liefern in Paketen (DELFI alle 2 Minuten): ein längeres Fenster glättet
 			StartseiteTage:          7,
 			StartseiteToleranz:      Dauer(5 * time.Minute),

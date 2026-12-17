@@ -213,7 +213,8 @@ func (a *Auskunft) seitenRouten(mux *http.ServeMux) {
 			schreibeJSON(w, http.StatusServiceUnavailable, fehlerAntwort{err.Error(), "nicht_bereit"})
 			return
 		}
-		w.Header().Set("Cache-Control", "no-cache")
+		// alle Besucher sehen dieselbe Messung: ein Zwischenspeicher davor darf sie bis zur nächsten weitergeben
+		w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d", max(1, int(a.e.LiveTakt.D().Seconds()))))
 		schreibeKompakt(w, r, http.StatusOK, st)
 	})
 	mux.HandleFunc("GET /reise/zeiten", a.reisezeitenHTTP)

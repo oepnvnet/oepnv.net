@@ -477,9 +477,14 @@ und rückblickend bestmöglich.
 - Die Sicht „Zahlen“ aktualisiert sich selbst, solange sie offen und sichtbar ist:
   - **Livezahlen** alle `editor.ansicht_zahlen_live_ms` (3000; 0 schaltet ab): Datenpunkte, Rate je Sekunde, Größe der
     Datenbank, Änderungen je Echtzeitquelle und die Tabellen. Quelle ist `GET /start/live`; der Dienst misst höchstens
-    alle `auskunft.live_takt` (2 s, `system.parts` und ein Zähler je Quelle, einige Millisekunden) und rechnet die Rate
-    aus den Messungen der letzten `auskunft.live_fenster` (3 Minuten). Die Quellen liefern in Paketen (DELFI alle 2
-    Minuten), ein langes Fenster glättet. Der Zähler läuft zwischen den Messungen mit der Rate weiter und springt nie zurück.
+    alle `auskunft.live_takt` (2 s, `system.parts` und ein Zähler je Quelle, einige Millisekunden), gleich wie viele
+    Besucher fragen, und rechnet die Rate aus den Messungen der letzten `auskunft.live_fenster` (3 Minuten). Die Quellen
+    liefern in Paketen (DELFI alle 2 Minuten), ein langes Fenster glättet. Der Zähler läuft zwischen den Messungen mit
+    der Rate weiter und springt nie zurück.
+  - Seit Version @@VERSION@@ misst der Takt nur, solange in den letzten `auskunft.live_ruhe` (Vorgabe 1 Minute) jemand
+    `/start/live` gefragt hat; sonst einmal je `live_fenster`, damit die Rate für den nächsten Besucher einen Bezug hat.
+    Vorher maß er rund um die Uhr: 1.080 Abfragepaare je Stunde, 2.057 s ClickHouse in 7 Tagen. Die Antwort trägt
+    `Cache-Control: public, max-age=<live_takt>`, ein Zwischenspeicher davor beantwortet die übrigen Abrufe.
   - **Alle Abschnitte** alle `editor.ansicht_zahlen_auffrischen_s` (60; 0 schaltet ab) im Hintergrund, ohne Ladeanzeige und
     ohne neue Wachstumsanimation; nicht, solange ein Element des Inhalts den Fokus hat. Die Güte der Prognosen bleibt stehen.
 
