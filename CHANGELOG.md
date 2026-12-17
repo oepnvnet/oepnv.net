@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.8.0 (17.12.2026)
+
 - Neu: `GET /zug` und `GET /linie` für die Seiten eines Zugs und einer Linie: je Tag Pünktlichkeit, Ausfälle und
   Verspätung am Ziel, je Halt in der Reihenfolge der Fahrt mittlere und 90-%-Verspätung, Zuwachs seit dem vorigen
   Halt, Pünktlichkeit und Ausfälle. Ohne Zeitraum die letzten `editor.zug_tage` (28) Tage bis gestern.
