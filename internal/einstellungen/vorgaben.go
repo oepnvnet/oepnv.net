@@ -189,7 +189,7 @@ func Vorgaben() Einstellungen {
 			MinBesucher:     3,
 			DauerStufen:     []int{1, 5, 20},
 			// Dateien, Vorschaubilder und die Rechnung der Reise (läuft absichtlich lange) haben keine Antwortzeit im Sinn der Auswertung
-			OhneDauer:    []string{"/", "GET /gestalt/", "GET /vorschau.png", "GET /teilen/", "GET /robots.txt", "GET /sitemap.xml", "GET /karte/strecken-odbl.json.gz", "GET /reise/zeiten", "POST /statistik/ereignis", "GET /{$}"},
+			OhneDauer:    []string{"/", "GET /assets/", "GET /{datei}", "GET /vorschau.png", "GET /teilen/", "GET /robots.txt", "GET /sitemap.xml", "GET /karte/strecken-odbl.json.gz", "GET /reise/zeiten", "POST /statistik/ereignis", "GET /{$}", "GET /ort/", "GET /verbindung", "GET /zahlen"},
 			Verteilungen: []string{"stunde", "wochentag", "sprache", "antwort"},
 		},
 		Status: Status{
@@ -212,8 +212,10 @@ func Vorgaben() Einstellungen {
 			Adresse:          "127.0.0.1:8081",
 		},
 		Auskunft: Auskunft{
-			Adresse:        "127.0.0.1:8082",
-			OeffentlichCSP: "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' https:; worker-src 'self' blob:; child-src 'self' blob:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'",
+			Adresse: "127.0.0.1:8082",
+			// compose.yml bindet ${FS_DATEN}/oberflaeche dort ein; deploy/oberflaeche.sh legt den Verweis aktuell auf den neuesten Stand
+			OberflaecheOrdner: "/oberflaeche/aktuell",
+			OeffentlichCSP:    "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' https:; worker-src 'self' blob:; child-src 'self' blob:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'",
 			// Zugriffe aus anderen Ländern sperrt man mit sperr_laender (leer: keine Sperre); die Listen kommen von ipdeny.com
 			SperrQuelleV4:    "https://www.ipdeny.com/ipblocks/data/aggregated/{land}-aggregated.zone",
 			SperrQuelleV6:    "https://www.ipdeny.com/ipv6/ipaddresses/blocks/{land}.zone",

@@ -18,9 +18,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
-	"github.com/oepnvnet/server/internal/editor"
 	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/nutzung"
+	"github.com/oepnvnet/server/internal/oberflaeche"
 )
 
 func schreibeJSON(w http.ResponseWriter, status int, v any) {
@@ -60,7 +60,7 @@ type fehlerAntwort struct {
 	Art    string `json:"art"`
 }
 
-// Handler liefert /reise, /health, /metrics und die Vorschau des Abfrage-Editors unter /editor.
+// Handler liefert /reise, /health, /metrics, die Prüfungen unter /debug/ und alles, was auch der öffentliche Handler liefert.
 func (a *Auskunft) Handler() http.Handler {
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(collectors.NewGoCollector())
@@ -180,15 +180,15 @@ func (a *Auskunft) Handler() http.Handler {
 	return mux
 }
 
-// seitenRouten: die Anwendung und ihre Schnittstellen, intern wie öffentlich gleich.
+// seitenRouten: die Oberfläche und ihre Schnittstellen, intern wie öffentlich gleich. Die Oberfläche meidet /reise,
+// das am internen Port die Reise als JSON liefert.
 func (a *Auskunft) seitenRouten(mux *http.ServeMux) {
-	// frühere Seiten führen in die passende Sicht der Anwendung
-	mux.Handle("GET /editor", editor.UmleitungHandler("abfrage"))
-	mux.Handle("GET /erkunden", editor.UmleitungHandler("erkunden"))
-	mux.Handle("GET /karte", editor.UmleitungHandler("lage"))
-	mux.Handle("GET /entwurf/", editor.EntwurfHandler())
-	mux.Handle("GET /gestalt/", editor.GestaltHandler()) // Stil und Skripte der Anwendung
-	mux.Handle("GET /{$}", a.startseiteHandler())        // die Anwendung: Auswahl, Karte, Ergebnis
+	// frühere Seiten führen auf die Startseite; /karte steht genau da und verdeckt /karte/… nicht
+	for _, alt := range []string{"GET /editor", "GET /erkunden", "GET /karte"} {
+		mux.Handle(alt, http.RedirectHandler("/", http.StatusFound))
+	}
+	mux.Handle("GET /entwurf/", http.RedirectHandler("/", http.StatusMovedPermanently))
+	a.oberflaecheFuer().Routen(mux, http.HandlerFunc(nichtGefunden)) // Seiten, /assets/ und Dateien wie /favicon.svg
 	mux.HandleFunc("GET /start/zahlen", func(w http.ResponseWriter, r *http.Request) {
 		z, err := a.Startzahlen(r.Context())
 		if err != nil {
@@ -239,15 +239,20 @@ func (a *Auskunft) seitenRouten(mux *http.ServeMux) {
 	}
 }
 
-// MitStartseite setzt die Anwendung unter / (editor.StartHandler mit den Einstellungen des Editors). Vor dem Start
-// aufrufen; ohne gilt die Anwendung mit den Vorgaben.
-func (a *Auskunft) MitStartseite(h http.Handler) { a.startseite = h }
+// MitOberflaeche setzt die Oberfläche mit den Einstellungen des Editors (Name, Titel, Adresse). Vor dem Start aufrufen;
+// ohne gelten die Vorgaben des Editors und der Ordner aus auskunft.oberflaeche_ordner.
+func (a *Auskunft) MitOberflaeche(o *oberflaeche.Oberflaeche) { a.oberflaeche = o }
 
-func (a *Auskunft) startseiteHandler() http.Handler {
-	if a.startseite != nil {
-		return a.startseite
+func (a *Auskunft) oberflaecheFuer() *oberflaeche.Oberflaeche {
+	if a.oberflaeche != nil {
+		return a.oberflaeche
 	}
-	return editor.StartHandler(einstellungen.Vorgaben().Editor)
+	return oberflaeche.Neu(a.e.OberflaecheOrdner, einstellungen.Vorgaben().Editor)
+}
+
+// nichtGefunden antwortet auf Adressen, die es nicht gibt, und nennt die Seiten der Oberfläche.
+func nichtGefunden(w http.ResponseWriter, r *http.Request) {
+	schreibeJSON(w, http.StatusNotFound, fehlerAntwort{"Diese Seite gibt es hier nicht. Die Startseite steht unter /, ein Ort unter /ort/<Name>, die Reise unter /verbindung und die Zahlen unter /zahlen.", "nicht_gefunden"})
 }
 
 // MitRouten hängt weitere Routen an Handler und OeffentlicherHandler (Abfrage-Editor). Vor dem Start aufrufen.
@@ -256,14 +261,12 @@ func (a *Auskunft) MitRouten(r func(*http.ServeMux)) { a.zusatz = append(a.zusat
 // MitInternenRouten hängt Routen nur an Handler (interner Port, auskunft.adresse). Vor dem Start aufrufen.
 func (a *Auskunft) MitInternenRouten(r func(*http.ServeMux)) { a.intern = append(a.intern, r) }
 
-// OeffentlicherHandler liefert nur Karte und Editor-Vorschau, mit Sicherheitsköpfen. /reise, /health und
+// OeffentlicherHandler liefert die Oberfläche und ihre Schnittstellen, mit Sicherheitsköpfen. /reise, /health und
 // /metrics bleiben dem internen Handler vorbehalten.
 func (a *Auskunft) OeffentlicherHandler() http.Handler {
 	mux := http.NewServeMux()
 	a.seitenRouten(mux)
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		schreibeJSON(w, http.StatusNotFound, fehlerAntwort{"Diese Seite gibt es hier nicht. Die Startseite steht unter /, die Verspätungskarte unter /karte, das Erkunden unter /erkunden und der Abfrage-Editor unter /editor.", "nicht_gefunden"})
-	})
+	mux.HandleFunc("/", nichtGefunden)
 	var gezaehlt http.Handler = a.zaehlen(mux)
 	if a.sperre != nil {
 		gezaehlt = a.sperre.Handler(gezaehlt) // vor der Zählung: abgewiesene Anfragen zählen nicht als Besuch

@@ -57,7 +57,11 @@ adresse = "0.0.0.0:8081"                    # /health und /metrics; im Container
 
 [auskunft]                                  # Rekonstruktion von Reisen (Befehle auskunft und reise)
 adresse = "0.0.0.0:8082"                    # Status und API; im Container 0.0.0.0, nach außen nur 127.0.0.1
-oeffentlich_adresse = ""                    # öffentliche Seiten: /karte, /karte/*, /editor (leer: aus); compose setzt 0.0.0.0:8083
+oeffentlich_adresse = ""                    # öffentliche Seiten: Oberfläche und ihre Schnittstellen, ohne /reise, /health, /metrics (leer: aus); compose setzt 0.0.0.0:8083
+# Ordner mit der gebauten Oberfläche (Inhalt von dist/ aus github.com/oepnvnet/frontend): index.html für /, /ort/<Name>, /verbindung und
+# /zahlen, dazu /assets/ und /favicon.svg. Ein neuer Stand gilt ohne Neustart. compose.yml bindet ${FS_DATEN}/oberflaeche unter
+# /oberflaeche ein, deploy/oberflaeche.sh holt den Stand dorthin und legt den Verweis aktuell um. Fehlt index.html, antworten die Seiten mit 503.
+oberflaeche_ordner = "/oberflaeche/aktuell"
 # Content-Security-Policy der öffentlichen Seiten; Grundkarten (karte_stile) und MapLibre (karte_bibliothek) müssen erlaubt sein
 oeffentlich_csp = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' https:; worker-src 'self' blob:; child-src 'self' blob:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
 # Länder-Sperre der öffentlichen Seiten: Besucher aus diesen Ländern bekommen 403 mit sperr_text. Die Netze eines Landes holt die
@@ -239,7 +243,7 @@ tage = 30                                   # Zeitraum der Auswertung in „Zahl
 top = 10                                    # Zeilen je Rangliste (1 bis 100)
 min_besucher = 3                            # ein Name erscheint erst, wenn so viele verschiedene Besucher ihn nutzten (1 bis 1000)
 dauer_stufen = [1, 5, 20]                   # Antwortzeiten in Sekunden: Grenzen der Klassen bis 1 s, 1 bis 5 s, 5 bis 20 s, darüber (1 bis 8 Werte)
-ohne_dauer = ["/", "GET /gestalt/", "GET /vorschau.png", "GET /teilen/", "GET /robots.txt", "GET /sitemap.xml", "GET /karte/strecken-odbl.json.gz", "GET /reise/zeiten", "POST /statistik/ereignis", "GET /{$}"]  # Anfragen ohne Antwortzeit (Anfang des Musters; „/“ sind unbekannte Adressen)
+ohne_dauer = ["/", "GET /assets/", "GET /{datei}", "GET /vorschau.png", "GET /teilen/", "GET /robots.txt", "GET /sitemap.xml", "GET /karte/strecken-odbl.json.gz", "GET /reise/zeiten", "POST /statistik/ereignis", "GET /{$}", "GET /ort/", "GET /verbindung", "GET /zahlen"]  # Anfragen ohne Antwortzeit (Anfang des Musters; „/“ sind unbekannte Adressen)
 verteilungen = ["stunde", "wochentag", "sprache", "antwort"]  # Arten, die „Zahlen“ vollständig zeigt statt als Rangliste
 
 [gleise]                                    # Dienst gleise: Strecken der Karte auf den Gleisen von OpenStreetMap (ODbL)

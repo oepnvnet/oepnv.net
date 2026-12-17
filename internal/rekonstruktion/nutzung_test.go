@@ -32,7 +32,7 @@ func (s *nutzSchreiber) summe(art, name string) (anzahl, besucher uint64) {
 func zaehlerFuerTest(s *nutzSchreiber) *nutzung.Zaehler {
 	return nutzung.Neu(nutzung.Optionen{Zone: time.UTC, Takt: time.Minute, IPKopf: "X-Real-Ip", Bots: regexp.MustCompile(`(?i)bot|whatsapp`), Mobil: regexp.MustCompile(`(?i)mobi`),
 		DNT: true, Ereignisse: []string{"sicht", "suche"}, SchluesselMax: 40, JeMinute: 2, SchluesselJeTag: 100,
-		DauerStufen: []time.Duration{time.Second, 5 * time.Second}, OhneDauer: []string{"GET /gestalt/"}}, s, nil)
+		DauerStufen: []time.Duration{time.Second, 5 * time.Second}, OhneDauer: []string{"GET /assets/"}}, s, nil)
 }
 
 func hole(h http.Handler, methode, pfad, ip, ua, koerper string, kopf ...string) *httptest.ResponseRecorder {
@@ -47,7 +47,7 @@ func hole(h http.Handler, methode, pfad, ip, ua, koerper string, kopf ...string)
 	return w
 }
 
-// Aufrufe der Startseite und geöffnete Teilen-Links zählen Besucher; Roboter zählen für sich, Abfahrtstafeln nach Bahnhof.
+// Aufrufe der Seiten und geöffnete Teilen-Links zählen Besucher; Roboter zählen für sich, Abfahrtstafeln nach Bahnhof.
 func TestZaehlenImOeffentlichenHandler(t *testing.T) {
 	s := &nutzSchreiber{}
 	a := &Auskunft{}
@@ -55,7 +55,9 @@ func TestZaehlenImOeffentlichenHandler(t *testing.T) {
 	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
 	h := a.zaehlen(ok)
 	hole(h, "GET", "/", "1.1.1.1", "Firefox Mobi", "", "Referer", "https://suche.example/?q=bahn")
-	hole(h, "GET", "/", "1.1.1.1", "Firefox Mobi", "")                    // derselbe Besucher: ein zweiter Aufruf
+	hole(h, "GET", "/", "1.1.1.1", "Firefox Mobi", "")              // derselbe Besucher: ein zweiter Aufruf
+	hole(h, "GET", "/ort/K%C3%B6ln", "1.1.1.1", "Firefox Mobi", "") // jede Seite der Oberfläche zählt als Aufruf
+	hole(h, "GET", "/zahlen", "1.1.1.1", "Firefox Mobi", "")
 	hole(h, "GET", "/", "2.2.2.2", "Googlebot", "")                       // zählt nicht als Besucher
 	hole(h, "GET", "/", "3.3.3.3", "Firefox", "", "DNT", "1")             // zählt nicht
 	hole(h, "GET", "/teilen/eyJ4", "1.1.1.1", "Firefox Mobi", "")         // Teilen-Link geöffnet
@@ -67,13 +69,13 @@ func TestZaehlenImOeffentlichenHandler(t *testing.T) {
 	if err := a.nutzung.Leere(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if n, b := s.summe("besucher", ""); n != 2 || b != 1 { // zwei Aufrufe, ein Besucher; die Auswertung liest die Besucher
+	if n, b := s.summe("besucher", ""); n != 4 || b != 1 { // vier Aufrufe, ein Besucher; die Auswertung liest die Besucher
 		t.Errorf("Besucher: %d/%d", n, b)
 	}
-	if n, _ := s.summe("aufruf", ""); n != 2 {
+	if n, _ := s.summe("aufruf", ""); n != 4 {
 		t.Errorf("Aufrufe: %d", n)
 	}
-	if n, b := s.summe("geraet", "Mobil"); n != 2 || b != 1 {
+	if n, b := s.summe("geraet", "Mobil"); n != 4 || b != 1 {
 		t.Errorf("Gerät: %d/%d", n, b)
 	}
 	if n, _ := s.summe("herkunft", "suche.example"); n != 1 {
@@ -178,12 +180,12 @@ func TestAntwortzeitImHandler(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /muster/viel", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /muster/kaputt", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
-	mux.HandleFunc("GET /gestalt/", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("x")) })
+	mux.HandleFunc("GET /assets/", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("x")) })
 	mux.HandleFunc("GET /reise/einzeln", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
 	h := a.zaehlen(mux)
 	hole(h, "POST", "/muster/viel", "1.1.1.1", "Firefox", "")
 	hole(h, "GET", "/muster/kaputt", "1.1.1.1", "Firefox", "")
-	hole(h, "GET", "/gestalt/app.js", "1.1.1.1", "Firefox", "")
+	hole(h, "GET", "/assets/index-ab12.js", "1.1.1.1", "Firefox", "")
 	hole(h, "GET", "/reise/einzeln?von=a", "1.1.1.1", "Firefox", "")
 	hole(h, "GET", "/gibt-es-nicht", "1.1.1.1", "Firefox", "")
 	a.nutzung.Leere(context.Background())
@@ -197,7 +199,7 @@ func TestAntwortzeitImHandler(t *testing.T) {
 		t.Errorf("Nachfahren: %d", n)
 	}
 	for _, z := range s.zeilen {
-		if z[1] == "antwort" && (strings.Contains(z[2].(string), "gestalt") || strings.Contains(z[2].(string), "gibt-es")) {
+		if z[1] == "antwort" && (strings.Contains(z[2].(string), "assets") || strings.Contains(z[2].(string), "gibt-es")) {
 			t.Errorf("unerwartet gezählt: %v", z)
 		}
 	}

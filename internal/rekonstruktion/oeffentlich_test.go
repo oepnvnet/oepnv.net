@@ -5,14 +5,33 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/oberflaeche"
 )
+
+// mitTestOberflaeche legt eine kleine gebaute Oberfläche in einen eigenen Ordner und setzt sie in die Auskunft.
+func mitTestOberflaeche(t *testing.T, a *Auskunft) {
+	t.Helper()
+	ordner := t.TempDir()
+	os.MkdirAll(filepath.Join(ordner, "assets"), 0o755)
+	for name, inhalt := range map[string]string{"index.html": "<title>%%TITEL%%</title><div id=\"seite\"></div>", "favicon.svg": "<svg/>", "assets/index-ab12.js": "1"} {
+		if err := os.WriteFile(filepath.Join(ordner, name), []byte(inhalt), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.MitOberflaeche(oberflaeche.Neu(ordner, einstellungen.Vorgaben().Editor))
+}
 
 func TestOeffentlicherHandler(t *testing.T) {
 	a := testAuskunft(t)
 	a.e.OeffentlichCSP = "default-src 'self'"
+	mitTestOberflaeche(t, a)
 	srv := httptest.NewServer(a.OeffentlicherHandler())
 	defer srv.Close()
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -24,19 +43,23 @@ func TestOeffentlicherHandler(t *testing.T) {
 		r.Body.Close()
 		return r
 	}
-	for _, pfad := range []string{"/reise?von=a&nach=b&ab=2026-10-06%2008:00", "/metrics", "/health", "/irgendwas"} {
+	for _, pfad := range []string{"/reise?von=a&nach=b&ab=2026-10-06%2008:00", "/metrics", "/health", "/irgendwas", "/ort", "/ort/a/b", "/index.html"} {
 		if r := hole(pfad); r.StatusCode != 404 {
 			t.Fatalf("%s öffentlich: %d, erwartet 404", pfad, r.StatusCode)
 		}
 	}
-	if r := hole("/"); r.StatusCode != 200 {
-		t.Fatalf("Startseite: %d", r.StatusCode)
-	}
-	// frühere Seiten leiten in die Anwendung weiter, ebenfalls mit Sicherheitsköpfen
-	for pfad, status := range map[string]int{"/karte": 302, "/editor": 302, "/erkunden": 302, "/karte/konfig": 200, "/karte/lage?zeit=2026-10-06%2008:15": 200} {
+	// die Seiten der Oberfläche, ihre Dateien und die Daten, mit Sicherheitsköpfen
+	for pfad, status := range map[string]int{"/": 200, "/ort/K%C3%B6ln%20Hbf": 200, "/verbindung?von=a": 200, "/zahlen": 200, "/favicon.svg": 200, "/assets/index-ab12.js": 200,
+		"/karte/konfig": 200, "/karte/lage?zeit=2026-10-06%2008:15": 200} {
 		r := hole(pfad)
 		if r.StatusCode != status || r.Header.Get("Content-Security-Policy") != "default-src 'self'" || r.Header.Get("X-Content-Type-Options") != "nosniff" {
 			t.Fatalf("%s: %d %v", pfad, r.StatusCode, r.Header)
+		}
+	}
+	// frühere Seiten führen auf die Startseite; /karte verdeckt /karte/… nicht (oben)
+	for pfad, status := range map[string]int{"/karte": 302, "/karte?ansicht=erkunden&e=x": 302, "/editor": 302, "/erkunden": 302, "/entwurf/alt": 301} {
+		if r := hole(pfad); r.StatusCode != status || r.Header.Get("Location") != "/" {
+			t.Fatalf("%s: %d %q, erwartet %d nach /", pfad, r.StatusCode, r.Header.Get("Location"), status)
 		}
 	}
 	// Fehlermeldung verständlich
@@ -44,8 +67,31 @@ func TestOeffentlicherHandler(t *testing.T) {
 	var f map[string]any
 	json.NewDecoder(r.Body).Decode(&f)
 	r.Body.Close()
-	if !strings.Contains(f["fehler"].(string), "/karte") {
-		t.Fatalf("404-Meldung soll den Weg zur Karte nennen: %v", f)
+	if s, _ := f["fehler"].(string); !strings.Contains(s, "/ort/<Name>") || !strings.Contains(s, "/verbindung") || strings.Contains(s, "/karte") {
+		t.Fatalf("404-Meldung soll die Seiten der Oberfläche nennen: %v", f)
+	}
+}
+
+// Intern wie öffentlich: dieselben Seiten; am internen Port bleibt /reise die Reise als JSON.
+func TestOberflaecheIntern(t *testing.T) {
+	a := testAuskunft(t)
+	mitTestOberflaeche(t, a)
+	h := a.Handler()
+	for pfad, typ := range map[string]string{"/": "text/html", "/ort/Hamburg": "text/html", "/verbindung": "text/html", "/zahlen": "text/html", "/favicon.svg": "image/svg+xml", "/reise": "application/json"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", pfad, nil))
+		if !strings.HasPrefix(w.Header().Get("Content-Type"), typ) {
+			t.Errorf("%s: %d %q, erwartet %s", pfad, w.Code, w.Header().Get("Content-Type"), typ)
+		}
+	}
+	// ohne Ordner: die Auskunft antwortet, die Seiten mit 503 und einem Satz
+	a.MitOberflaeche(oberflaeche.Neu(filepath.Join(t.TempDir(), "fehlt"), einstellungen.Vorgaben().Editor))
+	for _, h := range []http.Handler{a.Handler(), a.OeffentlicherHandler()} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/zahlen", nil))
+		if w.Code != 503 || !strings.Contains(w.Body.String(), "Die Oberfläche fehlt") {
+			t.Errorf("ohne Ordner: %d %q", w.Code, w.Body.String())
+		}
 	}
 }
 

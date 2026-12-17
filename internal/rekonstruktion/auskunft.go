@@ -15,6 +15,7 @@ import (
 	"github.com/oepnvnet/server/internal/gattung"
 	"github.com/oepnvnet/server/internal/gleise"
 	"github.com/oepnvnet/server/internal/nutzung"
+	"github.com/oepnvnet/server/internal/oberflaeche"
 	"github.com/oepnvnet/server/internal/sperre"
 )
 
@@ -57,13 +58,13 @@ type Auskunft struct {
 	auftraege reiseAuftraege // laufende und kürzlich fertige Rechnungen der Reisezeiten
 	prognose  prognoseSpeicher
 
-	startseite       http.Handler     // die Anwendung unter / (MitStartseite)
-	nutzung          *nutzung.Zaehler // zählt die Nutzung der öffentlichen Seiten (MitNutzung), nil: aus
-	sperre           *sperre.Sperre   // weist Besucher aus gesperrten Ländern ab (MitSperre), nil: aus
-	live             liveSpeicher     // Livezahlen der Sicht „Zahlen“ (/start/live)
-	planAbdruck      uint64           // Abdruck des Echtzeitplans für die Tagesdateien
-	tagDateienMu     sync.Mutex       // je ein Schreiben einer Tagesdatei zugleich
-	tagDateienLaufen sync.WaitGroup   // laufende Schreiben (Tests warten darauf)
+	oberflaeche      *oberflaeche.Oberflaeche // Seiten und Dateien der Oberfläche (MitOberflaeche)
+	nutzung          *nutzung.Zaehler         // zählt die Nutzung der öffentlichen Seiten (MitNutzung), nil: aus
+	sperre           *sperre.Sperre           // weist Besucher aus gesperrten Ländern ab (MitSperre), nil: aus
+	live             liveSpeicher             // Livezahlen der Sicht „Zahlen“ (/start/live)
+	planAbdruck      uint64                   // Abdruck des Echtzeitplans für die Tagesdateien
+	tagDateienMu     sync.Mutex               // je ein Schreiben einer Tagesdatei zugleich
+	tagDateienLaufen sync.WaitGroup           // laufende Schreiben (Tests warten darauf)
 }
 
 func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger) (*Auskunft, error) {

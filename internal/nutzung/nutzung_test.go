@@ -254,17 +254,17 @@ func TestAntwortzeit(t *testing.T) {
 	z, s, _ := bauen(t, func(o *Optionen) {
 		o.SchluesselJeTag = 100
 		o.DauerStufen = []time.Duration{time.Second, 5 * time.Second}
-		o.OhneDauer = []string{"/", "GET /gestalt/"}
+		o.OhneDauer = []string{"/", "GET /assets/"}
 	})
 	z.Antwort("GET /muster/zahlen", 300*time.Millisecond, 200)
 	z.Antwort("GET /muster/zahlen", time.Second, 200) // genau an der Grenze: noch in der ersten Klasse
 	z.Antwort("GET /muster/zahlen", 3*time.Second, 200)
 	z.Antwort("GET /muster/zahlen", 9*time.Second, 200)
 	z.Antwort("GET /muster/zahlen", time.Second, 503)
-	z.Antwort("GET /muster/zahlen", time.Second, 404)  // Eingabefehler der Besucher: keine Störung, zählt nach der Zeit
-	z.Antwort("GET /gestalt/app.js", time.Second, 200) // ausgenommen
-	z.Antwort("", time.Second, 200)                    // kein Muster (nicht gefunden)
-	z.Antwort("/", time.Second, 404)                   // Muster ohne Methode: unbekannte Adressen
+	z.Antwort("GET /muster/zahlen", time.Second, 404) // Eingabefehler der Besucher: keine Störung, zählt nach der Zeit
+	z.Antwort("GET /assets/", time.Second, 200)       // ausgenommen
+	z.Antwort("", time.Second, 200)                   // kein Muster (nicht gefunden)
+	z.Antwort("/", time.Second, 404)                  // Muster ohne Methode: unbekannte Adressen
 	z.Leere(context.Background())
 	m := summen(s)
 	for k, soll := range map[string]uint64{"bis 1 s": 3, "1 bis 5 s": 1, "über 5 s": 1, "Fehler": 1} {

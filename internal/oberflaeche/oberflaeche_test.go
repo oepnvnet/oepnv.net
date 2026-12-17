@@ -1,0 +1,224 @@
+package oberflaeche
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/oepnvnet/server/internal/einstellungen"
+)
+
+// seite ist ein gekürztes dist/index.html aus github.com/oepnvnet/frontend.
+const seite = `<!doctype html>
+<title>%%TITEL%%</title>
+<meta name="description" content="%%BESCHREIBUNG%%">
+<meta name="application-name" content="%%NAME%%">
+<link rel="canonical" href="%%ADRESSE%%/">
+<script type="application/ld+json">%%STRUKTUR%%</script>
+<meta name="quellcode" content="%%QUELLCODE%%">
+<script type="module" crossorigin src="/assets/index-Bj_hydkr.js"></script>
+<div id="seite"></div>
+`
+
+func schreibe(t *testing.T, ordner, name, inhalt string) {
+	t.Helper()
+	pfad := filepath.Join(ordner, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(pfad), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pfad, []byte(inhalt), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// testOberflaeche legt einen gebauten Stand an und liefert den Verteiler mit allen Routen und den Ordner.
+func testOberflaeche(t *testing.T, e einstellungen.Editor) (*http.ServeMux, string) {
+	t.Helper()
+	ordner := t.TempDir()
+	schreibe(t, ordner, "index.html", seite)
+	schreibe(t, ordner, "favicon.svg", "<svg/>")
+	schreibe(t, ordner, "assets/index-Bj_hydkr.js", "console.log(1)")
+	schreibe(t, ordner, "assets/poppins-400-cpxAROuN.woff2", "wOF2")
+	schreibe(t, ordner, "assets/unter/x.js", "2")
+	schreibe(t, ordner, ".geheim", "nein")
+	mux := http.NewServeMux()
+	Neu(ordner, e).Routen(mux, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "nicht gefunden", http.StatusNotFound) }))
+	return mux, ordner
+}
+
+func hole(h http.Handler, pfad string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", pfad, nil))
+	return w
+}
+
+// Alle vier Adressen bekommen index.html mit gesetzten, für HTML maskierten Platzhaltern.
+func TestSeiten(t *testing.T) {
+	e := einstellungen.Vorgaben().Editor
+	e.AnsichtName, e.SeoAdresse = "Verkehrs<schreiber>", "https://fahrtenschreiber.test" // andere Werte als die Vorgaben
+	e.SeoBeschreibung, e.QuellcodeURL = `Pünktlich "immer"`, "https://git.example.org/fork?a=1&b=2"
+	mux, _ := testOberflaeche(t, e)
+	var erste string
+	for _, pfad := range []string{"/", "/ort/K%C3%B6ln%20Hbf", "/verbindung?von=Kiel&nach=Ulm", "/zahlen"} {
+		w := hole(mux, pfad)
+		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || w.Header().Get("Cache-Control") != "no-cache" {
+			t.Fatalf("%s: %d %v", pfad, w.Code, w.Header())
+		}
+		if erste == "" {
+			erste = w.Body.String()
+		} else if w.Body.String() != erste {
+			t.Fatalf("%s liefert eine andere Seite als /", pfad)
+		}
+	}
+	for _, teil := range []string{`<title>Verkehrs&lt;schreiber&gt;: Bus und Bahn`, `<link rel="canonical" href="https://fahrtenschreiber.test/">`,
+		`content="Pünktlich &#34;immer&#34;"`, `name="application-name" content="Verkehrs&lt;schreiber&gt;"`,
+		`content="https://git.example.org/fork?a=1&amp;b=2"`, `"name":"Verkehrs\u003cschreiber\u003e"`} {
+		if !strings.Contains(erste, teil) {
+			t.Errorf("Seite ohne %q:\n%s", teil, erste)
+		}
+	}
+	if strings.Contains(erste, "%%") {
+		t.Errorf("Platzhalter übrig:\n%s", erste)
+	}
+	ld := regexp.MustCompile(`(?s)<script type="application/ld\+json">(.*?)</script>`).FindStringSubmatch(erste)
+	var struktur map[string]any
+	if ld == nil || json.Unmarshal([]byte(ld[1]), &struktur) != nil || struktur["url"] != "https://fahrtenschreiber.test/" {
+		t.Errorf("strukturierte Daten: %v", ld)
+	}
+	for _, pfad := range []string{"/ort", "/ort/", "/ort/a/b", "/verbindung/x", "/index.html"} {
+		if w := hole(mux, pfad); w.Code != 404 && w.Code != 301 {
+			t.Errorf("%s: %d, keine Seite erwartet", pfad, w.Code)
+		}
+	}
+}
+
+// Dateien unter /assets/ bleiben ein Jahr im Browser, die übrigen fragen jedes Mal nach; Ordner, versteckte Dateien und
+// Wege aus dem Ordner heraus gibt es nicht.
+func TestDateien(t *testing.T) {
+	mux, ordner := testOberflaeche(t, einstellungen.Vorgaben().Editor)
+	for pfad, soll := range map[string][3]string{
+		"/assets/index-Bj_hydkr.js":          {"console.log(1)", "text/javascript", "public, max-age=31536000, immutable"},
+		"/assets/poppins-400-cpxAROuN.woff2": {"wOF2", "font/woff2", "public, max-age=31536000, immutable"},
+		"/assets/unter/x.js":                 {"2", "text/javascript", "public, max-age=31536000, immutable"},
+		"/favicon.svg":                       {"<svg/>", "image/svg+xml", "no-cache"},
+	} {
+		w := hole(mux, pfad)
+		if w.Code != 200 || w.Body.String() != soll[0] || !strings.HasPrefix(w.Header().Get("Content-Type"), soll[1]) || w.Header().Get("Cache-Control") != soll[2] {
+			t.Errorf("%s: %d %q %v", pfad, w.Code, w.Body.String(), w.Header())
+		}
+	}
+	// außerhalb des Ordners
+	draussen := filepath.Join(filepath.Dir(ordner), "draussen.txt")
+	if err := os.WriteFile(draussen, []byte("geheim"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Remove(draussen) })
+	verweis := os.Symlink(draussen, filepath.Join(ordner, "verweis.txt")) == nil
+	h := Neu(ordner, einstellungen.Vorgaben().Editor).dateien(http.NotFoundHandler(), "no-cache")
+	for _, pfad := range []string{"/assets/", "/assets/unter", "/assets/fehlt.js", "/.geheim", "/assets/../.geheim", "/../draussen.txt", "/assets/../../draussen.txt",
+		"/..%2fdraussen.txt", `/..\draussen.txt`, "/verweis.txt", "/index.html"} {
+		// am Verteiler vorbei, damit die Pfade ungeglättet ankommen
+		r := httptest.NewRequest("GET", "/", nil)
+		r.URL.Path = pfad
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 404 || strings.Contains(w.Body.String(), "geheim") || strings.Contains(w.Body.String(), "nein") {
+			t.Errorf("%s: %d %q, erwartet 404", pfad, w.Code, w.Body.String())
+		}
+		if w := hole(mux, pfad); w.Code == 200 {
+			t.Errorf("%s über den Verteiler: %d %q", pfad, w.Code, w.Body.String())
+		}
+	}
+	if !verweis {
+		t.Log("Verweise lassen sich hier nicht anlegen; /verweis.txt prüft nur eine fehlende Datei")
+	}
+}
+
+// Ohne Ordner startet alles, die Seiten antworten mit 503 und einem Satz; ein danach entpackter Stand gilt sofort.
+func TestOhneOrdner(t *testing.T) {
+	ordner := filepath.Join(t.TempDir(), "aktuell")
+	o := Neu(ordner, einstellungen.Vorgaben().Editor)
+	mux := http.NewServeMux()
+	o.Routen(mux, http.NotFoundHandler())
+	if err := o.Pruefe(); err == nil || !strings.Contains(err.Error(), ordner) {
+		t.Fatalf("Pruefe: %v", err)
+	}
+	for _, pfad := range []string{"/", "/ort/Kiel", "/verbindung", "/zahlen"} {
+		w := hole(mux, pfad)
+		if w.Code != 503 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") ||
+			!strings.Contains(w.Body.String(), "Die Oberfläche fehlt: In "+ordner+" liegt keine index.html.") || !strings.Contains(w.Body.String(), "deploy/oberflaeche.sh") {
+			t.Fatalf("%s: %d %q", pfad, w.Code, w.Body.String())
+		}
+	}
+	if w := hole(mux, "/favicon.svg"); w.Code != 404 {
+		t.Fatalf("Datei ohne Ordner: %d", w.Code)
+	}
+	schreibe(t, ordner, "index.html", seite)
+	if w := hole(mux, "/"); w.Code != 200 || o.Pruefe() != nil {
+		t.Fatalf("nach dem Entpacken: %d %v", w.Code, o.Pruefe())
+	}
+}
+
+// Ein neuer Stand gilt ohne Neustart: in derselben Datei überschrieben oder als neue Datei an ihre Stelle gelegt, auch
+// mit gleicher Größe und Zeit (die Namen unter /assets/ sind gleich lang, Archive setzen oft feste Zeiten).
+func TestNeuerStand(t *testing.T) {
+	mux, ordner := testOberflaeche(t, einstellungen.Vorgaben().Editor)
+	index := filepath.Join(ordner, "index.html")
+	if !strings.Contains(hole(mux, "/").Body.String(), "index-Bj_hydkr.js") {
+		t.Fatal("erster Stand fehlt")
+	}
+	// überschrieben, mit späterer Zeit
+	schreibe(t, ordner, "index.html", strings.Replace(seite, "index-Bj_hydkr.js", "index-zweiter-Stand.js", 1))
+	spaeter := time.Now().Add(time.Minute)
+	os.Chtimes(index, spaeter, spaeter)
+	if s := hole(mux, "/zahlen").Body.String(); !strings.Contains(s, "index-zweiter-Stand.js") {
+		t.Fatalf("überschriebene index.html nicht gelesen:\n%s", s)
+	}
+	// neue Datei, gleiche Größe und Zeit
+	info, _ := os.Stat(index)
+	neu := filepath.Join(ordner, "neu.html")
+	schreibe(t, ordner, "neu.html", strings.Replace(seite, "index-Bj_hydkr.js", "index-dritter-Stand.js", 1)[:info.Size()])
+	os.Chtimes(neu, info.ModTime(), info.ModTime())
+	if err := os.Rename(neu, index); err != nil {
+		t.Fatal(err)
+	}
+	if s := hole(mux, "/").Body.String(); !strings.Contains(s, "index-dritter-Stand") {
+		t.Fatalf("ersetzte index.html mit gleicher Größe und Zeit nicht gelesen:\n%s", s)
+	}
+}
+
+// So rollt deploy/oberflaeche.sh aus: jeder Stand in einem eigenen Ordner, der Verweis aktuell wird in einem Schritt
+// umgehängt. Seite und Dateien kommen danach aus dem neuen Stand, Dateien des vorigen liegen nicht mehr unter aktuell.
+func TestStandWechselUeberVerweis(t *testing.T) {
+	wurzel := t.TempDir()
+	schreibe(t, wurzel, "stand-1/index.html", strings.Replace(seite, "index-Bj_hydkr.js", "index-eins.js", 1))
+	schreibe(t, wurzel, "stand-1/assets/index-eins.js", "1")
+	schreibe(t, wurzel, "stand-2/index.html", strings.Replace(seite, "index-Bj_hydkr.js", "index-zwei.js", 1))
+	schreibe(t, wurzel, "stand-2/assets/index-zwei.js", "2")
+	if err := os.Symlink("stand-1", filepath.Join(wurzel, "aktuell")); err != nil {
+		t.Skip("Verweise lassen sich hier nicht anlegen:", err)
+	}
+	mux := http.NewServeMux()
+	Neu(filepath.Join(wurzel, "aktuell"), einstellungen.Vorgaben().Editor).Routen(mux, http.NotFoundHandler())
+	if s := hole(mux, "/").Body.String(); !strings.Contains(s, "index-eins.js") || hole(mux, "/assets/index-eins.js").Code != 200 {
+		t.Fatalf("erster Stand: %s", s)
+	}
+	if err := os.Symlink("stand-2", filepath.Join(wurzel, ".aktuell-neu")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(wurzel, ".aktuell-neu"), filepath.Join(wurzel, "aktuell")); err != nil {
+		t.Skip("Verweis lässt sich hier nicht ersetzen:", err)
+	}
+	if s := hole(mux, "/ort/Kiel").Body.String(); !strings.Contains(s, "index-zwei.js") {
+		t.Fatalf("neuer Stand nicht gelesen: %s", s)
+	}
+	if hole(mux, "/assets/index-zwei.js").Code != 200 || hole(mux, "/assets/index-eins.js").Code != 404 {
+		t.Fatal("Dateien kommen nicht aus dem neuen Stand")
+	}
+}

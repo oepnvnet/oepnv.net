@@ -45,6 +45,7 @@ func TestStartzahlen(t *testing.T) {
 	if sq.abrufe != 1 {
 		t.Fatalf("innerhalb auskunft.startseite_takt aus dem Zwischenspeicher: %d Abrufe", sq.abrufe)
 	}
+	mitTestOberflaeche(t, a)
 	srv := httptest.NewServer(a.OeffentlicherHandler())
 	defer srv.Close()
 	r, _ := srv.Client().Get(srv.URL + "/start/zahlen")
@@ -65,7 +66,7 @@ func TestStartzahlen(t *testing.T) {
 		}
 	}
 	r.Body.Close()
-	if r.StatusCode != 200 || !strings.Contains(b.String(), "/gestalt/ueberblick.js") { // die Anwendung beginnt mit dem Überblick (seit 08.10.2026)
+	if r.StatusCode != 200 || !strings.Contains(b.String(), `<div id="seite">`) {
 		t.Fatalf("Startseite: %d", r.StatusCode)
 	}
 }

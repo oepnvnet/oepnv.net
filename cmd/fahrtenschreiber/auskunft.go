@@ -20,12 +20,12 @@ import (
 
 	"github.com/oepnvnet/server/internal/abfrage"
 	"github.com/oepnvnet/server/internal/datenbank"
-	"github.com/oepnvnet/server/internal/editor"
 	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/gattung"
 	"github.com/oepnvnet/server/internal/grenzen"
 	"github.com/oepnvnet/server/internal/kalender"
 	"github.com/oepnvnet/server/internal/nutzung"
+	"github.com/oepnvnet/server/internal/oberflaeche"
 	"github.com/oepnvnet/server/internal/rekonstruktion"
 	"github.com/oepnvnet/server/internal/sperre"
 	"github.com/oepnvnet/server/internal/status"
@@ -47,6 +47,11 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 	if err != nil {
 		return err
 	}
+	ob := oberflaeche.Neu(a.OberflaecheOrdner, e.Editor)
+	if err := ob.Pruefe(); err != nil {
+		log.Warn(err.Error()) // die Auskunft läuft trotzdem; die Seiten antworten bis dahin mit 503
+	}
+	ak.MitOberflaeche(ob)
 	gattungen, err := gattung.Lies(a.Gattungen)
 	if err != nil {
 		return err
@@ -97,7 +102,6 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 		dienst.MitStrassen(a.KarteStrassenDatei, a.KarteGleisePruefen.D())
 		go dienst.LadeWege()
 		ak.MitRouten(dienst.Routen)
-		ak.MitStartseite(editor.StartHandler(ed))
 		var schreiber atomic.Pointer[rekonstruktion.Faktenschreiber]
 		ak.MitInternenRouten(rekonstruktion.FaktenNeuRoute(&schreiber, ed.NeuSchreibenMaxTage))
 		go func() {

@@ -332,6 +332,21 @@ func TestTagDateienEinstellungen(t *testing.T) {
 	erwarteFehler(t, err, "auskunft.tag_dateien = \"tage\"", "absoluter Pfad", "auskunft.tag_dateien_tage = 0", "auskunft.tag_dateien_kompression", "auskunft.tag_dateien_max_abweichend = -1")
 }
 
+func TestOberflaecheOrdner(t *testing.T) {
+	if o := Vorgaben().Auskunft.OberflaecheOrdner; o != "/oberflaeche/aktuell" {
+		t.Fatalf("Vorgabe: %q", o)
+	}
+	e, err := Lade(schreibeDatei(t, "[auskunft]\noberflaeche_ordner = \"/srv/oepnv/frontend\"\n"), nil)
+	if err != nil || e.Auskunft.OberflaecheOrdner != "/srv/oepnv/frontend" {
+		t.Fatalf("eigener Wert: %v %q", err, e.Auskunft.OberflaecheOrdner)
+	}
+	if e, err = Lade("", []string{"FS__AUSKUNFT__OBERFLAECHE_ORDNER=/tmp/dist"}); err != nil || e.Auskunft.OberflaecheOrdner != "/tmp/dist" {
+		t.Fatalf("aus der Umgebung: %v %q", err, e.Auskunft.OberflaecheOrdner)
+	}
+	_, err = Lade(schreibeDatei(t, "[auskunft]\noberflaeche_ordner = \" \"\n"), nil)
+	erwarteFehler(t, err, "auskunft.oberflaeche_ordner ist leer")
+}
+
 func TestZuordnungEintrag(t *testing.T) {
 	rt, halte, fahrten, strom, err := ZuordnungEintrag("vbb_rt|delfi_original_gtfs|regional_gtfs|vbb.de")
 	if err != nil || rt != "vbb_rt" || halte != "delfi_original_gtfs" || fahrten != "regional_gtfs" || strom != "vbb.de" {

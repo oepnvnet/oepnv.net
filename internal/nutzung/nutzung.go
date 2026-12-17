@@ -41,7 +41,7 @@ type Optionen struct {
 	JeMinute        int
 	SchluesselJeTag int
 	DauerStufen     []time.Duration // Grenzen der Antwortzeiten, aufsteigend
-	OhneDauer       []string        // Anfänge von Mustern („GET /gestalt/“), deren Antwortzeit nicht zählt
+	OhneDauer       []string        // Anfänge von Mustern („GET /assets/“), deren Antwortzeit nicht zählt
 	Jetzt           func() time.Time
 }
 

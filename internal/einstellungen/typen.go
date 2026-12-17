@@ -59,7 +59,7 @@ type Statistik struct {
 	Top             int      `toml:"top"`               // Zeilen je Rangliste
 	MinBesucher     int      `toml:"min_besucher"`      // ein Name erscheint erst, wenn so viele verschiedene Besucher ihn nutzten
 	DauerStufen     []int    `toml:"dauer_stufen"`      // Antwortzeiten in Sekunden: Grenzen der Klassen (bis 1 s, 1 bis 5 s …), aufsteigend
-	OhneDauer       []string `toml:"ohne_dauer"`        // Anfragen, deren Antwortzeit nicht zählt: Anfang des Musters, etwa "GET /gestalt/"
+	OhneDauer       []string `toml:"ohne_dauer"`        // Anfragen, deren Antwortzeit nicht zählt: Anfang des Musters, etwa "GET /assets/"
 	Verteilungen    []string `toml:"verteilungen"`      // Arten, die die Auswertung vollständig zeigt statt als Rangliste, etwa stunde
 }
 
@@ -432,8 +432,9 @@ func TageszeitStufe(s string) (name string, von, bis int, err error) {
 
 type Auskunft struct {
 	Adresse                 string   `toml:"adresse"`                      // Status und API
-	OeffentlichAdresse      string   `toml:"oeffentlich_adresse"`          // öffentliche Seiten (Karte, Editor-Vorschau) ohne /reise, /health, /metrics; leer: aus
+	OeffentlichAdresse      string   `toml:"oeffentlich_adresse"`          // öffentliche Seiten (Oberfläche und ihre Schnittstellen) ohne /reise, /health, /metrics; leer: aus
 	OeffentlichCSP          string   `toml:"oeffentlich_csp"`              // Content-Security-Policy der öffentlichen Seiten; Grundkarten und MapLibre müssen erlaubt sein
+	OberflaecheOrdner       string   `toml:"oberflaeche_ordner"`           // Ordner mit der gebauten Oberfläche (Inhalt von dist/ aus github.com/oepnvnet/frontend)
 	SperrLaender            []string `toml:"sperr_laender"`                // Ländercodes (cn), aus denen die öffentlichen Seiten nicht erreichbar sind; leer: keine Sperre
 	SperrQuelleV4           string   `toml:"sperr_quelle_v4"`              // Adresse der IPv4-Netze eines Landes (ein Netz je Zeile), {land} steht für den Code
 	SperrQuelleV6           string   `toml:"sperr_quelle_v6"`              // dasselbe für IPv6

@@ -406,6 +406,9 @@ func (e Einstellungen) Pruefe() error {
 	if a.OeffentlichAdresse != "" {
 		p.adresse("auskunft.oeffentlich_adresse", a.OeffentlichAdresse)
 	}
+	if strings.TrimSpace(a.OberflaecheOrdner) == "" {
+		p.melde("auskunft.oberflaeche_ordner ist leer. Den Ordner mit der gebauten Oberfläche eintragen, auf dem Server \"/oberflaeche/aktuell\".")
+	}
 	if strings.TrimSpace(a.OeffentlichCSP) == "" || strings.ContainsAny(a.OeffentlichCSP, "\r\n") {
 		p.melde("auskunft.oeffentlich_csp ist leer oder enthält Zeilenumbrüche. Eine Content-Security-Policy in einer Zeile eintragen, die Vorgabe steht in deploy/fahrtenschreiber.beispiel.toml.")
 	}

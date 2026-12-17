@@ -30,6 +30,7 @@ func TestOeffentlicherHandlerSperre(t *testing.T) {
 	}
 	sp.Aktualisiere(context.Background())
 	a := testAuskunft(t)
+	mitTestOberflaeche(t, a)
 	a.MitSperre(sp)
 	srv := httptest.NewServer(a.OeffentlicherHandler())
 	defer srv.Close()

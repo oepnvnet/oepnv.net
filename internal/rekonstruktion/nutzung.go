@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/oepnvnet/server/internal/nutzung"
+	"github.com/oepnvnet/server/internal/oberflaeche"
 	"github.com/oepnvnet/server/internal/sperre"
 )
 
@@ -53,7 +54,7 @@ func (a *Auskunft) zaehlen(next http.Handler) http.Handler {
 			if ok {
 				z.Zaehle(id, "reise_einzeln", "")
 			}
-		case p == "/":
+		case oberflaeche.IstSeite(p):
 			if ok {
 				z.Seite(id, r, eigenerName(r))
 			}
