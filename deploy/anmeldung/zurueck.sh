@@ -19,8 +19,9 @@ abbild() { grep -m1 'goauthentik/server' "$1" | sed 's/.*image: *//'; }
 alt=$(abbild vorher/compose.yml)
 jetzt=$(abbild compose.yml)
 
-rm -rf blueprints
-cp -a vorher/compose.yml vorher/blueprints .
+# eingebundene Ordner nur leeren und füllen, nie ersetzen
+find blueprints -mindepth 1 -delete && cp -a vorher/blueprints/. blueprints/
+cp vorher/compose.yml .
 
 if [ "$alt" != "$jetzt" ] && [ -s "$sicherung" ]; then
   echo "Abbild wechselt zurück auf $alt: Datenbank aus $sicherung einspielen."
