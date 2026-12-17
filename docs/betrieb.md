@@ -1694,6 +1694,119 @@ Lesende Abfragen an die laufende ClickHouse mit `readonly`, `max_threads` 2 und 
 für den Vergleich nur, wenn der Stand des zweiten Stapels an ihm gleich blieb (`ausrollen.log`) und beide Verarbeiter
 ihn ganz verarbeitet haben.
 
+## Umweltdaten
+
+Wetter, Wasser, Kalender, Ereignisse, Gesundheit und Ortsprofil, um Verspätungen später mit ihnen zu vergleichen. Alle
+Quellen sind aus, bis der Betreiber sie einschaltet; nichts davon ändert die Fakten (`ankunft*`) oder eine Seite.
+Die Entscheidungen stehen in `docs/entscheidungen.md` (E60 bis E68).
+
+### Einschalten
+
+1. Geschichte holen, einmal je Quelle, gedrosselt: `docker compose run --rm --no-deps sammler nachtrag -konfig
+   /konfig/fahrtenschreiber.toml -quelle dwd_radolan` (Vorgabe `-von` = `umwelt.ab`, `-bis` = gestern; `-pause`
+   Abstand zwischen zwei Abrufen, Vorgabe aus `max_pro_minute` der Quelle, mindestens 1 s). Der Nachtrag legt jede
+   Antwort unter `<rohspeicher.pfad>/<quelle>.nachtrag/` ab; ein zweiter Lauf setzt fort und überspringt, was schon da
+   ist, eine Sperrdatei verhindert zwei Läufe zugleich. Auf 429 wartet er nach `Retry-After` und fragt erneut.
+   Quellen mit `nachtrag_kuerzen = "csv"` (DWD 10 Minuten: `recent` hält rund 500 Tage je Station) legen nur die
+   Zeilen ab `-von` ab.
+2. `[quellen.<name>] aktiv = true` je Quelle; der Sammler ruft sie nach ihrem Zeitplan ab (`uhrzeiten`, siehe unten).
+3. `[umwelt] aktiv = true` startet im Verarbeiter den Umweltlauf (Kalender, Tageslicht, Zuordnung, Tabellen von Hand,
+   Herkunft); von Hand einmal: `docker compose run --rm --no-deps verarbeiter umwelt -konfig /konfig/fahrtenschreiber.toml`.
+
+Der Verarbeiter liest `<quelle>` und `<quelle>.nachtrag` wie zwei Quellen mit eigenem Stand und dem Parser der Quelle;
+die Zeilen tragen beide den Namen der Quelle, Überschneidungen fallen in den ReplacingMergeTree-Tabellen zusammen.
+`verarbeiter.weitere_rohspeicher` nennt weitere Wurzeln, nur lesend: eine Quelle, deren Ordner unter
+`rohspeicher.pfad` fehlt, liest er aus der ersten Wurzel, die ihn hat. Der zweite Stapel bindet so seinen eigenen
+Rohspeicher unter `/daten/eigen` ein (`deploy/zweit/compose.yml`); Quellen, die auch der laufende Stapel hat, liest er
+weiter von dort. Parser verwerfen Werte vor `umwelt.ab` (Vorgabe 06.10.2026, Beginn der Fakten).
+
+Die Geschichte von Pegelonline (die API hält nur 31 Tage) ist am 17.12.2026 gesichert: 835 Abrufe, 873 MB geladen,
+28,8 MB abgelegt, 16.11. bis 17.12.2026, auf der VM unter `/daten/oepnv/umwelt-nachtrag/roh/pegelonline.nachtrag/`
+(SHA-256 des Segments `3f42c8a6…e533`). Vor dem Einschalten nach `<rohspeicher.pfad>/pegelonline.nachtrag/` des
+Stapels verschieben, der die Quelle verarbeitet. Der erste eigene Abruf holt wieder 31 Tage; liegen zwischen Sicherung
+und Einschalten mehr als 31 Tage, bleibt dazwischen eine Lücke.
+
+### Zeitplan statt Intervall
+
+`quellen.<name>.uhrzeiten` (UTC, `"HH:MM"`), dazu auf Wunsch `wochentage` (`"mo"` … `"so"`) und `monate` (1 bis 12):
+Takte nur zu diesen Zeiten, nach einem Neustart erst zur nächsten. Die Statusseite misst eine solche Quelle an der
+längsten Lücke des Zeitplans. Zwei neue Arten: `zeitreihe` (je Zeitpunkt eine Datei, Platzhalter `{JJJJ}`, `{JJ}`,
+`{MM}`, `{TT}`, `{hh}`, `{mm}` in UTC; jeder Takt fragt die Zeitpunkte im Abstand `schritt` der letzten `rueckschau`,
+die `verzug` alt sind und noch nie gelangen) und `pegelonline` (Übersicht und je Pegel die Zeitreihen aus
+`zeitreihen`, beim ersten Mal `erstabruf`, danach `folgeabruf`). Eine `vorlage` holt Adressen ohne `{schluessel}`
+einmal je Takt (etwa die Stationsliste eines DWD-Verzeichnisses).
+
+### Quellen
+
+| Quelle | Inhalt, Auflösung | Ab | Abruf | Lizenz, Namensnennung |
+|---|---|---|---|---|
+| `pegelonline` | Wasserstand und Abfluss aller Pegel, 15 Minuten (minütliche Reihen auf das 15-Minuten-Raster) | 16.11.2026 | täglich 01:30, Übersicht und 834 Zeitreihen der letzten zwei Tage | dl-de/zero-2.0, keine Pflicht; genannt „WSV, PEGELONLINE“ |
+| `dwd_zehn_tu`, `_rr`, `_ff`, `_fx` | Temperatur in 2 m und 5 cm, Feuchte; Niederschlag; Wind; Böen; je Station 10 Minuten | 06.10.2026 | 11:50, 23:45 und 00:35 das Verzeichnis „now“ (465, 1.370, 276, 276 Stationen) | CC BY 4.0, „Deutscher Wetterdienst“ |
+| `dwd_schnee` | Niederschlag, Schneehöhe, Neuschnee je Station und Tag (2.321 Stationen) | 06.10.2026 | montags 11:00, Oktober bis Mai; die Datei hält rund 500 Tage | CC BY 4.0, „Deutscher Wetterdienst“ |
+| `dwd_radolan` | Radarniederschlag RADOLAN RW je Stunde auf dem 1-km-Raster, an den Zellen mit Halt | 06.10.2026 | je Stunde eine Datei, 40 min nach der Stunde | CC BY 4.0, „Deutscher Wetterdienst“ |
+| `dwd_warnwetter` | Meldungen der WarnWetter-App (Glätte, Nebel, Schnee, Hagel …) mit Ort und Zeit | 06.10.2026 | je Tag eine Datei kurz nach Mitternacht UTC | CC BY 4.0, „Deutscher Wetterdienst“ |
+| `dwd_phaenologie` | Blattverfärbung und Blattfall von Rotbuche und Stiel-Eiche je Meldestation | 06.10.2026 | täglich 07:00 | CC BY 4.0, „Deutscher Wetterdienst“ |
+| `openligadb` | Spiele der 1. bis 3. Liga und des DFB-Pokals 2026/27 vom Anstoß bis zwei Stunden danach im Heimstadion (Tabelle `stadien`) | 06.10.2026 | täglich 04:10, vier Dateien; zur Saison 2027/28 die Adressen ergänzen | ODbL 1.0, „OpenLigaDB (ODbL)“; Stadien Wikidata (CC0) |
+| `rki` | Viruslast im Abwasser je Kläranlage und Tag (AMELAG); Influenzafälle und Arztbesuche wegen Atemwegserkrankungen je Land und Woche | 06.10.2026 | täglich 06:20 mit ETag, neu meist einmal die Woche | CC BY 4.0, „Robert Koch-Institut“; keine Seite zeigt es (`umwelt_quelle.oeffentlich = 0`), bis der Betreiber das Ergebnis gesehen hat |
+| `kalender` (gerechnet) | Zeitumstellung, Fahrplanwechsel, Zahltag (letzter Bankarbeitstag: Gehälter und Renten), Black Friday, Adventszeit und -samstage, Karneval; je Land Feiertage, Schulferien, Brückentage; je Kreis Sonnenaufgang, -untergang, Ende der Dämmerung und Tageslicht in Minuten | 06.10.2026 bis heute + `kalender_vorlauf_tage` (400) | Umweltlauf einmal am Tag; Feiertage und Ferien zwei Abrufe je Jahr bei der OpenHolidays API | gerechnet; „OpenHolidays API“ |
+| `hand_streiks`, `hand_messen`, `hand_konzerte`, `hand_semester` | Tabellen von Hand, siehe unten | 06.10.2026 | Umweltlauf | eigene Zusammenstellung, Quelle je Zeile |
+
+Jede Seite, die Werte zeigt, nennt die Namensnennung aus `umwelt_quelle` (`namensnennung`, `lizenz`, `bedingungen`).
+Bedingungen geprüft am 17.12.2026: DWD ([Terms of use](https://opendata.dwd.de/climate_environment/CDC/Terms_of_use.pdf)),
+WSV ([Nutzungsbedingungen](https://www.pegelonline.wsv.de/gast/nutzungsbedingungen)), OpenLigaDB
+([openligadb.de](https://www.openligadb.de/); eine veröffentlichte abgeleitete Datenbank bleibt ODbL, Zahlen auf einer
+Seite zu zeigen ist frei), RKI (CC BY 4.0, je Repository in `LIZENZ`), Wikidata (CC0). Alle Abrufe senden
+`abruf.nutzeragent` (Name des Projekts und Adresse des Quellcodes, keine Person).
+
+### Formen und Schlüssel
+
+Wenige Tabellen statt einer je Quelle; jede passt über Ort und Zeit an die Fakten. Ort: `ankunft.ags` (Gemeinde, acht
+Stellen), `substring(ags, 1, 5)` (Kreis), `substring(ags, 1, 2)` (Land; `'00'` ist Deutschland); Messorte über
+`umwelt_bezug` oder ihre Koordinaten; RADOLAN über die Rasterzelle des Halts (`datenbank.RadolanZelleSQL`). Zeit:
+`zeit` ist der Beginn des Zeitraums in UTC, `dauer_s` seine Länge; Tage und Wochen beginnen um 00:00 des Kalendertags
+(`toDate(zeit) = ankunft.tag`), Wochen am Montag.
+
+| Tabelle | Form | Spalten für den Bezug |
+|---|---|---|
+| `umwelt_ort` | Messorte der Punktreihen: Station, Pegel, Meldestation | `quelle`, `ort`, `lat`, `lon`, `hoehe_m`, `land`, `daten` |
+| `umwelt_punkt` | Punktreihe: Wert je Ort, Größe und Zeitraum | `quelle`, `groesse`, `ort`, `zeit`, `dauer_s`, `wert` |
+| `umwelt_gebiet` | Flächenreihe: Wert je Land, Kreis oder Gemeinde | `ebene`, `gebiet` (AGS-Präfix), `zeit`, `dauer_s` |
+| `umwelt_kalender` | Tageskalender je Land | `tag`, `land`, `merkmal`, `wert`, `text` |
+| `umwelt_ereignis` | Ereignis mit Ort und Zeitspanne | `art`, `beginn`, `ende`, `lat`/`lon`/`umkreis_m` oder `gebiet`, `wert`, `link` |
+| `umwelt_profil` | feste Kennzahl je Gebiet zu einem Stand | `merkmal`, `ebene`, `gebiet`, `stand` |
+| `umwelt_bezug` | je Gemeinde der nächste Messort einer Punktquelle | `quelle`, `ags`, `ort`, `abstand_m` |
+| `umwelt_quelle` | Lizenz und Namensnennung je Quelle | `quelle`, `oeffentlich` |
+
+Größen in `umwelt_punkt`: `temperatur_c`, `temperatur_boden_c`, `feuchte_prozent`, `niederschlag_mm`, `wind_ms`,
+`boe_ms` (DWD 10 Minuten, `zeit` = MESS_DATUM minus 10 Minuten); `niederschlag_mm`, `schneehoehe_cm`, `neuschnee_cm`
+(DWD Tag, `zeit` = MESS_DATUM, Messzeitraum nach der Beschreibung des DWD); `wasserstand_cm`, `abfluss_m3s`
+(Pegelonline); `niederschlag_mm` je Rasterzelle, dazu `zellen_gemessen` und `zellen_mit_niederschlag` unter
+`ort = 'gesamt'` (RADOLAN: fehlt eine Zelle in einer Stunde mit Summenzeile, fiel dort nichts); `abwasser_<erreger>_messung`
+und `_kurve` (RKI, `ort` = `<Land>:<Standort>`, etwa `05:Aachen`, passt auf `concat(substring(ags, 1, 2), ':',
+gemeinde)`). Arten in `umwelt_ereignis`: `spiel`, `laubfaerbung`, `laubfall`, die Kategorien der WarnWetter-App
+(`glaette`, `nebel`, `regen`, `schneedecke`, `wind`, `gewitter` …), `streik`, `messe`, `konzert`, `vorlesungszeit`,
+`vorlesungsfrei`.
+
+`umwelt_bezug` baut der Umweltlauf einmal am Tag: Mitte jeder Gemeinde = Mittel der Halte der letzten zwei Tage in
+`ankunft`, dazu je Quelle aus `umwelt.bezug_umkreis` der nächste Ort (Meter; Vorgabe Temperatur 30 km, Niederschlag
+20 km, Wind 40 km, Schnee 20 km, Pegel 10 km, Phänologie 25 km); weiter entfernte Gemeinden bekommen keine Zeile.
+
+### Tabellen von Hand
+
+CSV in `internal/umwelt/tabellen/` (eingebaut; `umwelt.tabellen` nennt stattdessen einen Ordner): UTF-8, Komma,
+Zeilen mit `#` am Anfang sind Bemerkungen, die erste andere Zeile nennt die Spalten. Jede Zeile braucht in `quelle`
+die Adresse, die sie belegt. Der Umweltlauf weist eine Tabelle mit einer Zeile ohne Adresse, mit Ende vor Beginn oder
+mit einem Gebiet, das kein AGS-Präfix ist, ganz ab (Log „Umweltlauf unterbrochen“). Zeiten: `JJJJ-MM-TT` (ganzer Tag)
+oder `JJJJ-MM-TT HH:MM` (Ortszeit).
+
+| Tabelle | Spalten | Stand 17.12.2026 |
+|---|---|---|
+| `streiks` | `beginn`, `ende`, `gebiet` (AGS-Präfixe mit Komma, `00` bundesweit), `betreiber`, `verkehr` (`bahn`, `nahverkehr`, `beides`), `name`, `quelle`, `vollstaendig` | GDL bei der Saarbahn (43 Abschnitte, 8.10. bis 16.12.), Verdi bei SWEG Bus (2. bis 6.11.) und regiobus Hannover (2., 4., 6.11.); bei der DB kein Streik (Friedenspflicht). Unvollständig: örtliche Streiks können fehlen |
+| `messen` | `beginn`, `ende`, `name`, `ort`, `lat`, `lon`, `besucher`, `quelle` | 26 große Messen von EXPO REAL bis VALVE WORLD EXPO; Termine laut Messekalender und Seite des Veranstalters, nicht jede einzeln geprüft; ohne Besucherzahlen |
+| `konzerte` | wie `messen` | keine Stadionkonzerte in diesem Zeitraum; NFL-Spiel in München (15.11.) und elf Konzerte der Festhalle Frankfurt. Unvollständig: Hallen in Berlin, Hamburg, Köln, Düsseldorf, München |
+| `semester` | `hochschule`, `ort`, `lat`, `lon`, `studierende`, `art` (`vorlesungszeit`, `vorlesungsfrei`), `beginn`, `ende`, `quelle` | LMU, TUM, FU Berlin, Universität Hamburg, Universität zu Köln. Unvollständig: weitere große Hochschulen |
+| `stadien` | `verein`, `wikidata_verein`, `stadion`, `wikidata_stadion`, `lat`, `lon`, `quelle` | 72 Gastgeber der Saison 2026/27, 62 mit Stadion aus Wikidata; ohne Ort zehn Amateurvereine im Pokal (sie spielen oft woanders) |
+
 ## Rückweg
 
 `docker compose down` stoppt den Sammler. Die Rohdaten unter `FS_DATEN` bleiben vollständig erhalten.

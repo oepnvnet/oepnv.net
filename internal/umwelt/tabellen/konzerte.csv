@@ -1,0 +1,18 @@
+# Konzerte und Großveranstaltungen in Stadien und großen Hallen ab 06.10.2026. Format: docs/betrieb.md, „Tabellen von Hand“.
+# Unvollständig: zwischen Oktober und Dezember 2026 gab es keine Stadionkonzerte (Stadionsaison im Sommer). Erfasst sind das NFL-Spiel in München
+# und die Konzerte der Festhalle Frankfurt nach einer Übersicht der Presse; Hallenkonzerte in Berlin, Hamburg, Köln, Düsseldorf und München fehlen noch.
+# Ganze Tage, wo keine Uhrzeit belegt ist. Orte nach Wikidata (Allianz Arena Q127429, Festhalle Q59518).
+# beginn: Einlass oder Beginn laut Veranstalter (Ortszeit), ende: geschätztes Ende; besucher: Fassungsvermögen oder Angabe des Veranstalters.
+beginn,ende,name,ort,lat,lon,besucher,quelle
+2026-11-15 12:30,2026-11-15 19:00,NFL Munich Game Detroit Lions gegen New England Patriots (Anstoß 15:30),Allianz Arena,48.21878,11.62475,,https://www.dazn.com/de-DE/news/american-football/nfl-spiel-in-muenchen-uhrzeit-wann-beginnt-lions-vs-patriots/euy20j4mezgp1welv8f8oealt
+2026-10-17,2026-10-17,Amon Amarth,Festhalle Frankfurt,50.11167,8.65083,,https://www.wetterauer-zeitung.de/rhein-main/frankfurt-2026-ueberblick-festhalle-jahrhunderthalle-stadion-konzerte-events-zr-93912594.html
+2026-10-20,2026-10-20,Dardan,Festhalle Frankfurt,50.11167,8.65083,,https://www.wetterauer-zeitung.de/rhein-main/frankfurt-2026-ueberblick-festhalle-jahrhunderthalle-stadion-konzerte-events-zr-93912594.html
+2026-10-29,2026-10-29,Placebo,Festhalle Frankfurt,50.11167,8.65083,,https://www.wetterauer-zeitung.de/rhein-main/frankfurt-2026-ueberblick-festhalle-jahrhunderthalle-stadion-konzerte-events-zr-93912594.html
+2026-10-30,2026-10-30,Marteria,Festhalle Frankfurt,50.11167,8.65083,,https://www.wetterauer-zeitung.de/rhein-main/frankfurt-2026-ueberblick-festhalle-jahrhunderthalle-stadion-konzerte-events-zr-93912594.html
+2026-11-05,2026-11-05,Tokio Hotel,Festhalle Frankfurt,50.11167,8.65083,,https://www.wetterauer-zeitung.de/rhein-main/frankfurt-2026-ueberblick-festhalle-jahrhunderthalle-stadion-konzerte-events-zr-93912594.html
+2026-11-06,2026-11-06,Deep Purple,Festhalle Frankfurt,50.11167,8.65083,,https://www.wetterauer-zeitung.de/rhein-main/frankfurt-2026-ueberblick-festhalle-jahrhunderthalle-stadion-konzerte-events-zr-93912594.html
+2026-11-07,2026-11-07,Nico Santos,Festhalle Frankfurt,50.11167,8.65083,,https://www.wetterauer-zeitung.de/rhein-main/frankfurt-2026-ueberblick-festhalle-jahrhunderthalle-stadion-konzerte-events-zr-93912594.html
+2026-11-14,2026-11-14,Berq,Festhalle Frankfurt,50.11167,8.65083,,https://www.wetterauer-zeitung.de/rhein-main/frankfurt-2026-ueberblick-festhalle-jahrhunderthalle-stadion-konzerte-events-zr-93912594.html
+2026-11-26,2026-11-26,Papa Roach,Festhalle Frankfurt,50.11167,8.65083,,https://www.wetterauer-zeitung.de/rhein-main/frankfurt-2026-ueberblick-festhalle-jahrhunderthalle-stadion-konzerte-events-zr-93912594.html
+2026-12-04,2026-12-04,Nimo,Festhalle Frankfurt,50.11167,8.65083,,https://www.wetterauer-zeitung.de/rhein-main/frankfurt-2026-ueberblick-festhalle-jahrhunderthalle-stadion-konzerte-events-zr-93912594.html
+2026-12-06,2026-12-06,BAP,Festhalle Frankfurt,50.11167,8.65083,,https://www.wetterauer-zeitung.de/rhein-main/frankfurt-2026-ueberblick-festhalle-jahrhunderthalle-stadion-konzerte-events-zr-93912594.html
