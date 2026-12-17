@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.4 (17.12.2026)
+
 - Die Oberfläche ist jetzt ein eigenes Projekt (https://github.com/oepnvnet/frontend). Die Auskunft liefert ihre gebauten
   Dateien aus dem Ordner `auskunft.oberflaeche_ordner` (Vorgabe `/oberflaeche/aktuell`): `/`, `/ort/<Name>`,
   `/verbindung` und `/zahlen` bekommen `index.html`, dazu `/assets/` und `/favicon.svg`. Ein neuer Stand gilt ohne
