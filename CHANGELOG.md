@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.5.0 (17.12.2026)
+
 - Öffentliche Statusseite unter status.oepnv.net (`cmd/statusseite`, `deploy/status`): ob die Seite antwortet, ob die
   Quellen ankommen, ob die Verarbeitung nachkommt und ob die Zahlen aktuell sind, je Teil 90 Tage als Reihe von Tagen
   und die Störungen daraus; `GET /status.json` mit demselben Stand. Liest nur Prometheus, im Takt, nie je Besucher.
