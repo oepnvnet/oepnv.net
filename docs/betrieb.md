@@ -1746,7 +1746,8 @@ Die Entscheidungen stehen in `docs/entscheidungen.md` (E60 bis E68).
    /konfig/fahrtenschreiber.toml -quelle dwd_radolan` (Vorgabe `-von` = `umwelt.ab`, `-bis` = gestern; `-pause`
    Abstand zwischen zwei Abrufen, Vorgabe aus `max_pro_minute` der Quelle, mindestens 1 s). Der Nachtrag legt jede
    Antwort unter `<rohspeicher.pfad>/<quelle>.nachtrag/` ab; ein zweiter Lauf setzt fort und überspringt, was schon da
-   ist, eine Sperrdatei verhindert zwei Läufe zugleich. Auf 429 wartet er nach `Retry-After` und fragt erneut.
+   ist (Dateien ohne Zeit im Namen, etwa „recent“ des DWD, holt er wieder, wenn sie vor dem Tag nach `-bis` abgerufen
+   wurden), eine Sperrdatei verhindert zwei Läufe zugleich. Auf 429 wartet er nach `Retry-After` und fragt erneut.
    Quellen mit `nachtrag_kuerzen = "csv"` (DWD 10 Minuten: `recent` hält rund 500 Tage je Station) legen nur die
    Zeilen ab `-von` ab.
 2. `[quellen.<name>] aktiv = true` je Quelle; der Sammler ruft sie nach ihrem Zeitplan ab (`uhrzeiten`, siehe unten).
@@ -1764,7 +1765,9 @@ Die Geschichte von Pegelonline (die API hält nur 31 Tage) ist am 17.12.2026 ges
 28,8 MB abgelegt, 16.11. bis 17.12.2026, auf der VM unter `/daten/oepnv/umwelt-nachtrag/roh/pegelonline.nachtrag/`
 (SHA-256 des Segments `3f42c8a6…e533`). Vor dem Einschalten nach `<rohspeicher.pfad>/pegelonline.nachtrag/` des
 Stapels verschieben, der die Quelle verarbeitet. Der erste eigene Abruf holt wieder 31 Tage; liegen zwischen Sicherung
-und Einschalten mehr als 31 Tage, bleibt dazwischen eine Lücke.
+und Einschalten mehr als 31 Tage, bleibt dazwischen eine Lücke. Die Nachträge aller anderen Quellen (06.10. bis 16.12.2026, zusammen 276 MB) liegen
+daneben im selben Ordner und gehen ebenso in den Rohspeicher des Stapels; den Rest bis zum Einschalten holt ein zweiter
+`nachtrag` mit `-von 2026-12-17`.
 
 ### Zeitplan statt Intervall
 
@@ -1784,7 +1787,11 @@ einmal je Takt (etwa die Stationsliste eines DWD-Verzeichnisses).
 | `dwd_zehn_tu`, `_rr`, `_ff`, `_fx` | Temperatur in 2 m und 5 cm, Feuchte; Niederschlag; Wind; Böen; je Station 10 Minuten | 06.10.2026 | 11:50, 23:45 und 00:35 das Verzeichnis „now“ (465, 1.370, 276, 276 Stationen) | CC BY 4.0, „Deutscher Wetterdienst“ |
 | `dwd_schnee` | Niederschlag, Schneehöhe, Neuschnee je Station und Tag (2.321 Stationen) | 06.10.2026 | montags 11:00, Oktober bis Mai; die Datei hält rund 500 Tage | CC BY 4.0, „Deutscher Wetterdienst“ |
 | `dwd_radolan` | Radarniederschlag RADOLAN RW je Stunde auf dem 1-km-Raster, an den Zellen mit Halt | 06.10.2026 | je Stunde eine Datei, 40 min nach der Stunde | CC BY 4.0, „Deutscher Wetterdienst“ |
-| `dwd_warnwetter` | Meldungen der WarnWetter-App (Glätte, Nebel, Schnee, Hagel …) mit Ort und Zeit | 06.10.2026 | je Tag eine Datei kurz nach Mitternacht UTC | CC BY 4.0, „Deutscher Wetterdienst“ |
+| `dwd_warnwetter` | Meldungen der WarnWetter-App (Glätte, Nebel, Schnee, Hagel …) mit Ort und Zeit | 06.10.2026 | je Tag eine Datei, zwei Tage später kurz nach Mitternacht UTC; manche Tage sind leer (01.11.2026) | CC BY 4.0, „Deutscher Wetterdienst“ |
+| `dwd_sicht` | Sichtweite (Nebel) je Station und Stunde (205 Stationen) | 06.10.2026 | montags 11:30, September bis April; nur „recent“ (rund 550 Tage, bis gestern) | CC BY 4.0, „Deutscher Wetterdienst“ |
+| `smard` | Netzlast, Erzeugung aus Wind an Land, auf See und Photovoltaik in Deutschland je Stunde (Flächenreihe, Gebiet `00`) | 06.10.2026 | täglich 06:40 die letzten zwei Wochen je Reihe (12 Abrufe); ohne Großhandelspreis, dessen Lizenz prüft der Anbieter noch | CC BY 4.0, „Bundesnetzagentur \| SMARD.de“ |
+| `destatis_gemeinden` | je Gemeinde Fläche, Einwohner, Einwohner je km², Grad der Verstädterung, Mittelpunkt (Profil) | Stand 31.12.2025 | dienstags 05:10, eine Datei (1,9 MB), neu je Quartal | Quellenangabe Pflicht: „Statistisches Bundesamt (Destatis), Gemeindeverzeichnis-Informationssystem GV-ISys“; Änderungen kenntlich machen |
+| `rki_gisd` | Deprivationsindex je Gemeinde und Kreis, Wert und Quintil (Profil) | Stand 2023 | dienstags 05:20 mit ETag, eine Datei (33 MB), neu einmal im Jahr | CC BY 4.0, „Robert Koch-Institut“ |
 | `dwd_phaenologie` | Blattverfärbung und Blattfall von Rotbuche und Stiel-Eiche je Meldestation | 06.10.2026 | täglich 07:00 | CC BY 4.0, „Deutscher Wetterdienst“ |
 | `openligadb` | Spiele der 1. bis 3. Liga und des DFB-Pokals 2026/27 vom Anstoß bis zwei Stunden danach im Heimstadion (Tabelle `stadien`) | 06.10.2026 | täglich 04:10, vier Dateien; zur Saison 2027/28 die Adressen ergänzen | ODbL 1.0, „OpenLigaDB (ODbL)“; Stadien Wikidata (CC0) |
 | `rki` | Viruslast im Abwasser je Kläranlage und Tag (AMELAG); Influenzafälle und Arztbesuche wegen Atemwegserkrankungen je Land und Woche | 06.10.2026 | täglich 06:20 mit ETag, neu meist einmal die Woche | CC BY 4.0, „Robert Koch-Institut“; keine Seite zeigt es (`umwelt_quelle.oeffentlich = 0`), bis der Betreiber das Ergebnis gesehen hat |
@@ -1797,6 +1804,34 @@ WSV ([Nutzungsbedingungen](https://www.pegelonline.wsv.de/gast/nutzungsbedingung
 ([openligadb.de](https://www.openligadb.de/); eine veröffentlichte abgeleitete Datenbank bleibt ODbL, Zahlen auf einer
 Seite zu zeigen ist frei), RKI (CC BY 4.0, je Repository in `LIZENZ`), Wikidata (CC0). Alle Abrufe senden
 `abruf.nutzeragent` (Name des Projekts und Adresse des Quellcodes, keine Person).
+
+### Platz und Abrufe je Tag
+
+ClickHouse: gemessen am 17.12.2026 aus den Nachträgen (06.10. bis 16.12.2026), je Quelle einzeln zusammengeführt.
+Rohspeicher: im Betrieb nach dem Zeitplan; „gemessen“ aus den Nachträgen, „geschätzt“ aus den Größen im Verzeichnis
+des Anbieters. Zusammen rund 1,2 MB am Tag in ClickHouse und rund 20 MB am Tag im Rohspeicher, davon zwei Drittel
+DWD-ZIPs, die sich nicht weiter packen lassen. Der Nachtrag vom 17.12.2026 liegt mit 276 MB auf der VM unter
+`/daten/oepnv/umwelt-nachtrag/roh/`.
+
+| Quelle | Abrufe am Tag | Geladen am Tag | Rohspeicher am Tag | ClickHouse am Tag | Zeilen am Tag |
+|---|---|---|---|---|---|
+| `pegelonline` | 836 | rund 56 MB (gemessen: 873 MB für 31 Tage) | rund 1,9 MB | 64 KB | 76.000 |
+| `dwd_zehn_tu`, `_rr`, `_ff`, `_fx` | rund 7.200 (dreimal 2.387 Stationen) | rund 7 MB (geschätzt) | rund 7 MB | 381 KB (tu 236, rr 49, fx 51, ff 45) | 475.000 |
+| `dwd_schnee` | 2.322 je Woche, Oktober bis Mai | 4 MB (28 MB je Woche) | 4 MB | 4 KB | 5.500 |
+| `dwd_sicht` | 206 je Woche, September bis April | 2 MB (14 MB je Woche) | 2 MB | 11 KB | 4.800 |
+| `dwd_radolan` | 24 | 1,2 MB (gemessen) | 1,2 MB | 636 KB | 330.000 |
+| `dwd_warnwetter` | 1 | 35 KB | 35 KB | 47 KB | 1.600 |
+| `dwd_phaenologie` | 3 | 2 MB | nur bei Änderung, 0,1 MB | unter 1 KB | 10 |
+| `openligadb` | 4 | 1,5 MB | nur bei Änderung, 0,1 MB | 1 KB | 12 |
+| `rki` | 3 (ETag) | neu meist einmal die Woche 62 MB | im Mittel 2,6 MB (18 MB je Fassung) | 2 KB | 520 |
+| `smard` | 12 | 0,1 MB | 20 KB | unter 1 KB | 96 |
+| `destatis_gemeinden` | 1 je Woche | 1,9 MB je Woche | 1,9 MB je Quartal | 0,6 MB je Fassung | 66.000 je Fassung |
+| `rki_gisd` | 1 je Woche (ETag) | 33 MB je Fassung | 5 MB je Fassung (jährlich) | 0,2 MB je Fassung | 22.000 je Fassung |
+| `kalender` | 2 je Jahr | | | 3 KB (beim ersten Mal 1,3 MB bis heute + 400 Tage) | 1.630 |
+
+Der Umweltlauf brauchte beim ersten Mal 5 s (Kalender, 760.000 Zeilen Tageslicht, Zuordnung für 10.563 Gemeinden),
+danach schreibt er je Tag rund 1.600 Zeilen Tageslicht und den Kalender neu. Größter einzelner Datensatz ist die
+AMELAG-Tabelle des RKI mit 60 MB.
 
 ### Formen und Schlüssel
 
@@ -1817,7 +1852,11 @@ Stellen), `substring(ags, 1, 5)` (Kreis), `substring(ags, 1, 2)` (Land; `'00'` i
 | `umwelt_bezug` | je Gemeinde der nächste Messort einer Punktquelle | `quelle`, `ags`, `ort`, `abstand_m` |
 | `umwelt_quelle` | Lizenz und Namensnennung je Quelle | `quelle`, `oeffentlich` |
 
-Größen in `umwelt_punkt`: `temperatur_c`, `temperatur_boden_c`, `feuchte_prozent`, `niederschlag_mm`, `wind_ms`,
+Merkmale in `umwelt_profil`: `flaeche_km2`, `einwohner`, `einwohner_je_km2`, `verstaedterung` (1 dicht, 2 mittel, 3
+gering besiedelt), `mitte_lat`, `mitte_lon` (Destatis, je Gemeinde); `gisd_wert`, `gisd_quintil` (RKI, je Gemeinde und
+Kreis). Größen in `umwelt_gebiet`: `netzlast_mwh`, `wind_land_mwh`, `wind_see_mwh`, `photovoltaik_mwh` (SMARD),
+`influenza_faelle`, `influenza_inzidenz`, `are_konsultationen_je_100000` (RKI, je Land und Woche), `sonnenaufgang_min`,
+`sonnenuntergang_min`, `daemmerung_ende_min`, `tageslicht_min` (Kalender, je Kreis). Größen in `umwelt_punkt`: `sichtweite_m` (DWD Stunde, `zeit` = MESS_DATUM minus eine Stunde), `temperatur_c`, `temperatur_boden_c`, `feuchte_prozent`, `niederschlag_mm`, `wind_ms`,
 `boe_ms` (DWD 10 Minuten, `zeit` = MESS_DATUM minus 10 Minuten); `niederschlag_mm`, `schneehoehe_cm`, `neuschnee_cm`
 (DWD Tag, `zeit` = MESS_DATUM, Messzeitraum nach der Beschreibung des DWD); `wasserstand_cm`, `abfluss_m3s`
 (Pegelonline); `niederschlag_mm` je Rasterzelle, dazu `zellen_gemessen` und `zellen_mit_niederschlag` unter
@@ -1846,6 +1885,207 @@ oder `JJJJ-MM-TT HH:MM` (Ortszeit).
 | `konzerte` | wie `messen` | keine Stadionkonzerte in diesem Zeitraum; NFL-Spiel in München (15.11.) und elf Konzerte der Festhalle Frankfurt. Unvollständig: Hallen in Berlin, Hamburg, Köln, Düsseldorf, München |
 | `semester` | `hochschule`, `ort`, `lat`, `lon`, `studierende`, `art` (`vorlesungszeit`, `vorlesungsfrei`), `beginn`, `ende`, `quelle` | LMU, TUM, FU Berlin, Universität Hamburg, Universität zu Köln. Unvollständig: weitere große Hochschulen |
 | `stadien` | `verein`, `wikidata_verein`, `stadion`, `wikidata_stadion`, `lat`, `lon`, `quelle` | 72 Gastgeber der Saison 2026/27, 62 mit Stadion aus Wikidata; ohne Ort zehn Amateurvereine im Pokal (sie spielen oft woanders) |
+
+### Abfragen je Form
+
+Je Form eine Abfrage, die sie mit `ankunft` verbindet, gelaufen am 17.12.2026 auf einer Kopie der Fakten vom 13. bis
+16.12.2026 (zweiter Stapel; der 13.12. ist dort nur zum Teil verarbeitet) mit den Umweltdaten aus den Nachträgen, auf
+ClickHouse 25.8 mit `max_threads = 2`. Pünktlich heißt hier unter 6 Minuten. Die Zahlen zeigen, dass die Verbindung
+trägt; sie sind keine Aussage (vier Tage sind vier Beobachtungen des Wetters).
+
+**Punktreihe über den nächsten Messort je Gemeinde** (3,9 s):
+
+```sql
+-- Punktreihe über den nächsten Messort je Gemeinde: Pünktlichkeit nach Temperatur in derselben Stunde
+WITH temperatur AS (
+    SELECT b.ags, toStartOfHour(p.zeit) AS stunde, avg(p.wert) AS grad
+    FROM umwelt_punkt AS p
+    INNER JOIN (SELECT ags, ort FROM umwelt_bezug FINAL WHERE quelle = 'dwd_zehn_tu') AS b ON b.ort = p.ort
+    WHERE p.quelle = 'dwd_zehn_tu' AND p.groesse = 'temperatur_c'
+      AND p.zeit >= '2026-12-12 23:00:00' AND p.zeit < '2026-12-17 00:00:00'
+    GROUP BY b.ags, stunde
+)
+SELECT multiIf(t.grad < -2, 'unter -2 °C', t.grad < 0, '-2 bis 0 °C', t.grad < 2, '0 bis 2 °C', t.grad < 5, '2 bis 5 °C', '5 °C und mehr') AS temperatur,
+       count() AS halte, round(avg(a.verspaetung_s) / 60, 2) AS mittel_min, round(countIf(a.verspaetung_s < 360) / count(), 3) AS puenktlich
+FROM ankunft AS a
+INNER JOIN temperatur AS t ON t.ags = a.ags AND t.stunde = toStartOfHour(a.soll_an)
+WHERE a.tag BETWEEN '2026-12-13' AND '2026-12-16' AND a.echtzeit = 1 AND a.status = 'gefahren'
+GROUP BY temperatur ORDER BY min(t.grad)
+```
+
+| Temperatur | Halte | Mittel (min) | Pünktlich |
+|---|---|---|---|
+| unter -2 °C | 120.235 | 2,65 | 88,8 % |
+| -2 bis 0 °C | 1.236.656 | 1,81 | 92,0 % |
+| 0 bis 2 °C | 4.166.143 | 1,61 | 93,2 % |
+| 2 bis 5 °C | 4.928.917 | 1,77 | 92,8 % |
+| 5 °C und mehr | 34.650.812 | 2,01 | 91,5 % |
+
+**Punktreihe am Halt (Radar)** (6,0 s):
+
+```sql
+-- Punktreihe am Halt: RADOLAN-Niederschlag in der Rasterzelle des Halts in derselben Stunde; Stunden ohne Summenzeile
+-- (Datei fehlte) bleiben weg, eine fehlende Zelle in einer Stunde mit Summenzeile heißt 0 mm
+WITH regen AS (
+    SELECT toUInt32(ort) AS zelle, zeit AS stunde, max(wert) AS mm FROM umwelt_punkt
+    WHERE quelle = 'dwd_radolan' AND groesse = 'niederschlag_mm' AND zeit >= '2026-12-12 23:00:00' AND zeit < '2026-12-17 00:00:00'
+    GROUP BY zelle, stunde
+), gemessen AS (
+    SELECT DISTINCT zeit FROM umwelt_punkt
+    WHERE quelle = 'dwd_radolan' AND groesse = 'zellen_gemessen' AND zeit >= '2026-12-12 23:00:00' AND zeit < '2026-12-17 00:00:00'
+)
+SELECT multiIf(r.mm = 0, 'trocken', r.mm < 0.5, 'unter 0,5 mm', r.mm < 2, '0,5 bis 2 mm', '2 mm und mehr') AS regen,
+       count() AS halte, round(avg(a.verspaetung_s) / 60, 2) AS mittel_min, round(countIf(a.verspaetung_s < 360) / count(), 3) AS puenktlich
+FROM (SELECT verspaetung_s, toStartOfHour(soll_an) AS stunde, <RadolanZelleSQL> AS zelle
+      FROM ankunft WHERE tag BETWEEN '2026-12-13' AND '2026-12-16' AND echtzeit = 1 AND status = 'gefahren'
+        AND toStartOfHour(soll_an) IN (SELECT zeit FROM gemessen)) AS a
+LEFT JOIN regen AS r ON r.zelle = a.zelle AND r.stunde = a.stunde
+GROUP BY regen ORDER BY min(r.mm)
+```
+
+| Regen in der Stunde | Halte | Mittel (min) | Pünktlich |
+|---|---|---|---|
+| trocken | 37.511.587 | 1,97 | 91,7 % |
+| unter 0,5 mm | 4.340.592 | 1,93 | 91,8 % |
+| 0,5 bis 2 mm | 3.259.247 | 1,73 | 92,6 % |
+| 2 mm und mehr | 192.011 | 1,86 | 92,4 % |
+
+**Flächenreihe je Kreis (Tageslicht)** (2,6 s):
+
+```sql
+-- Flächenreihe je Kreis: Halte bei Dunkelheit und bei Tageslicht (Sonnenaufgang und -untergang in Minuten Ortszeit)
+WITH sonne AS (
+    SELECT gebiet AS kreis, toDate(zeit) AS tag, anyIf(wert, groesse = 'sonnenaufgang_min') AS auf, anyIf(wert, groesse = 'sonnenuntergang_min') AS unter
+    FROM umwelt_gebiet FINAL
+    WHERE quelle = 'kalender' AND ebene = 'kreis' AND zeit BETWEEN '2026-12-13 00:00:00' AND '2026-12-16 00:00:00'
+    GROUP BY kreis, tag
+)
+SELECT if(toHour(a.soll_an, 'Europe/Berlin') * 60 + toMinute(a.soll_an, 'Europe/Berlin') BETWEEN s.auf AND s.unter, 'hell', 'dunkel') AS licht,
+       count() AS halte, round(avg(a.verspaetung_s) / 60, 2) AS mittel_min, round(countIf(a.verspaetung_s < 360) / count(), 3) AS puenktlich
+FROM ankunft AS a
+INNER JOIN sonne AS s ON s.kreis = substring(a.ags, 1, 5) AND s.tag = a.tag
+WHERE a.tag BETWEEN '2026-12-13' AND '2026-12-16' AND a.echtzeit = 1 AND a.status = 'gefahren'
+GROUP BY licht
+```
+
+| Licht | Halte | Mittel (min) | Pünktlich |
+|---|---|---|---|
+| hell | 21.783.639 | 2,03 | 91,5 % |
+| dunkel | 23.639.590 | 1,87 | 92,1 % |
+
+**Tageskalender je Land** (4,0 s):
+
+```sql
+-- Tageskalender je Land: Tage mit und ohne Merkmal (hier Fahrplanwechsel und Schulferien)
+WITH k AS (
+    SELECT tag, land, groupArray(merkmal) AS merkmale
+    FROM umwelt_kalender FINAL
+    WHERE quelle = 'kalender' AND tag BETWEEN '2026-12-13' AND '2026-12-16'
+    GROUP BY tag, land
+)
+SELECT a.tag, has(bund.merkmale, 'fahrplanwechsel') AS fahrplanwechsel, has(land.merkmale, 'schulferien') AS schulferien,
+       count() AS halte, round(avg(a.verspaetung_s) / 60, 2) AS mittel_min, round(countIf(a.verspaetung_s < 360) / count(), 3) AS puenktlich
+FROM ankunft AS a
+LEFT JOIN k AS bund ON bund.tag = a.tag AND bund.land = '00'
+LEFT JOIN k AS land ON land.tag = a.tag AND land.land = substring(a.ags, 1, 2)
+WHERE a.tag BETWEEN '2026-12-13' AND '2026-12-16' AND a.echtzeit = 1 AND a.status = 'gefahren' AND a.ags != ''
+GROUP BY a.tag, fahrplanwechsel, schulferien ORDER BY a.tag, schulferien
+```
+
+| Tag | Fahrplanwechsel | Schulferien | Halte | Mittel (min) | Pünktlich |
+|---|---|---|---|---|---|
+| 13.12. | ja | nein | 5.548.550 | 1,36 | 95,6 % |
+| 14.12. | nein | nein | 13.226.471 | 2,06 | 91,0 % |
+| 15.12. | nein | nein | 13.264.230 | 2,10 | 90,9 % |
+| 16.12. | nein | nein | 13.383.978 | 1,93 | 92,0 % |
+
+**Ereignis mit Ort (Spiele)** (2,0 s):
+
+```sql
+-- Ereignis mit Ort: Halte im Umkreis von 3 km um das Stadion, zwei Stunden vor dem Anstoß bis zwei Stunden nach dem Ende,
+-- gegen dieselben Halte am selben Tag außerhalb dieser Zeit
+WITH spiele AS (
+    SELECT name, beginn - INTERVAL 2 HOUR AS von, ende + INTERVAL 2 HOUR AS bis, lat, lon
+    FROM umwelt_ereignis FINAL
+    WHERE quelle = 'openligadb' AND art = 'spiel' AND lat IS NOT NULL AND beginn >= '2026-12-13 00:00:00' AND beginn < '2026-12-14 00:00:00'
+)
+SELECT s.name, a.soll_an BETWEEN s.von AND s.bis AS um_das_spiel,
+       count() AS halte, round(avg(a.verspaetung_s) / 60, 2) AS mittel_min, round(countIf(a.verspaetung_s < 360) / count(), 3) AS puenktlich
+FROM ankunft AS a
+CROSS JOIN spiele AS s
+WHERE a.tag = '2026-12-13' AND a.echtzeit = 1 AND a.status = 'gefahren'
+  AND abs(a.lat - s.lat) < 0.03 AND abs(a.lon - s.lon) < 0.05 AND geoDistance(a.lon, a.lat, s.lon, s.lat) < 3000
+GROUP BY s.name, um_das_spiel ORDER BY s.name, um_das_spiel
+```
+
+Neun Spiele am 13.12.2026; Auszug:
+
+| Spiel | um das Spiel | Halte | Mittel (min) | Pünktlich |
+|---|---|---|---|---|
+| SV Werder Bremen – Bayer 04 Leverkusen | nein | 14.809 | 1,64 | 96,1 % |
+| SV Werder Bremen – Bayer 04 Leverkusen | ja | 6.785 | 4,12 | 81,6 % |
+| TSG Hoffenheim – FC Bayern München | nein | 411 | 1,15 | 96,6 % |
+| TSG Hoffenheim – FC Bayern München | ja | 264 | 2,86 | 77,7 % |
+| VfL Bochum – 1. FC Heidenheim 1846 | nein | 8.507 | 1,42 | 95,2 % |
+| VfL Bochum – 1. FC Heidenheim 1846 | ja | 5.022 | 1,49 | 95,2 % |
+
+**Ereignis mit Gebiet (Streiks)** (2,8 s):
+
+```sql
+-- Ereignis mit Gebiet: je Streikabschnitt die Halte im Gebiet während des Streiks gegen dieselben Gebiete an den übrigen
+-- Stunden der Tage; das Gebiet passt über die Präfixe des AGS (Land, Kreis, Gemeinde) und '00' für bundesweit
+WITH streiks AS (
+    SELECT kennung, gebiet, beginn, ende, name FROM umwelt_ereignis FINAL
+    WHERE quelle = 'hand_streiks' AND beginn < '2026-12-17 00:00:00' AND ende > '2026-12-13 00:00:00'
+)
+SELECT s.name, s.gebiet, s.beginn, s.ende, a.soll_an >= s.beginn AND a.soll_an < s.ende AS im_streik,
+       count() AS halte, countIf(a.status IN ('ausgefallen', 'ausgelassen')) AS ausfaelle,
+       round(countIf(a.status = 'gefahren' AND a.verspaetung_s < 360) / countIf(a.status = 'gefahren'), 3) AS puenktlich
+FROM (SELECT *, arrayJoin(['00', substring(ags, 1, 2), substring(ags, 1, 5), ags]) AS praefix FROM ankunft
+      WHERE tag BETWEEN '2026-12-13' AND '2026-12-16' AND echtzeit = 1 AND ags != '') AS a
+INNER JOIN streiks AS s ON s.gebiet = a.praefix
+WHERE toDate(a.soll_an, 'Europe/Berlin') BETWEEN toDate(s.beginn, 'Europe/Berlin') AND toDate(s.ende, 'Europe/Berlin')
+GROUP BY s.name, s.gebiet, s.beginn, s.ende, im_streik ORDER BY s.beginn, im_streik
+```
+
+| Abschnitt | im Streik | Halte | Ausfälle | Pünktlich |
+|---|---|---|---|---|
+| Saarbahn 11.12. 18:15 bis 14.12. 08:15 | nein | 65.456 | 92 | 88,3 % |
+| Saarbahn 11.12. 18:15 bis 14.12. 08:15 | ja | 43.627 | 111 | 93,4 % |
+| Saarbahn 15.12. 12:30 bis 16.12. 03:20 | nein | 121.009 | 225 | 89,6 % |
+| Saarbahn 15.12. 12:30 bis 16.12. 03:20 | ja | 48.775 | 67 | 89,0 % |
+
+**Profil je Gemeinde** (6,9 s):
+
+```sql
+-- Profil je Gemeinde: Pünktlichkeit nach Grad der Verstädterung (Destatis) und Deprivation (GISD-Quintil des RKI)
+WITH p AS (
+    SELECT gebiet AS ags, nullIf(anyIf(wert, quelle = 'destatis_gemeinden' AND merkmal = 'verstaedterung'), 0) AS verstaedterung,
+           nullIf(anyIf(wert, quelle = 'rki_gisd' AND merkmal = 'gisd_quintil'), 0) AS gisd
+    FROM umwelt_profil FINAL WHERE ebene = 'gemeinde' GROUP BY gebiet
+)
+SELECT p.verstaedterung, p.gisd, count() AS halte, round(avg(a.verspaetung_s) / 60, 2) AS mittel_min,
+       round(countIf(a.verspaetung_s < 360) / count(), 3) AS puenktlich
+FROM ankunft AS a INNER JOIN p ON p.ags = a.ags
+WHERE a.tag BETWEEN '2026-12-13' AND '2026-12-16' AND a.echtzeit = 1 AND a.status = 'gefahren'
+GROUP BY p.verstaedterung, p.gisd ORDER BY p.verstaedterung, p.gisd
+```
+
+Auszug (Verstädterung 1 = dicht besiedelt, GISD-Quintil 1 = geringe, 5 = hohe Deprivation):
+
+| Verstädterung | GISD | Halte | Mittel (min) | Pünktlich |
+|---|---|---|---|---|
+| 1 | 1 | 9.048.224 | 1,98 | 92,0 % |
+| 1 | 5 | 5.435.083 | 1,81 | 92,1 % |
+| 3 | 1 | 945.376 | 2,28 | 90,3 % |
+| 3 | 5 | 854.501 | 1,75 | 92,4 % |
+
+`<RadolanZelleSQL>` ist `datenbank.RadolanZelleSQL` (Spalten `lat`, `lon` in Grad); ein Test prüft, dass er für
+jeden Ort dieselbe Zelle liefert wie der Verarbeiter:
+
+```sql
+if((6370.04 * (1 + sin(radians(60))) / (1 + sin(radians(lat))) * cos(radians(lat)) * sin(radians(lon - 10)) + 523.4622) BETWEEN 0 AND 899.999 AND (-6370.04 * (1 + sin(radians(60))) / (1 + sin(radians(lat))) * cos(radians(lat)) * cos(radians(lon - 10)) + 4658.6447) BETWEEN 0 AND 899.999, toUInt32(floor(-6370.04 * (1 + sin(radians(60))) / (1 + sin(radians(lat))) * cos(radians(lat)) * cos(radians(lon - 10)) + 4658.6447)) * 900 + toUInt32(floor(6370.04 * (1 + sin(radians(60))) / (1 + sin(radians(lat))) * cos(radians(lat)) * sin(radians(lon - 10)) + 523.4622)), 4294967295)
+```
 
 ## Rückweg
 

@@ -43,6 +43,8 @@ func Baue(name string, e einstellungen.Quelle, h Holer) (Quelle, error) {
 		return NeuZeitreihe(e, h), nil
 	case "pegelonline":
 		return NeuPegelonline(e, h), nil
+	case "smard":
+		return NeuSMARD(e, h), nil
 	case "vorlage":
 		q, err := NeuVorlage(e, h)
 		if err != nil {
@@ -50,5 +52,5 @@ func Baue(name string, e einstellungen.Quelle, h Holer) (Quelle, error) {
 		}
 		return q, nil
 	}
-	return nil, fmt.Errorf("quellen.%s.art = %q ist unbekannt. Erlaubt: einfach, iris, vorlage, gbfs, zeitreihe, pegelonline.", name, e.Art)
+	return nil, fmt.Errorf("quellen.%s.art = %q ist unbekannt. Erlaubt: einfach, iris, vorlage, gbfs, zeitreihe, pegelonline, smard.", name, e.Art)
 }

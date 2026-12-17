@@ -713,7 +713,7 @@ func (e Einstellungen) Pruefe() error {
 	for _, name := range e.QuellenNamen() {
 		q := e.Quellen[name]
 		pr := "quellen." + name
-		p.eins(pr+".art", q.Art, "einfach", "iris", "vorlage", "gbfs", "zeitreihe", "pegelonline")
+		p.eins(pr+".art", q.Art, "einfach", "iris", "vorlage", "gbfs", "zeitreihe", "pegelonline", "smard")
 		p.zerlegung(pr+".zerlegung", q.Zerlegung)
 		p.eins(pr+".kompression", q.Kompression, "zstd", "keine")
 		p.eins(pr+".format", q.Format, Formate...)
@@ -741,6 +741,14 @@ func (e Einstellungen) Pruefe() error {
 					p.melde("%s.urls enthält %q ohne Platzhalter für die Zeit. Jede Datei einer Zeitreihe braucht {JJJJ}, {MM}, {TT} oder {hh}.", pr, u)
 				}
 				p.url(pr+".urls", zeitPlatzhalterLeer.Replace(u))
+			}
+		}
+		if q.Art == "smard" {
+			if q.Aktiv {
+				p.url(pr+".basis_url", q.BasisURL)
+			}
+			if len(q.Zeitreihen) == 0 {
+				p.melde("%s.zeitreihen ist leer. Filter von SMARD eintragen, etwa [\"410\"] für die Netzlast.", pr)
 			}
 		}
 		if q.Art == "pegelonline" {

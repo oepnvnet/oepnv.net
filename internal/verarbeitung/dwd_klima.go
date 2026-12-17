@@ -18,7 +18,8 @@ import (
 // DWDKlima liest Stationswerte aus dem Climate Data Center des DWD: je Station ein ZIP mit einer Datei produkt_*.txt
 // (Semikolon, Kopfzeile STATIONS_ID;MESS_DATUM;…), im Nachtrag schon entpackt und gekürzt, dazu die Liste der
 // Stationen (*Beschreibung_Stationen.txt, feste Spalten, Latin-1). Zehnminutenwerte (MESS_DATUM JJJJMMTTHHMM, UTC)
-// stehen für die zehn Minuten bis MESS_DATUM, Tageswerte (JJJJMMTT) für den Tag nach der Festlegung des DWD.
+// stehen für die zehn Minuten bis MESS_DATUM, Stundenwerte (JJJJMMTTHH) für die Stunde bis MESS_DATUM, Tageswerte
+// (JJJJMMTT) für den Tag nach der Festlegung des DWD.
 type DWDKlima struct{ umweltBasis }
 
 func NeuDWDKlima() *DWDKlima { return &DWDKlima{} }
@@ -28,6 +29,7 @@ var dwdGroessen = map[string]string{
 	"TT_10": "temperatur_c", "TM5_10": "temperatur_boden_c", "RF_10": "feuchte_prozent",
 	"RWS_10": "niederschlag_mm", "FF_10": "wind_ms", "FX_10": "boe_ms",
 	"RS": "niederschlag_mm", "SH_TAG": "schneehoehe_cm", "NSH_TAG": "neuschnee_cm",
+	"V_VV": "sichtweite_m",
 }
 
 func (p *DWDKlima) Verarbeite(k Kontext, aus Ausgabe) error {
