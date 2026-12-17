@@ -41,10 +41,14 @@ type Strecke struct {
 	Nach   string   `json:"nach"`
 	Meter  int      `json:"meter"`
 	Stufen []string `json:"stufen"` // Polyline (Genauigkeit 1e-5) je Toleranz aus Datei.Toleranzen
+	// Tempo in Fahrtrichtung von → nach: Meter und km/h im Wechsel, gleiche Geschwindigkeiten zusammengefasst, Stücke
+	// unter 50 m im Nachbarn aufgegangen (siehe TempoVon)
+	Tempo []int `json:"tempo,omitempty"`
 }
 
 // Datei ist die Streckendatei: eine abgeleitete Datenbank nach ODbL.
 type Datei struct {
+	Fassung    int       `json:"fassung"` // siehe Fassung; 0: Datei ohne Tempo
 	Lizenz     string    `json:"lizenz"`
 	Quellen    []string  `json:"quellen"`
 	OSMStand   time.Time `json:"osm_stand"`
@@ -136,7 +140,7 @@ func (n *Netz) Lege(ab []Abschnitt, r Regeln, alt map[string]Strecke) ([]Strecke
 					mu.Unlock()
 					continue
 				}
-				weg, laenge, ok := n.Weg(start, ziel, r.Umweg*Meter(a.VonP, a.NachP)+2*r.Fang, r.FangGewicht)
+				weg, laenge, laeufe, ok := n.Weg(start, ziel, r.Umweg*Meter(a.VonP, a.NachP)+2*r.Fang, r.FangGewicht)
 				if !ok {
 					f := Fehlschlag{Abschnitt: a, Grund: "ohne_weg", GleisVon: start[0].Abstand, GleisNach: ziel[0].Abstand, Luftlinie: Meter(a.VonP, a.NachP)}
 					mu.Lock()
@@ -145,7 +149,7 @@ func (n *Netz) Lege(ab []Abschnitt, r Regeln, alt map[string]Strecke) ([]Strecke
 					mu.Unlock()
 					continue
 				}
-				s := Strecke{Von: a.Von, Nach: a.Nach, Meter: int(laenge)}
+				s := Strecke{Von: a.Von, Nach: a.Nach, Meter: int(laenge), Tempo: TempoListe(FasseLaeufe(laeufe, mindestLauf))}
 				for _, t := range r.Toleranzen {
 					s.Stufen = append(s.Stufen, Kodiere(Vereinfache(weg, t)))
 				}

@@ -28,7 +28,10 @@ import (
 
 // befehlGleise rechnet die Strecken der Karte auf einem Netz von OpenStreetMap, im Takt <netz>.takt (einmal: nur
 // eine Runde). netz: gleise (Züge auf Gleisen) oder strassen (Busse auf Straßen).
-func befehlGleise(e einstellungen.Einstellungen, getenv func(string) string, einmal, erzwingen bool, netz string) error {
+//
+// fahrplanDatei (Schalter -fahrplan): Abschnitte aus dieser Fahrplandatei der Auskunft statt aus ClickHouse; so läuft eine
+// Runde auch abseits des Servers. Die Linien ohne Gleis kommen dann aus der bisherigen Streckendatei.
+func befehlGleise(e einstellungen.Einstellungen, getenv func(string) string, einmal, erzwingen bool, netz, fahrplanDatei string) error {
 	log := dienstLog(netz)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -47,7 +50,7 @@ func befehlGleise(e einstellungen.Einstellungen, getenv func(string) string, ein
 		return nil
 	}
 	for {
-		if err := gleiseRunde(ctx, e, g, netz, getenv, log, erzwingen); err != nil {
+		if err := gleiseRunde(ctx, e, g, netz, getenv, log, erzwingen, fahrplanDatei); err != nil {
 			if einmal {
 				return err
 			}
@@ -64,7 +67,7 @@ func befehlGleise(e einstellungen.Einstellungen, getenv func(string) string, ein
 	}
 }
 
-func gleiseRunde(ctx context.Context, e einstellungen.Einstellungen, g einstellungen.Gleise, name string, getenv func(string) string, log *slog.Logger, erzwingen bool) error {
+func gleiseRunde(ctx context.Context, e einstellungen.Einstellungen, g einstellungen.Gleise, name string, getenv func(string) string, log *slog.Logger, erzwingen bool, fahrplanDatei string) error {
 	filter := gleise.Filter{Schluessel: g.Schluessel, Arten: g.Arten, OhneService: g.OhneService}
 	// Gleisnetz aus dem Speicher, solange es zu den Auszügen passt und keiner älter als gleise.osm_alter ist;
 	// sonst Auszüge laden, Netz lesen, speichern und (ohne gleise.auszuege_behalten) die Auszüge löschen
@@ -112,16 +115,28 @@ func gleiseRunde(ctx context.Context, e einstellungen.Einstellungen, g einstellu
 		}
 	}
 	osmDateien := len(quellen)
-	ch, err := datenbank.Verbinde(ctx, e.ClickHouse, getenv("CLICKHOUSE_PASSWORT"))
-	if err != nil {
-		return err
-	}
-	defer ch.Schliesse()
-	q := rekonstruktion.CHQuelle{CH: ch}
+	var ch *datenbank.ClickHouse
+	var plan *rekonstruktion.Fahrplan
 	quelle := e.Auskunft.FahrplanQuelle
-	version, err := q.NeuesteVersion(ctx, quelle)
-	if err != nil {
-		return err
+	var version string
+	if fahrplanDatei != "" {
+		zone, err := time.LoadLocation(e.Verarbeiter.Zeitzone)
+		if err != nil {
+			return err
+		}
+		if plan, err = rekonstruktion.LiesFahrplanDateiVon(fahrplanDatei, zone); err != nil {
+			return fmt.Errorf("-fahrplan %s: %w", fahrplanDatei, err)
+		}
+		quelle, version = plan.Quelle, plan.Version
+	} else {
+		var err error
+		if ch, err = datenbank.Verbinde(ctx, e.ClickHouse, getenv("CLICKHOUSE_PASSWORT")); err != nil {
+			return err
+		}
+		defer ch.Schliesse()
+		if version, err = (rekonstruktion.CHQuelle{CH: ch}).NeuesteVersion(ctx, quelle); err != nil {
+			return err
+		}
 	}
 	fahrplan := quelle + " " + version
 	ziel := filepath.Join(g.Pfad, g.Datei)
@@ -130,35 +145,44 @@ func gleiseRunde(ctx context.Context, e einstellungen.Einstellungen, g einstellu
 		toleranzen[i] = float64(t)
 	}
 	alt, _ := gleise.LiesDateiStrecken(ziel)
-	if !erzwingen && alt != nil && alt.Fahrplan == fahrplan && alt.Erstellt.After(osmNeuester) && alt.OSMDateien == osmDateien && slices.Equal(alt.Toleranzen, toleranzen) {
+	if !erzwingen && alt != nil && alt.Fassung == gleise.Fassung && alt.Fahrplan == fahrplan && alt.Erstellt.After(osmNeuester) && alt.OSMDateien == osmDateien && slices.Equal(alt.Toleranzen, toleranzen) {
 		log.Info("Strecken aktuell", "fahrplan", fahrplan, "strecken", len(alt.Strecken))
 		return nil
 	}
-	beginn := time.Now()
-	// Halte außerhalb Deutschlands zählen nicht: der Auszug enthält dort keine Gleise
-	laender, err := grenzen.Lade(ctx, e.Editor.GrenzenURL, e.Abruf.Nutzeragent, e.Editor.GrenzenZeitlimit.D())
-	if err != nil {
-		log.Warn("Landesgrenzen nicht geladen; die Prüfung der Linien zählt alle Halte", "fehler", err)
-	}
-	ohneGleis, err := linienOhneGleis(ctx, ch, quelle, netz, g, func(p gleise.Punkt) bool { return laender == nil || laender.Land(p[0], p[1]) != "" })
-	if err != nil {
-		return err
-	}
-	ohne := []string{""} // leere Liste wäre kein gültiger Parameter
-	for _, l := range ohneGleis {
-		ohne = append(ohne, l.RouteID)
-	}
-	ab, err := abschnitte(ctx, ch, quelle, g.Klassen, ohne)
-	if err != nil {
-		return err
+	var ohneGleis []gleise.LinieOhneGleis
+	var ab []gleise.Abschnitt
+	if plan != nil {
+		// Die Fahrplandatei führt die Linien ohne Gleis schon mit neuem Typ; die Liste bleibt die der bisherigen Datei
+		if alt != nil {
+			ohneGleis = alt.LinienOhneGleis
+		}
+		ab = plan.GleisAbschnitte(g.Klassen)
+		log.Info("Abschnitte aus der Fahrplandatei", "datei", fahrplanDatei, "fahrplan", fahrplan, "abschnitte", len(ab), "linien_ohne_gleis", len(ohneGleis))
+	} else {
+		// Halte außerhalb Deutschlands zählen nicht: der Auszug enthält dort keine Gleise
+		laender, err := grenzen.Lade(ctx, e.Editor.GrenzenURL, e.Abruf.Nutzeragent, e.Editor.GrenzenZeitlimit.D())
+		if err != nil {
+			log.Warn("Landesgrenzen nicht geladen; die Prüfung der Linien zählt alle Halte", "fehler", err)
+		}
+		ohneGleis, err = linienOhneGleis(ctx, ch, quelle, netz, g, func(p gleise.Punkt) bool { return laender == nil || laender.Land(p[0], p[1]) != "" })
+		if err != nil {
+			return err
+		}
+		ohne := []string{""} // leere Liste wäre kein gültiger Parameter
+		for _, l := range ohneGleis {
+			ohne = append(ohne, l.RouteID)
+		}
+		if ab, err = abschnitte(ctx, ch, quelle, g.Klassen, ohne); err != nil {
+			return err
+		}
 	}
 	fertig := map[string]gleise.Strecke{}
-	if alt != nil && alt.OSMStand.Equal(netz.Stand) && slices.Equal(alt.Toleranzen, toleranzen) {
+	if alt != nil && alt.Fassung == gleise.Fassung && alt.OSMStand.Equal(netz.Stand) && slices.Equal(alt.Toleranzen, toleranzen) {
 		for _, s := range alt.Strecken {
 			fertig[s.Von+"|"+s.Nach] = s
 		}
 	}
-	beginn = time.Now()
+	beginn := time.Now()
 	strecken, b, fehl := netz.Lege(ab, gleise.Regeln{Fang: float64(g.Fang), Kandidaten: g.Kandidaten, Umweg: float64(g.Umweg) / 100,
 		FangGewicht: float64(g.FangGewicht), Toleranzen: toleranzen, Kerne: g.Kerne, Suche: float64(g.BerichtSuche)}, fertig)
 	if g.Bericht != "" {
@@ -166,9 +190,9 @@ func gleiseRunde(ctx context.Context, e einstellungen.Einstellungen, g einstellu
 			log.Warn("Bericht der Abschnitte ohne Strecke nicht geschrieben", "fehler", err)
 		}
 	}
-	d := &gleise.Datei{LinienOhneGleis: ohneGleis, OSMDateien: osmDateien, Lizenz: gleise.Lizenz, Quellen: []string{gleise.QuelleOSM, gleise.QuelleDELFI}, OSMStand: netz.Stand, Fahrplan: fahrplan,
+	d := &gleise.Datei{Fassung: gleise.Fassung, LinienOhneGleis: ohneGleis, OSMDateien: osmDateien, Lizenz: gleise.Lizenz, Quellen: []string{gleise.QuelleOSM, gleise.QuelleDELFI}, OSMStand: netz.Stand, Fahrplan: fahrplan,
 		Erstellt: time.Now().UTC(), Toleranzen: toleranzen, Strecken: strecken,
-		Hinweis: "Verlauf je Abschnitt zwischen zwei Stationen auf den Gleisen von OpenStreetMap, je Toleranz vereinfacht; stufen im Polyline-Format (Genauigkeit 1e-5 Grad, Breite vor Länge). Erzeugt vom Fahrtenschreiber (https://github.com/oepnvnet/server)."}
+		Hinweis: "Verlauf je Abschnitt zwischen zwei Stationen auf den Gleisen von OpenStreetMap, je Toleranz vereinfacht; stufen im Polyline-Format (Genauigkeit 1e-5 Grad, Breite vor Länge); tempo: Meter und km/h im Wechsel in Richtung von → nach (maxspeed, sonst Vorgabe in Deutschland; Busse höchstens 80, auf der Autobahn 100, Straßenbahngleise höchstens 70). Erzeugt vom Fahrtenschreiber (https://github.com/oepnvnet/server)."}
 	if err := gleise.Schreibe(ziel, d); err != nil {
 		return err
 	}

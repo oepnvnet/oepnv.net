@@ -10,10 +10,10 @@ import (
 func testNetz() *Netz {
 	n := &Netz{Knoten: []Punkt{{52, 13}, {52, 13.05}, {52, 13.1}, {52.05, 13.05}, {52.00027, 13}, {52.00027, 13.1}}, Arten: []string{"rail", "tram"}}
 	n.nach = make([][]int32, len(n.Knoten))
-	n.fuegeKante(0, 1, []Punkt{{52, 13}, {52, 13.025}, {52, 13.05}}, 0)
-	n.fuegeKante(1, 2, []Punkt{{52, 13.05}, {52, 13.1}}, 0)
-	n.fuegeKante(1, 3, []Punkt{{52, 13.05}, {52.025, 13.05}, {52.05, 13.05}}, 0)
-	n.fuegeKante(4, 5, []Punkt{{52.00027, 13}, {52.00027, 13.1}}, 1) // Straßenbahn
+	n.fuegeKante(0, 1, []Punkt{{52, 13}, {52, 13.025}, {52, 13.05}}, 0, 100)
+	n.fuegeKante(1, 2, []Punkt{{52, 13.05}, {52, 13.1}}, 0, 100)
+	n.fuegeKante(1, 3, []Punkt{{52, 13.05}, {52.025, 13.05}, {52.05, 13.05}}, 0, 100)
+	n.fuegeKante(4, 5, []Punkt{{52.00027, 13}, {52.00027, 13.1}}, 1, 50) // Straßenbahn
 	n.baueRaster(250)
 	return n
 }
@@ -39,7 +39,7 @@ func TestWeg(t *testing.T) {
 	n := testNetz()
 	start := n.Fange(Punkt{52.0001, 13.01}, 100, 4)
 	ziel := n.Fange(Punkt{52.04, 13.0501}, 100, 4)
-	weg, laenge, ok := n.Weg(start, ziel, 20000, 2)
+	weg, laenge, _, ok := n.Weg(start, ziel, 20000, 2)
 	if !ok {
 		t.Fatal("Weg über die Abzweigung erwartet")
 	}
@@ -58,21 +58,21 @@ func TestWeg(t *testing.T) {
 		t.Fatalf("Verlauf: %v", weg)
 	}
 	// Grenze zu klein
-	if _, _, ok := n.Weg(start, ziel, 1000, 2); ok {
+	if _, _, _, ok := n.Weg(start, ziel, 1000, 2); ok {
 		t.Fatal("Grenze 1 km: kein Weg erwartet")
 	}
 	// auf derselben Kante
 	z2 := n.Fange(Punkt{52, 13.04}, 50, 1)
-	if w, l, ok := n.Weg(n.Fange(Punkt{52, 13.01}, 50, 1), z2, 20000, 2); !ok || math.Abs(l-Meter(Punkt{52, 13.01}, Punkt{52, 13.04})) > 5 || len(w) != 3 {
+	if w, l, _, ok := n.Weg(n.Fange(Punkt{52, 13.01}, 50, 1), z2, 20000, 2); !ok || math.Abs(l-Meter(Punkt{52, 13.01}, Punkt{52, 13.04})) > 5 || len(w) != 3 {
 		t.Fatalf("dieselbe Kante: %v %.0f %v", w, l, ok)
 	}
 	// Parallelgleis ohne Verbindung zum Nordast: Start nur dort → kein Weg
 	nurParallel := []Fang{n.naechste(3, Punkt{52.00027, 13.01})}
-	if _, _, ok := n.Weg(nurParallel, ziel, 20000, 2); ok {
+	if _, _, _, ok := n.Weg(nurParallel, ziel, 20000, 2); ok {
 		t.Fatal("ohne Verbindung kein Weg")
 	}
 	// Rückrichtung: Verlauf beginnt im Norden
-	if w, _, ok := n.Weg(ziel, start, 20000, 2); !ok || w[0][0] < 52.039 {
+	if w, _, _, ok := n.Weg(ziel, start, 20000, 2); !ok || w[0][0] < 52.039 {
 		t.Fatalf("Rückrichtung: %v", w)
 	}
 }

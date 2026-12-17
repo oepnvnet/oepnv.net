@@ -100,6 +100,7 @@ func fuehreAus(args []string, aus io.Writer, getenv func(string) string) error {
 	einmal := fs.Bool("einmal", false, "gleise: nur eine Runde, danach beenden")
 	erzwingen := fs.Bool("erzwingen", false, "gleise: Strecken neu rechnen, auch wenn die Datei aktuell ist")
 	netz := fs.String("netz", "gleise", "gleise: welches Netz, gleise (Züge auf Gleisen) oder strassen (Busse auf Straßen)")
+	fahrplanDatei := fs.String("fahrplan", "", "gleise: Abschnitte aus dieser Fahrplandatei (.fsplan der Auskunft) statt aus ClickHouse, etwa abseits des Servers")
 	strom := fs.String("strom", "", "Strom, etwa eine URL oder fchg/8000105")
 	bis := fs.String("bis", "", "Zeitpunkt RFC 3339 (rohauszug) oder letzter Tag JJJJ-MM-TT (rohbericht)")
 	von := fs.String("von", "", "erster Tag JJJJ-MM-TT")
@@ -396,7 +397,7 @@ func fuehreAus(args []string, aus io.Writer, getenv func(string) string) error {
 		if err != nil {
 			return err
 		}
-		return befehlGleise(e, getenv, *einmal, *erzwingen, *netz)
+		return befehlGleise(e, getenv, *einmal, *erzwingen, *netz, *fahrplanDatei)
 	case "zuordnung":
 		e, err := laden()
 		if err != nil {

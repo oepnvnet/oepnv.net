@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"compress/gzip"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -31,6 +32,9 @@ type wegNetz struct {
 	daten      []byte
 	grenzen    []uint32 // len(schluessel)*anzahl + 1
 	anzahl     int      // Stufen je Paar (fehlende Stufen wiederholen die gröbste vorhandene)
+	// Tempo je Paar in Richtung der Datei: je Lauf Meter (uvarint) und km/h (ein Byte); leer ohne Tempo
+	tempo        []byte
+	tempoGrenzen []uint32 // len(schluessel) + 1
 }
 
 func paarSchluessel(x, y int32) uint64 {
@@ -101,10 +105,11 @@ func neuesWegNetz(p *Fahrplan, pfad string, log func(msg string, args ...any)) *
 	type eintrag struct {
 		k      uint64
 		vorne  bool
-		stufen []uint32 // Anfang je Stufe in roh, dazu das Ende
+		stufen []uint32  // Anfang je Stufe in roh, dazu das Ende
+		tempo  [2]uint32 // Anfang und Ende in tempoRoh
 	}
 	var l []eintrag
-	var roh []byte
+	var roh, tempoRoh []byte
 	toleranzen, err := liesStrecken(pfad, func(s gleise.Strecke) {
 		x, okX := p.HaltNach[s.Von]
 		y, okY := p.HaltNach[s.Nach]
@@ -121,6 +126,9 @@ func neuesWegNetz(p *Fahrplan, pfad string, log func(msg string, args ...any)) *
 			roh = append(roh, st...)
 		}
 		e.stufen = append(e.stufen, uint32(len(roh)))
+		e.tempo[0] = uint32(len(tempoRoh))
+		tempoRoh = packeTempo(tempoRoh, s.Tempo)
+		e.tempo[1] = uint32(len(tempoRoh))
 		l = append(l, e)
 	})
 	if err != nil {
@@ -135,8 +143,12 @@ func neuesWegNetz(p *Fahrplan, pfad string, log func(msg string, args ...any)) *
 	}
 	n.grenzen = make([]uint32, 0, len(l)*n.anzahl+1)
 	n.daten = make([]byte, 0, len(roh))
+	n.tempoGrenzen = make([]uint32, 0, len(l)+1)
+	n.tempo = make([]byte, 0, len(tempoRoh))
 	for i, e := range l {
 		n.schluessel[i], n.vorwaerts[i] = e.k, e.vorne
+		n.tempoGrenzen = append(n.tempoGrenzen, uint32(len(n.tempo)))
+		n.tempo = append(n.tempo, tempoRoh[e.tempo[0]:e.tempo[1]]...)
 		for k := range n.anzahl {
 			k = min(k, len(e.stufen)-2)
 			n.grenzen = append(n.grenzen, uint32(len(n.daten)))
@@ -144,6 +156,7 @@ func neuesWegNetz(p *Fahrplan, pfad string, log func(msg string, args ...any)) *
 		}
 	}
 	n.grenzen = append(n.grenzen, uint32(len(n.daten)))
+	n.tempoGrenzen = append(n.tempoGrenzen, uint32(len(n.tempo)))
 	return n
 }
 
@@ -167,12 +180,76 @@ func (n *wegNetz) punkte(x, y int32, stufe int) ([]gleise.Punkt, bool) {
 	return pk, true
 }
 
+// packeTempo hängt die Läufe einer Strecke (Meter und km/h im Wechsel) an b: je Lauf Meter als uvarint und km/h als ein
+// Byte. Unvollständige oder unsinnige Listen fallen weg (Strecke ohne Tempo).
+func packeTempo(b []byte, liste []int) []byte {
+	if len(liste) < 2 || len(liste)%2 != 0 {
+		return b
+	}
+	for i := 0; i < len(liste); i += 2 {
+		if liste[i] < 0 || liste[i+1] < 1 || liste[i+1] > 255 {
+			return b
+		}
+	}
+	for i := 0; i < len(liste); i += 2 {
+		b = binary.AppendUvarint(b, uint64(liste[i]))
+		b = append(b, byte(liste[i+1]))
+	}
+	return b
+}
+
+// laeufe hängt das Tempo von x nach y an aus (in Fahrtrichtung); false, wenn das Paar fehlt oder kein Tempo hat.
+func (n *wegNetz) laeufe(x, y int32, aus []gleise.Lauf) ([]gleise.Lauf, bool) {
+	if n == nil || len(n.tempoGrenzen) == 0 {
+		return aus, false
+	}
+	i, ok := slices.BinarySearch(n.schluessel, paarSchluessel(x, y))
+	if !ok {
+		return aus, false
+	}
+	b := n.tempo[n.tempoGrenzen[i]:n.tempoGrenzen[i+1]]
+	if len(b) == 0 {
+		return aus, false
+	}
+	anfang := len(aus)
+	for len(b) > 0 {
+		m, k := binary.Uvarint(b)
+		if k <= 0 || k >= len(b) {
+			return aus[:anfang], false
+		}
+		aus = append(aus, gleise.Lauf{Meter: float64(m), Kmh: b[k]})
+		b = b[k+1:]
+	}
+	if n.vorwaerts[i] != (x < y) {
+		slices.Reverse(aus[anfang:])
+	}
+	return aus, true
+}
+
+// tempo liefert das Tempo über die Stationen kette (in Fahrtrichtung) für die Antwort: Meter und km/h im Wechsel,
+// gleiche Geschwindigkeiten an den Grenzen der Paare zusammengefasst. nil, wenn einem Paar das Tempo fehlt (die Seite
+// bewegt das Fahrzeug dann wie ohne Tempo).
+func (w *fahrzeugWege) tempo(kette []int32, klasse string) []int {
+	netz, _ := w.netzFuer(klasse)
+	if netz == nil || len(kette) < 2 {
+		return nil
+	}
+	var l []gleise.Lauf
+	for i := 1; i < len(kette); i++ {
+		var ok bool
+		if l, ok = netz.laeufe(kette[i-1], kette[i], l); !ok {
+			return nil
+		}
+	}
+	return gleise.TempoListe(gleise.FasseLaeufe(l, 0))
+}
+
 // bytes schätzt den Speicher des Netzes.
 func (n *wegNetz) bytes() int64 {
 	if n == nil {
 		return 0
 	}
-	return int64(len(n.schluessel))*9 + int64(len(n.grenzen))*4 + int64(len(n.daten))
+	return int64(len(n.schluessel))*9 + int64(len(n.grenzen))*4 + int64(len(n.daten)) + int64(len(n.tempoGrenzen))*4 + int64(len(n.tempo))
 }
 
 // fahrzeugWege sind die Verläufe beider Dateien zu einem Fahrplan.

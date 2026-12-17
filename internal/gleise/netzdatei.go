@@ -19,6 +19,7 @@ type NetzQuelle struct {
 
 // netzDatei ist die gespeicherte Form des Gleisnetzes: Koordinaten als float32 (rund 1 m), ohne Raster.
 type netzDatei struct {
+	Fassung     int // 0 bei Netzen ohne Tempo
 	Stand       time.Time
 	Schluessel  string // leer bei Netzen von vor dem Merkmal: railway
 	Arten       []string
@@ -31,18 +32,23 @@ type netzDatei struct {
 type netzKante struct {
 	A, B   int32
 	Art    uint8
+	Tempo  uint8
 	Punkte [][2]float32
 }
 
 // SchreibeNetz speichert das Gleisnetz zstd-gepackt; so braucht ein neuer Fahrplan die OSM-Auszüge nicht.
 func SchreibeNetz(pfad string, n *Netz, f Filter, quellen []NetzQuelle) error {
-	d := netzDatei{Stand: n.Stand, Schluessel: f.Schluessel, Arten: n.Arten, OhneService: f.OhneService, Quellen: quellen,
+	return schreibeNetz(pfad, n, f, quellen, Fassung)
+}
+
+func schreibeNetz(pfad string, n *Netz, f Filter, quellen []NetzQuelle, fassung int) error {
+	d := netzDatei{Fassung: fassung, Stand: n.Stand, Schluessel: f.Schluessel, Arten: n.Arten, OhneService: f.OhneService, Quellen: quellen,
 		Knoten: make([][2]float32, len(n.Knoten)), Kanten: make([]netzKante, len(n.Kanten))}
 	for i, p := range n.Knoten {
 		d.Knoten[i] = [2]float32{float32(p[0]), float32(p[1])}
 	}
 	for i, k := range n.Kanten {
-		nk := netzKante{A: k.A, B: k.B, Art: k.Art, Punkte: make([][2]float32, len(k.Punkte))}
+		nk := netzKante{A: k.A, B: k.B, Art: k.Art, Tempo: k.Tempo, Punkte: make([][2]float32, len(k.Punkte))}
 		for j, p := range k.Punkte {
 			nk.Punkte[j] = [2]float32{float32(p[0]), float32(p[1])}
 		}
@@ -93,6 +99,9 @@ func LiesNetz(pfad string, f Filter, zelleMeter float64) (*Netz, []NetzQuelle, e
 	if err := gob.NewDecoder(z).Decode(&d); err != nil {
 		return nil, nil, fmt.Errorf("Das gespeicherte Gleisnetz %s ist nicht lesbar: %w", pfad, err)
 	}
+	if d.Fassung != Fassung {
+		return nil, nil, fmt.Errorf("Das gespeicherte Netz %s hat Fassung %d statt %d (ohne Tempo der Wege); es wird neu aus den Auszügen gelesen", pfad, d.Fassung, Fassung)
+	}
 	if !slices.Equal(d.Arten, f.Arten) || !slices.Equal(d.OhneService, f.OhneService) || (Filter{Schluessel: d.Schluessel}).schluessel() != f.schluessel() {
 		return nil, nil, fmt.Errorf("Das gespeicherte Netz passt nicht zu schluessel, arten und ohne_service")
 	}
@@ -105,7 +114,7 @@ func LiesNetz(pfad string, f Filter, zelleMeter float64) (*Netz, []NetzQuelle, e
 		for j, p := range k.Punkte {
 			punkte[j] = Punkt{float64(p[0]), float64(p[1])}
 		}
-		n.fuegeKante(k.A, k.B, punkte, k.Art)
+		n.fuegeKante(k.A, k.B, punkte, k.Art, k.Tempo)
 	}
 	n.baueRaster(zelleMeter)
 	return n, d.Quellen, nil

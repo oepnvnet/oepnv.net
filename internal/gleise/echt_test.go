@@ -22,7 +22,7 @@ func TestEchtesGleisnetz(t *testing.T) {
 	// Bremen Hbf → Bremen-Vegesack (rund 18 km Luftlinie, Strecke über Burg)
 	hbf, vegesack := Punkt{53.08321, 8.8136}, Punkt{53.16972, 8.62997}
 	beginn = time.Now()
-	weg, laenge, ok := n.Weg(n.Fange(hbf, 250, 6), n.Fange(vegesack, 250, 6), 1.5*Meter(hbf, vegesack), 2)
+	weg, laenge, _, ok := n.Weg(n.Fange(hbf, 250, 6), n.Fange(vegesack, 250, 6), 1.5*Meter(hbf, vegesack), 2)
 	if !ok {
 		t.Fatal("kein Weg Bremen Hbf → Vegesack")
 	}
@@ -74,8 +74,8 @@ func TestNetzSpeichern(t *testing.T) {
 		t.Fatalf("zurück: %v, %d/%d Kanten", err, len(m.Kanten), len(n.Kanten))
 	}
 	hbf, vegesack := Punkt{53.08321, 8.8136}, Punkt{53.16972, 8.62997}
-	_, l1, _ := n.Weg(n.Fange(hbf, 250, 6), n.Fange(vegesack, 250, 6), 30000, 2)
-	_, l2, _ := m.Weg(m.Fange(hbf, 250, 6), m.Fange(vegesack, 250, 6), 30000, 2)
+	_, l1, _, _ := n.Weg(n.Fange(hbf, 250, 6), n.Fange(vegesack, 250, 6), 30000, 2)
+	_, l2, _, _ := m.Weg(m.Fange(hbf, 250, 6), m.Fange(vegesack, 250, 6), 30000, 2)
 	if l1 == 0 || l2 < l1-5 || l2 > l1+5 {
 		t.Fatalf("Weg vorher %.0f m, nachher %.0f m", l1, l2)
 	}

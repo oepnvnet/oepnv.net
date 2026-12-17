@@ -23,6 +23,7 @@ type Punkt [2]float64
 type Kante struct {
 	A, B   int32
 	Art    uint8 // Index in Netz.Arten (Wert von railway)
+	Tempo  uint8 // km/h, siehe TempoVon
 	Meter  float64
 	Punkte []Punkt // von A nach B, beide eingeschlossen
 	kum    []float64
@@ -75,6 +76,7 @@ func LiesDateien(ctx context.Context, pfade []string, f Filter, procs int, zelle
 	type weg struct {
 		knoten []osm.NodeID
 		art    uint8
+		tempo  uint8
 	}
 	var wege []weg
 	var alle, enden []osm.NodeID
@@ -99,7 +101,7 @@ func LiesDateien(ctx context.Context, pfade []string, f Filter, procs int, zelle
 			}
 			alle = append(alle, ids...)
 			enden = append(enden, ids[0], ids[len(ids)-1])
-			wege = append(wege, weg{ids, uint8(slices.Index(f.Arten, w.Tags.Find(f.schluessel())))})
+			wege = append(wege, weg{ids, uint8(slices.Index(f.Arten, w.Tags.Find(f.schluessel()))), TempoVon(f.schluessel(), w.Tags)})
 		})
 		if err != nil {
 			return nil, err
@@ -178,7 +180,7 @@ func LiesDateien(ctx context.Context, pfade []string, f Filter, procs int, zelle
 			}
 			punkte = append(punkte, p)
 			if nutzung[i] >= 2 {
-				n.fuegeKante(knoten(start), knoten(i), punkte, w.art)
+				n.fuegeKante(knoten(start), knoten(i), punkte, w.art, w.tempo)
 				start, punkte = i, []Punkt{p}
 			}
 		}
@@ -212,11 +214,11 @@ func durchlaufe(ctx context.Context, pfad string, procs int, setze func(*osmpbf.
 	return nil
 }
 
-func (n *Netz) fuegeKante(a, b int32, punkte []Punkt, art uint8) {
+func (n *Netz) fuegeKante(a, b int32, punkte []Punkt, art, tempo uint8) {
 	if a == b && len(punkte) < 3 {
 		return
 	}
-	k := Kante{A: a, B: b, Art: art, Punkte: punkte, kum: make([]float64, len(punkte))}
+	k := Kante{A: a, B: b, Art: art, Tempo: tempo, Punkte: punkte, kum: make([]float64, len(punkte))}
 	for i := 1; i < len(punkte); i++ {
 		k.kum[i] = k.kum[i-1] + Meter(punkte[i-1], punkte[i])
 	}
