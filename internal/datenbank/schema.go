@@ -14,7 +14,8 @@ var schemaSQL string
 // Anweisungen liefert die Anweisungen des Schemas in Reihenfolge.
 func Anweisungen() []string {
 	var a []string
-	for _, teil := range strings.Split(schemaSQL, ";\n") {
+	// ohne \r: ein Checkout mit CRLF (core.autocrlf unter Windows) trennte sonst keine Anweisung (#24)
+	for _, teil := range strings.Split(strings.ReplaceAll(schemaSQL, "\r", ""), ";\n") {
 		var zeilen []string
 		for _, z := range strings.Split(teil, "\n") {
 			if t := strings.TrimSpace(z); t != "" && !strings.HasPrefix(t, "--") {
