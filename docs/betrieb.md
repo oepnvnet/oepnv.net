@@ -1764,7 +1764,9 @@ Die Geschichte von Pegelonline (die API hält nur 31 Tage) ist am 17.12.2026 ges
 28,8 MB abgelegt, 16.11. bis 17.12.2026, auf der VM unter `/daten/oepnv/umwelt-nachtrag/roh/pegelonline.nachtrag/`
 (SHA-256 des Segments `3f42c8a6…e533`). Vor dem Einschalten nach `<rohspeicher.pfad>/pegelonline.nachtrag/` des
 Stapels verschieben, der die Quelle verarbeitet. Der erste eigene Abruf holt wieder 31 Tage; liegen zwischen Sicherung
-und Einschalten mehr als 31 Tage, bleibt dazwischen eine Lücke.
+und Einschalten mehr als 31 Tage, bleibt dazwischen eine Lücke. Die Nachträge aller anderen Quellen (06.10. bis 16.12.2026, zusammen 276 MB) liegen
+daneben im selben Ordner und gehen ebenso in den Rohspeicher des Stapels; den Rest bis zum Einschalten holt ein zweiter
+`nachtrag` mit `-von 2026-12-17`.
 
 ### Zeitplan statt Intervall
 
@@ -1801,6 +1803,34 @@ WSV ([Nutzungsbedingungen](https://www.pegelonline.wsv.de/gast/nutzungsbedingung
 ([openligadb.de](https://www.openligadb.de/); eine veröffentlichte abgeleitete Datenbank bleibt ODbL, Zahlen auf einer
 Seite zu zeigen ist frei), RKI (CC BY 4.0, je Repository in `LIZENZ`), Wikidata (CC0). Alle Abrufe senden
 `abruf.nutzeragent` (Name des Projekts und Adresse des Quellcodes, keine Person).
+
+### Platz und Abrufe je Tag
+
+ClickHouse: gemessen am 17.12.2026 aus den Nachträgen (06.10. bis 16.12.2026), je Quelle einzeln zusammengeführt.
+Rohspeicher: im Betrieb nach dem Zeitplan; „gemessen“ aus den Nachträgen, „geschätzt“ aus den Größen im Verzeichnis
+des Anbieters. Zusammen rund 1,2 MB am Tag in ClickHouse und rund 20 MB am Tag im Rohspeicher, davon zwei Drittel
+DWD-ZIPs, die sich nicht weiter packen lassen. Der Nachtrag vom 17.12.2026 liegt mit 276 MB auf der VM unter
+`/daten/oepnv/umwelt-nachtrag/roh/`.
+
+| Quelle | Abrufe am Tag | Geladen am Tag | Rohspeicher am Tag | ClickHouse am Tag | Zeilen am Tag |
+|---|---|---|---|---|---|
+| `pegelonline` | 836 | rund 56 MB (gemessen: 873 MB für 31 Tage) | rund 1,9 MB | 64 KB | 76.000 |
+| `dwd_zehn_tu`, `_rr`, `_ff`, `_fx` | rund 7.200 (dreimal 2.387 Stationen) | rund 7 MB (geschätzt) | rund 7 MB | 381 KB (tu 236, rr 49, fx 51, ff 45) | 475.000 |
+| `dwd_schnee` | 2.322 je Woche, Oktober bis Mai | 4 MB (28 MB je Woche) | 4 MB | 4 KB | 5.500 |
+| `dwd_sicht` | 206 je Woche, September bis April | 2 MB (14 MB je Woche) | 2 MB | 11 KB | 4.800 |
+| `dwd_radolan` | 24 | 1,2 MB (gemessen) | 1,2 MB | 636 KB | 330.000 |
+| `dwd_warnwetter` | 1 | 35 KB | 35 KB | 47 KB | 1.600 |
+| `dwd_phaenologie` | 3 | 2 MB | nur bei Änderung, 0,1 MB | unter 1 KB | 10 |
+| `openligadb` | 4 | 1,5 MB | nur bei Änderung, 0,1 MB | 1 KB | 12 |
+| `rki` | 3 (ETag) | neu meist einmal die Woche 62 MB | im Mittel 2,6 MB (18 MB je Fassung) | 2 KB | 520 |
+| `smard` | 12 | 0,1 MB | 20 KB | unter 1 KB | 96 |
+| `destatis_gemeinden` | 1 je Woche | 1,9 MB je Woche | 1,9 MB je Quartal | 0,6 MB je Fassung | 66.000 je Fassung |
+| `rki_gisd` | 1 je Woche (ETag) | 33 MB je Fassung | 5 MB je Fassung (jährlich) | 0,2 MB je Fassung | 22.000 je Fassung |
+| `kalender` | 2 je Jahr | | | 3 KB (beim ersten Mal 1,3 MB bis heute + 400 Tage) | 1.630 |
+
+Der Umweltlauf brauchte beim ersten Mal 5 s (Kalender, 760.000 Zeilen Tageslicht, Zuordnung für 10.563 Gemeinden),
+danach schreibt er je Tag rund 1.600 Zeilen Tageslicht und den Kalender neu. Größter einzelner Datensatz ist die
+AMELAG-Tabelle des RKI mit 60 MB.
 
 ### Formen und Schlüssel
 
