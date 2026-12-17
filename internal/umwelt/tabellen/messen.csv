@@ -1,0 +1,32 @@
+# Große Messen ab 06.10.2026 (Veranstalter mit mehr als rund 50.000 Besuchern). Format: docs/betrieb.md, „Tabellen von Hand“.
+# Termine laut Messekalender messehostessen.info (Stand 28.09.2026, Angaben der Veranstalter), Spalte quelle: Seite des Veranstalters;
+# nicht jede Seite einzeln geprüft. Orte: Messegelände nach Wikidata (Frankfurt, Hannover, Friedrichshafen, München, Nürnberg, Köln, Berlin) oder
+# OpenStreetMap (Düsseldorf, Karlsruhe, Stuttgart, Essen, Erfurt). Auswahl: Fach- und Publikumsmessen mit großem Andrang; Besucherzahlen leer, keine belegt.
+# beginn, ende: erster und letzter Messetag; besucher: Angabe des Veranstalters zur letzten oder dieser Ausgabe, leer wenn keine.
+beginn,ende,name,ort,lat,lon,besucher,quelle
+2026-10-05,2026-10-07,EXPO REAL,Messe München,48.1356,11.6986,,https://exporeal.net
+2026-10-07,2026-10-11,Frankfurter Buchmesse,Messegelände Frankfurt,50.11139,8.64833,,https://www.buchmesse.de/en
+2026-10-10,2026-10-18,infa,Messegelände Hannover,52.32389,9.80278,,https://www.meine-infa.de
+2026-10-12,2026-10-16,Fakuma,Messe Friedrichshafen,47.67744,9.50634,,https://www.fakuma-messe.de/en/
+2026-10-13,2026-10-15,Chillventa,Messezentrum Nürnberg,49.41722,11.115,,https://www.chillventa.de
+2026-10-20,2026-10-23,EuroBLECH,Messegelände Hannover,52.32389,9.80278,,https://www.euroblech.com/en-gb.html
+2026-10-20,2026-10-23,glasstec,Messe Düsseldorf,51.25941,6.74603,,https://www.glasstec-online.com
+2026-10-24,2026-11-01,offerta,Messe Karlsruhe,48.98087,8.33042,,https://www.offerta.de
+2026-10-27,2026-10-29,it-sa,Messezentrum Nürnberg,49.41722,11.115,,https://www.itsa365.de/de-de/it-sa-expo-congress
+2026-10-27,2026-10-30,ORGATEC,Koelnmesse,50.94383,6.97454,,https://www.orgatec.com
+2026-10-29,2026-11-01,Reisen & Caravan,Messe Erfurt,50.95932,10.98967,,https://www.reisen-caravan.de
+2026-10-31,2026-11-08,CONSUMENTA,Messezentrum Nürnberg,49.41722,11.115,,https://www.consumenta.de
+2026-11-03,2026-11-05,ISPO Munich,Messe München,48.1356,11.6986,,https://ispo.mesago.com/muenchen/de/
+2026-11-04,2026-11-08,Bazaar Berlin,Messe Berlin,52.5039,13.2733,,https://www.bazaar-berlin.de/de
+2026-11-05,2026-11-08,ART COLOGNE,Koelnmesse,50.94383,6.97454,,https://www.artcologne.com
+2026-11-10,2026-11-12,BrauBeviale,Messezentrum Nürnberg,49.41722,11.115,,https://www.braubeviale.com
+2026-11-10,2026-11-13,electronica,Messe München,48.1356,11.6986,,https://www.electronica.de/en/
+2026-11-10,2026-11-13,EuroTier,Messegelände Hannover,52.32389,9.80278,,https://www.eurotier.com/de/
+2026-11-16,2026-11-19,MEDICA,Messe Düsseldorf,51.25941,6.74603,,https://www.medica.de
+2026-11-17,2026-11-20,Formnext,Messegelände Frankfurt,50.11139,8.64833,,https://formnext.mesago.com/frankfurt/en/
+2026-11-20,2026-11-22,Stuttgarter MesseHerbst,Messe Stuttgart,48.69404,9.19225,,https://www.messe-stuttgart.de
+2026-11-24,2026-11-26,SPS,Messezentrum Nürnberg,49.41722,11.115,,https://www.sps-nuernberg.de
+2026-11-25,2026-11-29,HEIM+HANDWERK,Messe München,48.1356,11.6986,,https://www.heim-handwerk.de/en/
+2026-11-26,2026-11-29,BOOT & FUN BERLIN,Messe Berlin,52.5039,13.2733,,https://www.boot-berlin.de
+2026-11-27,2026-12-06,ESSEN MOTOR SHOW,Messe Essen,51.42719,6.99234,,https://www.essen-motorshow.de/automobilmesse/
+2026-12-01,2026-12-03,VALVE WORLD EXPO,Messe Düsseldorf,51.25941,6.74603,,https://www.valveworldexpo.de

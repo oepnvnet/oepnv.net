@@ -1,0 +1,14 @@
+# Vorlesungszeiten der großen Hochschulen im Wintersemester 2026/27. Format: docs/betrieb.md, „Tabellen von Hand“.
+# Unvollständig: fünf große Hochschulen (Stand 17.12.2026); weitere folgen. Studierende leer, keine Zahl belegt. Orte: Hauptsitz nach Wikidata.
+# TUM: Weihnachtspause auf der Seite nicht genannt. Hamburg: Termine von Instituts- und Fakultätsseiten, die zentrale Seite war nicht erreichbar.
+# art: vorlesungszeit oder vorlesungsfrei (Pause innerhalb der Vorlesungszeit); studierende: Angabe der Hochschule.
+hochschule,ort,lat,lon,studierende,art,beginn,ende,quelle
+Ludwig-Maximilians-Universität München,München,48.15083,11.58028,,vorlesungszeit,2026-10-12,2027-02-05,https://www.lmu.de/de/workspace-fuer-studierende/1x1-des-studiums/vorlesungszeiten/
+Ludwig-Maximilians-Universität München,München,48.15083,11.58028,,vorlesungsfrei,2026-12-24,2027-01-06,https://www.lmu.de/de/workspace-fuer-studierende/1x1-des-studiums/vorlesungszeiten/
+Technische Universität München,München,48.14806,11.56806,,vorlesungszeit,2026-10-12,2027-02-05,https://api.srv.nat.tum.de/ui/de/cor/semester/
+Freie Universität Berlin,Berlin,52.45432,13.29348,,vorlesungszeit,2026-10-12,2027-02-13,https://www.fu-berlin.de/studium/beratung/kalender/2026wise/index.html
+Freie Universität Berlin,Berlin,52.45432,13.29348,,vorlesungsfrei,2026-12-21,2027-01-02,https://www.fu-berlin.de/studium/beratung/kalender/2026wise/index.html
+Universität Hamburg,Hamburg,53.56565,9.98478,,vorlesungszeit,2026-10-12,2027-01-30,https://www.slm.uni-hamburg.de/romanistik/studium/vorlesungsverzeichnisse.html
+Universität Hamburg,Hamburg,53.56565,9.98478,,vorlesungsfrei,2026-12-19,2027-01-03,https://www.slm.uni-hamburg.de/romanistik/studium/vorlesungsverzeichnisse.html
+Universität zu Köln,Köln,50.92806,6.92861,,vorlesungszeit,2026-10-12,2027-02-05,https://studierende.uni-koeln.de/studienorganisation/termine/index_ger.html
+Universität zu Köln,Köln,50.92806,6.92861,,vorlesungsfrei,2026-12-23,2027-01-06,https://studierende.uni-koeln.de/studienorganisation/termine/index_ger.html
