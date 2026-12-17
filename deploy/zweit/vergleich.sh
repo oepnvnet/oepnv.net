@@ -262,13 +262,17 @@ roh() {
     args_l+=(-v "$QUELLE_DATEN/roh/$q:/daten/roh/$q:ro")
     args_z+=(-v "$ZWEIT_DATEN/daten/roh/$q:/daten/roh/$q:ro")
   done
-  bericht() { docker run --rm --network none --read-only --cap-drop ALL --cpus 1 --memory 1g "$@" \
+  bericht() { docker run --rm --network none --read-only --cap-drop ALL --cpus 1 --memory 2g "$@" \
     -v "$ZWEIT_REPO/deploy/zweit/fahrtenschreiber.toml:/konfig/fahrtenschreiber.toml:ro" \
     -v "$QUELLE_DATEN/woerterbuecher:/daten/woerterbuecher:ro" \
     oepnv-zweit:aktuell rohbericht -konfig /konfig/fahrtenschreiber.toml -von "$tag" -bis "$tag" \
     | awk -F'|' 'NR>2 {gsub(/ /, "", $2); gsub(/ /, "", $5); gsub(/ /, "", $7); print $2 "\t" $5 "\t" $7}'; }
-  bericht "${args_l[@]}" | LC_ALL=C sort > "$ordner/r.live"
-  bericht "${args_z[@]}" | LC_ALL=C sort > "$ordner/r.zweit"
+  # die NeTEx-Datei braucht beim Lesen rund 1,1 GiB; misslingt ein Bericht, steht das als Zeile da
+  if ! { bericht "${args_l[@]}" | LC_ALL=C sort > "$ordner/r.live"; } || ! { bericht "${args_z[@]}" | LC_ALL=C sort > "$ordner/r.zweit"; }; then
+    printf 'roh	rohbericht	-	-	-	fehler
+' >> "$zusammenfassung"
+    return
+  fi
   LC_ALL=C join -t $'\t' -a1 -a2 -e 0 -o '0,1.2,1.3,2.2,2.3' "$ordner/r.live" "$ordner/r.zweit" | awk -F'\t' 'BEGIN{OFS="\t"}
     { d = ($2 > 0) ? ($4 - $2) / $2 : 1; if (d < 0) d = -d
       print "roh", "Antworten (Fehler live " $3 ", zweit " $5 ")", $1, $2, $4, ((d <= 0.02 && $2 > 0) ? "gleich" : "verschieden") }' >> "$zusammenfassung"
