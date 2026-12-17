@@ -3,6 +3,63 @@
 Fortlaufendes Protokoll der Entscheidungen des Maintainers, neueste oben. Jede
 Entscheidung nennt Datum, Frage, Wahl und Begründung.
 
+## 17.12.2026 · Umweltdaten aufzeichnen
+
+Anlass: Verspätungen sollen später mit Wetter, Wasser, Kalender, Ereignissen und Gesundheit verglichen werden. Auswahl
+und Bedingungen der Quellen aus der Recherche vom 17.12.2026; Vorgaben des Betreibers: offene Quellen zuerst, Quellen
+mit Schlüssel erlaubt (registriert der Betreiber), Tabellen von Hand mit Quelle je Zeile, RKI-Daten aufzeichnen, aber
+nicht zeigen, Berliner Versammlungen nicht.
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E60 | Formen statt Tabellen je Quelle | Punktreihe, Flächenreihe, Tageskalender, Ereignis, Profil, dazu Orte, Zuordnung je Gemeinde und Herkunft; Ort über AGS-Präfix oder Koordinaten, Zeit als Beginn in UTC und Dauer, Tage als Kalendertag | jede neue Quelle passt ohne neue Tabelle und ohne neue Abfrage an die Fakten; eine Abfrage je Form genügt |
+| E61 | Alles aus | jede Umweltquelle und der Umweltlauf sind per Vorgabe aus; nichts schreibt in `ankunft*` | der Vergleichstag 18.12.2026 und der laufende Stapel bleiben unberührt, der Betreiber schaltet je Quelle ein |
+| E62 | Nachtrag in eigenem Ordner | `nachtrag` schreibt nach `<quelle>.nachtrag`, der Verarbeiter liest ihn als eigene Quelle mit dem Parser der Quelle | der Rohspeicher hat keine Sperre zwischen zwei Schreibern; so gibt es keinen Streit mit dem Sammler und keine Reihenfolge (vor oder nach dem Einschalten) |
+| E63 | Zeitplan | `uhrzeiten`, `wochentage`, `monate` je Quelle; nach einem Neustart erst zur nächsten Uhrzeit | „now“ des DWD hält nur den laufenden UTC-Tag, Abrufe müssen kurz vor Mitternacht liegen; ein Intervall von einer Woche hätte nach jedem Ausrollen 2.321 Dateien neu geholt |
+| E64 | Pegelonline | täglich zwei Tage je Zeitreihe, beim ersten Mal 31 Tage; nur Werte auf dem 15-Minuten-Raster schreiben; die 31 Tage am 17.12.2026 gesichert | die API hält 31 Tage; 226 von 739 Wasserständen kommen minütlich, das 15-Minuten-Raster genügt für Tage und Stunden und spart vier Fünftel der Zeilen |
+| E65 | RADOLAN | Binärformat aus `CDC/grids_germany/hourly/radolan/recent/bin` (je Stunde rund 35 KB) statt HDF5; nur Zellen mit Halt und über 0 mm, je Stunde zwei Summenzeilen | das Binärformat liest Go ohne Bibliothek; das Archiv „recent“ ist rund 25 Minuten nach der Stunde da und reicht bis Januar 2025, Live und Nachtrag sind dieselbe Quelle |
+| E66 | Zuordnung je Gemeinde | nächster Messort je Gemeinde (Mitte ihrer Halte), RADOLAN je Halt über die Rasterzelle in SQL | 10.500 Gemeinden statt 460.000 Halten; Wetterstationen liegen 15 bis 40 km auseinander, feiner als die Gemeinde wird es nicht; Regen auf 1 km braucht den Halt und kostet als Ausdruck keine Zeile |
+| E67 | Kalender und Tageslicht gerechnet | Merkmale bundesweit und je Land, Feiertage und Ferien aus der OpenHolidays API wie die Fakten, Tageslicht je Kreis (Sonnenaufgangsgleichung, auf zwei Minuten am NOAA-Rechner geprüft) | keine Abrufe außer zwei je Jahr; die Sonne verschiebt sich innerhalb eines Kreises um höchstens wenige Minuten, je Gemeinde wären es 15-mal so viele Zeilen |
+| E68 | Gesundheit nicht öffentlich | `umwelt_quelle.oeffentlich = 0` für `rki` | Entscheidung des Betreibers vom 17.12.2026: erst zeigen, wenn er das Ergebnis über eine Saison gesehen hat |
+## 17.12.2026 · Statusseite und Härtung der VM
+
+Anlass: öffentliche Statusseite unter status.oepnv.net (Entscheidung von Linus: öffentlich, ohne Mail und Push) und
+Härtung der VM vor dem Wechsel auf den zweiten Stapel.
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E50 | Quelle der Statusseite | nur Prometheus, gelesen von einem eigenen Go-Dienst im Takt (30 s, Verlauf 5 min); Besucher lösen keine Abfrage aus | die Seite muss stehen, wenn oepnv.net ausfällt; Prometheus darf von außen nicht belastbar sein. Kosten: 0,0008 Kerne, 6 MiB, 45 ms Abfragezeit je 30 s |
+| E51 | Ob die Seite antwortet | Blackbox-Exporter ruft https://oepnv.net/ alle 30 s über den ganzen Weg der Besucher ab; Kennung mit „monitor“, zählt nicht als Besucher | `up` der Auskunft sagt nur, dass ihr interner Port antwortet, nicht ob ein Besucher die Seite bekommt |
+| E52 | Wann eine Quelle gestört ist | aus ihrem üblichen Abstand (sechsmal der Median des Alters über 7 Tage, mindestens 10 min, seltene Quellen 26 h) statt einer Liste je Quelle | die Abstände stehen in der Konfiguration des jeweiligen Stapels; aus den Messwerten gilt die Grenze für beide Stapel, ohne eine Datei des Stapels einzubinden |
+| E53 | Störungen | aus den Proben abgeleitet (erste gestörte bis erste gute), keine Texte von Hand | Linus: keine handgeschriebenen Störungstexte nötig |
+| E54 | Seite | Svelte mit `@oepnvnet/style` im Server-Repo neben dem Dienst, ein Abbild für beides | Seite und JSON ändern sich zusammen; kein Release des Frontends nötig, und die Seite hängt nicht an dessen Auslieferung |
+| E55 | Ports 8083 und 8090 | Firewall in `DOCKER-USER` (umgelenkte Verbindungen nur aus `wt0`) statt anderer Bindungen in Compose | eine andere Bindung hieße, die Container des Eingangs und der laufenden Auskunft neu zu erstellen; der Notweg über 8083 aus `wt0` bleibt so erhalten. Die Compose-Dateien des Eingangs binden 8090 künftig an 127.0.0.1 |
+| E56 | Eingang von außen | auf eth0 neue TCP-Verbindungen nur für SSH, UDP offen | nichts anderes muss von dort erreichbar sein; NetBird braucht UDP |
+| E57 | Wechsel mit Rückweg | jede Regel kommt mit einem Zeitgeber, der sie nach 60 s herausnimmt, wenn die Prüfung von außen nicht gelingt | Regeln am Weg der Besucher dürfen ihn nie länger als eine Minute stören, auch wenn die SSH-Verbindung abreißt |
+| E58 | Container des Eingangs | nicht neu erstellt; Digest, no-new-privileges und Protokollgrenze stehen in Compose und gelten beim Wechsel auf nginx | ein neuer Container trennt laufende Verbindungen des NetBird-Proxys |
+| E59 | root per SSH, Neustart, Docker-Updates | offen (#58, #59, #60) | brauchen Linus oder ein Fenster |
+## 17.12.2026 · Echtzeit eines anderen Laufs
+
+Anlass: Ulm zeigte rund 40 % Pünktlichkeit. Ursache im Feed: DELFI meldet für SWU Ulm nach dem Ende einer Fahrt die
+Zeiten des nächsten Laufs unter derselben trip_id; die Verspätung entsprach dem Takt (Linie 4: werktags 20, sonntags
+29 Minuten, seit mindestens 25.11.2026).
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E69 | Erkennen statt Quelle sperren | ein Abruf, der einen Halt vor dem zuletzt passierten mehr als 5 Minuten später meldet, und alle späteren Abrufe der Fahrt zählen nicht | die Angaben bis dahin stimmen; eine gesperrte Quelle hätte Ulm ganz ohne Echtzeit gelassen. Dasselbe Muster zeigen die Ringbahn in Berlin und spät nachgeschickte Abrufe anderer Feeds |
+| E70 | Grenzen | passiert erst 5 Minuten nach der gemeldeten Zeit, Widerspruch ab 5 Minuten | mit 2 Minuten Nachlauf strich die Regel bei der S-Bahn Berlin verfeinerte Prognosen (Zug lief später als eine Prognose, die vier Minuten zurücklag); ein anderer Lauf liegt einen Takt (10 bis 30 Minuten) daneben |
+| E71 | Ort | in `Zeitleiste.Lage`, nicht im Verarbeiter | wirkt gleich für Fakten, Tafel, Karte und Reise und für alte Tage aus den Tagesdateien, ohne die Rohdaten oder ClickHouse umzuschreiben |
+
+## 17.12.2026 · Reise: Abschnitte und unbekannter Ausgang
+
+Anlass: Fahrten ohne Echtzeit zählten in `/reise/zeiten` als pünktlich, weil der Reisende dort das Soll erlebt. Auf
+der Aufnahme (13.11. bis 15.12.2026, 7 bis 9 Uhr) traf das Kassel Hbf → Göttingen bei 129 von 144 Fahrten.
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E48 | Ohne Echtzeit | eine Reise, in der ein gefahrenes Verkehrsmittel keine Echtzeit hatte, hat keinen Ausgang (`ist_min` null) und trägt `ohne_echtzeit`; sie zählt weder als pünktlich noch als nicht angekommen | ein Soll ist keine Beobachtung; eine Teilschätzung („mindestens so spät“) wäre für die Seite nicht von einer Messung zu unterscheiden |
+| E49 | Abschnitte | Fahrten des Plans mit Soll und Endstand der Echtzeit, auch nach einem Riss; Halte mit dem Namen der Station; `riss` ist der geplante Ausstieg der zuletzt gefahrenen Fahrt | die Seite zählt je Abschnitt und Umstieg über die Tage, dafür muss jede Fahrt dieselbe Kette zeigen, egal wo sie riss |
+
 ## 17.12.2026 · Nächtlicher Lauf des Sammlers nach Gewinn
 
 Anlass: Baseline vom 17.12.2026. Der nächtliche Lauf hielt jede Nacht ab 02:30 UTC 1,5 bis 2,5 Stunden einen Kern voll;

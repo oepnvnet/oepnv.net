@@ -5,12 +5,14 @@
 name: oepnv-proxy
 services:
   proxy:
-    image: ${PROXY_IMAGE:-caddy:2.10-alpine}
+    # dasselbe Abbild, mit dem der Eingang seit dem 16.12.2026 läuft, über den Digest
+    image: ${PROXY_IMAGE:-caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d}
     restart: unless-stopped
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
     ports:
-      - "${PROXY_ADRESSE:-0.0.0.0:8090}:80"
+      # nur für Prüfungen auf der VM; die Besucher kommen über die Umlenkung in oepnv-proxy-eingang.service
+      - "${PROXY_ADRESSE:-127.0.0.1:8090}:80"
     networks:
       default:
         ipv4_address: ${PROXY_IP:-172.31.90.2}
@@ -21,8 +23,14 @@ services:
       - /data
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
     cpus: 1
     mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
 
 networks:
   # feste Adresse, weil die Umlenkung in oepnv-proxy-eingang.service sie nennt

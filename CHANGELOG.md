@@ -10,6 +10,64 @@ in Konfiguration, Datenformat oder API.
   Kölleda. Die Reise findet Halte auch über ihre Gemeinde: „Stuttgart Hbf“ und „Stuttgart“ führen zum Stuttgarter
   Hauptbahnhof, den der VVS nur „Hauptbahnhof“ nennt, statt zu „Stadtwerke Stuttgart“.
 
+## 0.6.0 (17.12.2026)
+
+- `POST /muster/gleiswechsel`, `/muster/ursachen` und `/muster/entstehung` nehmen `stunden` (1 bis 48) wie Erkunden:
+  die letzten Stunden bis jetzt statt ganzer Tage. Gleiswechsel nennt dann je Stunde den Tag. Andere Muster lehnen
+  `stunden` mit einer Meldung ab (#48).
+
+## 0.5.4 (17.12.2026)
+
+- Echtzeit: Angaben eines anderen Laufs unter derselben Fahrt zählen nicht mehr. Der DELFI-Feed meldet für SWU Ulm nach
+  dem Ende einer Fahrt die Zeiten des nächsten Laufs unter derselben trip_id; Ulm zeigte darum rund 40 % Pünktlichkeit
+  (Linie 4 immer einen Takt „zu spät“). Auf der Aufnahme vom 14.12.2026: SWU 37 → 79 %, ganz Deutschland 91,1 →
+  91,8 %. Gilt für Fakten, Tafel, Karte und Reise; schon geschriebene Fakten ändern sich mit `fakten-neu`.
+  `auskunft.reise_zeiten_stand` steht auf 4.
+
+## 0.5.3 (17.12.2026)
+
+- Die Pünktlichkeit einer Frage (Editor, Vorschaubilder, Teilen) wartet wie jede andere Abfrage bis zu
+  `editor.warten` auf einen freien Platz, statt sofort 503 „zu viele Abfragen“ zu melden. Mit zwei Plätzen belegten
+  die Orte eines Vorschaubilds beide und die Pünktlichkeit daneben scheiterte (#45, der Test schlug in CI zeitweise fehl).
+
+## 0.5.2 (17.12.2026)
+
+- Umweltdaten: neue Quellen für Pegelonline, DWD-Stationen im 10-Minuten-Takt, Schneehöhe, Radarniederschlag
+  (RADOLAN), WarnWetter-Meldungen, Laubfall, Fußballspiele (OpenLigaDB mit Stadien aus Wikidata) und RKI (Abwasser,
+  Grippe, Atemwegserkrankungen), alle per Vorgabe aus. Neue Tabellen `umwelt_*` in wenigen Formen (Punktreihe,
+  Flächenreihe, Tageskalender, Ereignis, Profil) mit Bezug über AGS und Zeit; Umweltlauf im Verarbeiter
+  (`umwelt.aktiv`) mit Kalender, Tageslicht je Kreis, nächstem Messort je Gemeinde und Tabellen von Hand (Streiks,
+  Messen, Konzerte, Semester). Beschreibung: `docs/betrieb.md`, „Umweltdaten“.
+- Neuer Befehl `nachtrag`: holt die Geschichte einer Quelle einmalig und gedrosselt nach `<quelle>.nachtrag`.
+- Quellen können nach festen Uhrzeiten laufen (`uhrzeiten`, `wochentage`, `monate`); neue Arten `zeitreihe` und
+  `pegelonline`; eine `vorlage` holt Adressen ohne `{schluessel}` einmal je Takt.
+- Der Verarbeiter liest weitere Rohspeicher nur lesend (`verarbeiter.weitere_rohspeicher`); der zweite Stapel bindet
+  dafür seinen eigenen unter `/daten/eigen` ein.
+
+## 0.5.1 (17.12.2026)
+
+- Vorschaubilder (`/vorschau.png`, `/vorschau/ort/…`, `/teilen/{z}/vorschau.png`) und Teilen-Seiten scheiterten
+  zeitweise mit 503 „zu viele Abfragen“, obwohl Plätze frei waren: Die Pünktlichkeit belegte einen zweiten Platz,
+  während der äußere schon einen hielt. Jetzt belegen beide Abfragen nur ihre eigenen Plätze (#45).
+
+## 0.5.0 (17.12.2026)
+
+- Öffentliche Statusseite unter status.oepnv.net (`cmd/statusseite`, `deploy/status`): ob die Seite antwortet, ob die
+  Quellen ankommen, ob die Verarbeitung nachkommt und ob die Zahlen aktuell sind, je Teil 90 Tage als Reihe von Tagen
+  und die Störungen daraus; `GET /status.json` mit demselben Stand. Liest nur Prometheus, im Takt, nie je Besucher.
+- Überwachung: Blackbox-Exporter ruft https://oepnv.net/ alle 30 s von außen ab (Job `seite`).
+- Härtung der VM (`deploy/vm`): Firewall für die Ports 8083 und 8090 mit einem Rückweg, der von selbst greift; SSH ohne
+  X11 und mit weniger Versuchen; Journal höchstens 500 MB; next, cAdvisor und Beszel ohne neue Rechte.
+- next.oepnv.net setzt `%%KANON%%` und `%%BILD%%` der neuen Oberfläche.
+
+## 0.4.0 (17.12.2026)
+
+- `/reise/zeiten`: Jede Fahrt nennt die Fahrten ihres Plans als `abschnitte` (Linie, Von, Nach, Soll und Ist, Ausfall)
+  und mit `gerissen` den Halt `riss`, an dem der Plan riss; die Seite kann eine Verbindung mit Umstieg so Schritt für
+  Schritt zeigen. Fuhr der Reisende mit einem Verkehrsmittel ohne Echtzeit, ist der Ausgang unbekannt
+  (`ohne_echtzeit: true`, `ist_min: null`) statt pünktlich. `auskunft.reise_zeiten_stand` steht auf 3; gespeicherte
+  Ergebnisse werden neu gerechnet.
+
 ## 0.3.28 (17.12.2026)
 
 - `/karte/anschluesse`: `haeufig` und `wacklig` stehen bei gleicher Anfrage in gleicher Reihenfolge; Gleichstände

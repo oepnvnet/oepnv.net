@@ -1,0 +1,48 @@
+# Statusseite von oepnv.net (status.oepnv.net): ein kleiner Dienst, der Prometheus (deploy/monitoring) in festen
+# Abständen fragt und die Seite samt /status.json liefert. Eigenes Compose-Projekt in /opt/oepnv-status; ausrollen.sh
+# und zurueck.sh. Er hängt nur an Prometheus und am eigenen Container, nicht an der öffentlichen Seite.
+#
+# Weg: der Eingang (Caddy, deploy/proxy) erreicht ihn über das Netz oepnv-proxy_default unter oepnv-status:8080; dort
+# erreicht er selbst Prometheus unter oepnv-prometheus:9090. Kein Port auf der VM.
+name: oepnv-status
+
+services:
+  status:
+    # von ausrollen.sh gebaut und gesetzt (.env): das Abbild über seine ID (sha256:…), wie ein Digest unveränderlich
+    image: ${STATUS_ABBILD:?STATUS_ABBILD in .env setzen (ausrollen.sh)}
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      STATUS_PROMETHEUS: http://oepnv-prometheus:9090
+      # Label stack des Stapels hinter oepnv.net; beim Wechsel auf den zweiten Stapel "zweit"
+      STATUS_STAPEL: ${STATUS_STAPEL:-live}
+      STATUS_ADRESSE: ":8080"
+      GOMEMLIMIT: 48MiB
+    read_only: true
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "/statusseite", "-pruefe"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    cpus: 0.25
+    mem_limit: 64m
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    networks:
+      eingang:
+        ipv4_address: 172.31.90.14
+        aliases: [oepnv-status]
+
+networks:
+  # Netz des Eingangs (deploy/proxy); feste Adresse, damit sie nie mit der des Eingangs (172.31.90.2) zusammenfällt
+  eingang:
+    name: oepnv-proxy_default
+    external: true

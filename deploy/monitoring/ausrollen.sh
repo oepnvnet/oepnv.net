@@ -12,7 +12,7 @@ set -euo pipefail
 if [ "${1:-}" != "--auf-der-vm" ]; then
   cd "$(dirname "$0")"
   ziel=${ZIEL:-oepnv}
-  tar -cf - compose.yml prometheus grafana ausrollen.sh zurueck.sh |
+  tar -cf - compose.yml prometheus grafana blackbox ausrollen.sh zurueck.sh |
     ssh "$ziel" 'set -e; d=$(mktemp -d); tar -xf - -C "$d"; sudo bash "$d/ausrollen.sh" --auf-der-vm; rc=$?; rm -rf "$d"; exit $rc'
   exit $?
 fi
@@ -40,14 +40,16 @@ cd "$ordner"
 if [ -f compose.yml ]; then
   rm -rf vorher && mkdir vorher
   cp -a compose.yml prometheus grafana vorher/
+  if [ -d blackbox ]; then cp -a blackbox vorher/; fi
 fi
 # Ordner, die in Container eingebunden sind, nur leeren und füllen, nie ersetzen: ein Container behielte sonst den
 # gelöschten alten Ordner. Deshalb bindet compose.yml nur ganze Ordner ein, nie einen Unterordner.
 ersetze_inhalt() { install -d "$2" && find "$2" -mindepth 1 -delete && cp -a "$1/." "$2/"; }
 ersetze_inhalt "$neu/prometheus" prometheus
 ersetze_inhalt "$neu/grafana" grafana
+ersetze_inhalt "$neu/blackbox" blackbox
 cp "$neu/compose.yml" "$neu/ausrollen.sh" "$neu/zurueck.sh" .
-chmod -R go-w . && chmod -R a+rX prometheus grafana
+chmod -R go-w . && chmod -R a+rX prometheus grafana blackbox
 
 docker compose config -q
 docker compose pull -q
@@ -74,7 +76,7 @@ for dienst in prometheus grafana; do
 done
 # geänderte Ziele ohne Neustart übernehmen; erst wenn Prometheus läuft, ein frisch gestarteter endete sonst am Signal
 docker compose kill -s HUP prometheus >/dev/null
-for dienst in node-exporter cadvisor; do
+for dienst in node-exporter cadvisor blackbox; do
   [ "$(docker inspect -f '{{.State.Running}}' "$(docker compose ps -q "$dienst")" 2>/dev/null)" = true ] ||
     fehler "$dienst läuft nicht: docker compose -f $ordner/compose.yml logs $dienst"
 done

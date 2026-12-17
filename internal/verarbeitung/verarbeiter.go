@@ -100,12 +100,40 @@ func (v *Verarbeiter) aendere(q string, f func(s *QuellenStand)) {
 	v.mu.Unlock()
 }
 
-// Quellen liefert alle Quellen aus den Einstellungen, für die es Rohdaten gibt.
+// NachtragEndung kennzeichnet den Ordner, in den der Befehl nachtrag die Geschichte einer Quelle legt. Der Verarbeiter
+// liest ihn wie eine eigene Quelle mit eigenem Stand und dem Parser der Quelle; die Zeilen tragen den Namen der Quelle.
+const NachtragEndung = ".nachtrag"
+
+// basis liefert den Namen der Quelle zu einem Ordner (ohne NachtragEndung).
+func basis(q string) string { return strings.TrimSuffix(q, NachtragEndung) }
+
+// wurzeln liefert rohspeicher.pfad und danach verarbeiter.weitere_rohspeicher.
+func (v *Verarbeiter) wurzeln() []string {
+	return append([]string{v.e.Rohspeicher.Pfad}, v.e.Verarbeiter.WeitereRohspeicher...)
+}
+
+// wurzel liefert die erste Wurzel, die den Ordner q hat (sonst rohspeicher.pfad).
+func (v *Verarbeiter) wurzel(q string) string {
+	for _, w := range v.wurzeln() {
+		if info, err := os.Stat(filepath.Join(w, q)); err == nil && info.IsDir() {
+			return w
+		}
+	}
+	return v.e.Rohspeicher.Pfad
+}
+
+// Quellen liefert alle Quellen aus den Einstellungen, für die es Rohdaten gibt, in irgendeiner Wurzel, und ihre
+// Nachträge.
 func (v *Verarbeiter) Quellen() []string {
 	var q []string
 	for _, n := range v.e.QuellenNamen() {
-		if info, err := os.Stat(filepath.Join(v.e.Rohspeicher.Pfad, n)); err == nil && info.IsDir() {
-			q = append(q, n)
+		for _, ordner := range []string{n, n + NachtragEndung} {
+			for _, w := range v.wurzeln() {
+				if info, err := os.Stat(filepath.Join(w, ordner)); err == nil && info.IsDir() {
+					q = append(q, ordner)
+					break
+				}
+			}
 		}
 	}
 	return q
@@ -187,10 +215,13 @@ type zustand struct {
 }
 
 func (v *Verarbeiter) neuerZustand(q string) *zustand {
-	format := v.e.Quellen[q].Format
+	format := v.e.Quellen[basis(q)].Format
 	p := parserFuer(format)
+	if a, ok := p.(umweltParser); ok {
+		a.setzeUmwelt(v.umweltKontext())
+	}
 	m := v.metriken.fuer(q)
-	return &zustand{quelle: q, format: format, parser: p, gross: v.e.Quellen[q].Gross, m: m, buendel: &buendel{ziel: v.ziel, max: v.e.Verarbeiter.Buendelgroesse, zeilen: datenbank.Zeilen{}, m: m}}
+	return &zustand{quelle: q, format: format, parser: p, gross: v.e.Quellen[basis(q)].Gross, m: m, buendel: &buendel{ziel: v.ziel, max: v.e.Verarbeiter.Buendelgroesse, zeilen: datenbank.Zeilen{}, m: m}}
 }
 
 // parserFuer liefert einen frischen Parser für ein Format; nil bei leerem Format.
@@ -216,6 +247,20 @@ func parserFuer(format string) Parser {
 		return NeuNeTEx()
 	case "dokument":
 		return NeuDokument()
+	case "pegelonline":
+		return NeuPegelonline()
+	case "dwd-klima":
+		return NeuDWDKlima()
+	case "radolan":
+		return NeuRadolan()
+	case "warnwetter":
+		return NeuWarnWetter()
+	case "phaenologie":
+		return NeuPhaenologie()
+	case "openligadb":
+		return NeuOpenLigaDB()
+	case "rki":
+		return NeuRKI()
 	}
 	return nil
 }
@@ -245,7 +290,7 @@ func (v *Verarbeiter) durchlauf(ctx context.Context, z *zustand) error {
 	}
 	for ctx.Err() == nil {
 		if z.leser == nil {
-			pfad := rohspeicher.SegmentPfad(v.e.Rohspeicher.Pfad, z.quelle, z.tag)
+			pfad := rohspeicher.SegmentPfad(v.wurzel(z.quelle), z.quelle, z.tag)
 			l, err := rohspeicher.OeffneSegment(pfad, v.dek)
 			if errors.Is(err, fs.ErrNotExist) {
 				if naechster, ok := v.naechsterTag(z.quelle, z.tag); ok {
@@ -384,7 +429,7 @@ func (v *Verarbeiter) ladeStand(ctx context.Context, z *zustand) error {
 
 // naechsterTag liefert den ersten Segmenttag nach tag (oder den ersten überhaupt bei Nullzeit).
 func (v *Verarbeiter) naechsterTag(q string, tag time.Time) (time.Time, bool) {
-	pfade, _ := filepath.Glob(filepath.Join(v.e.Rohspeicher.Pfad, q, "*", "*.seg"))
+	pfade, _ := filepath.Glob(filepath.Join(v.wurzel(q), q, "*", "*.seg"))
 	var tage []string
 	for _, p := range pfade {
 		tage = append(tage, strings.TrimSuffix(filepath.Base(p), ".seg"))
@@ -458,7 +503,7 @@ func (v *Verarbeiter) waerme(z *zustand) {
 	for _, g := range z.aufwaerm {
 		d := g.d
 		d.Inhalt = rohspeicher.Verbinde(g.teile)
-		z.parser.Verarbeite(Kontext{Quelle: z.quelle, Datensatz: d, Zone: v.zone, Verlaeufe: v.e.Quellen[z.quelle].Verlaeufe}, verwerfen{})
+		z.parser.Verarbeite(Kontext{Quelle: basis(z.quelle), Datensatz: d, Zone: v.zone, Verlaeufe: v.e.Quellen[basis(z.quelle)].Verlaeufe}, verwerfen{})
 	}
 	z.aufwaerm, z.aufwaermG = nil, 0
 }
@@ -489,7 +534,7 @@ func (v *Verarbeiter) verarbeite(ctx context.Context, z *zustand, d rohspeicher.
 	}
 	z.letzte = d.Zeit
 	if z.parser != nil && d.Art == rohspeicher.ArtAntwort {
-		if err := z.parser.Verarbeite(Kontext{Quelle: z.quelle, Datensatz: d, Zone: v.zone, Verlaeufe: v.e.Quellen[z.quelle].Verlaeufe}, z.buendel); err != nil {
+		if err := z.parser.Verarbeite(Kontext{Quelle: basis(z.quelle), Datensatz: d, Zone: v.zone, Verlaeufe: v.e.Quellen[basis(z.quelle)].Verlaeufe}, z.buendel); err != nil {
 			if z.buendel.fehler != nil {
 				return z.buendel.fehler // Schreibfehler: nicht in die Quarantäne, später erneut
 			}

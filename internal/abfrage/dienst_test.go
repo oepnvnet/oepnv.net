@@ -103,7 +103,7 @@ func TestDienstOhneDaten(t *testing.T) {
 
 func TestDienstBelegt(t *testing.T) {
 	e := einstellungen.Vorgaben().Editor
-	e.Gleichzeitig, e.Zwischenspeicher = 1, 0
+	e.Gleichzeitig, e.Zwischenspeicher, e.Warten = 1, 0, einstellungen.Dauer(50*time.Millisecond) // nach editor.warten: belegt
 	v, _ := LadeVerzeichnis(e, vorgabeGattungen)
 	l := &testLeser{zeilen: &testZeilen{daten: [][]any{{f64(1), uint64(1), uint64(1)}}}, warte: make(chan struct{})}
 	d := NeuerDienst(v, l, e)
