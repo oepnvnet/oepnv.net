@@ -5,6 +5,14 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Die Auskunft legt den vorbereiteten Fahrplan neben die Tagesdateien (`auskunft.tag_dateien`) und liest ihn nach einem
+  Neustart von dort, solange ClickHouse dieselbe Version nennt: 2,2 s statt 17 bis 23 s, ohne die Abfrage über
+  4,6 GiB. Fahrten findet die Auskunft über ihre trip_id jetzt in einer sortierten Liste statt einer Map (86 MiB
+  weniger: 14 statt 100 MiB).
+- Neu: `GET /bereit` antwortet erst mit 200, wenn Fahrplan und die Echtzeit für „jetzt“ geladen sind. Damit kann ein
+  vorgeschalteter Proxy eine neue Auskunft erst dann bedienen lassen; der Ablauf für ein Aktualisieren ohne
+  Unterbrechung steht in `docs/betrieb.md`.
+
 ## 0.3.14 (17.12.2026)
 
 - Neue Einstellung `status.profil` (Vorgabe aus): schaltet `/debug/pprof/` auf der Statusadresse des Sammlers ein, wie

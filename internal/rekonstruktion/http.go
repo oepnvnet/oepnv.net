@@ -84,6 +84,7 @@ func (a *Auskunft) Handler() http.Handler {
 		schreibeJSON(w, status, z)
 	})
 	mux.HandleFunc("GET /reise", a.reiseHTTP)
+	mux.HandleFunc("GET /bereit", a.bereitHTTP)
 	// Prüfung (nur intern): je Fahrt einer Linie an einem Tag Soll, Ist und „bedient“ je Halt, so wie die Suche sie sieht
 	mux.HandleFunc("GET /debug/fahrt", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -269,6 +270,7 @@ func (a *Auskunft) MitInternenRouten(r func(*http.ServeMux)) { a.intern = append
 func (a *Auskunft) OeffentlicherHandler() http.Handler {
 	mux := http.NewServeMux()
 	a.seitenRouten(mux)
+	mux.HandleFunc("GET /bereit", a.bereitHTTP) // für die Gesundheitsprüfung des vorgeschalteten Proxys
 	mux.HandleFunc("/", nichtGefunden)
 	var gezaehlt http.Handler = a.zaehlen(misst(mux))
 	if a.sperre != nil {
@@ -434,6 +436,19 @@ func (a *Auskunft) reiseHTTP(w http.ResponseWriter, r *http.Request) {
 		a.log.Error("Reiseanfrage fehlgeschlagen", "von", q.Get("von"), "nach", q.Get("nach"), "ab", q.Get("ab"), "fehler", err)
 		schreibeJSON(w, http.StatusInternalServerError, fehlerAntwort{"Die Anfrage ließ sich nicht beantworten: " + err.Error() + " Später erneut versuchen; besteht das Problem weiter, das Log des Dienstes auskunft prüfen.", "intern"})
 	}
+}
+
+// bereitHTTP beantwortet GET /bereit: 200, sobald Fahrplan und die Tage für „jetzt“ im Speicher liegen, sonst 503 mit
+// dem, was noch fehlt. Ein neuer Dienst bekommt Besucher erst danach (siehe docs/betrieb.md, „Aktualisieren ohne
+// Unterbrechung“).
+func (a *Auskunft) bereitHTTP(w http.ResponseWriter, r *http.Request) {
+	fehlt := a.Fehlt()
+	w.Header().Set("Cache-Control", "no-store")
+	status := http.StatusOK
+	if len(fehlt) > 0 {
+		status = http.StatusServiceUnavailable
+	}
+	schreibeJSON(w, status, map[string]any{"bereit": len(fehlt) == 0, "fehlt": fehlt})
 }
 
 // anschluesseHTTP beantwortet GET /karte/anschluesse?bahnhof=&von=&bis= (Tage JJJJ-MM-TT).

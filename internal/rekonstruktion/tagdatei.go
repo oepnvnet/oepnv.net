@@ -291,8 +291,7 @@ func liesTagDatei(r io.Reader, d Datum, soll tagAbdruck, p *Fahrplan, g tagDatei
 	if l.err != nil {
 		return nil, 0, fmt.Errorf("Tagesdatei unvollständig: %w", l.err)
 	}
-	summe := l.h.Sum64()
-	l.h = nil // die Prüfsumme selbst zählt nicht mit
+	summe := l.summe() // die Prüfsumme selbst zählt nicht mit
 	if pruef := binary.LittleEndian.Uint64(l.hole(8)); l.err != nil || pruef != summe {
 		return nil, 0, fmt.Errorf("Prüfsumme der Tagesdatei stimmt nicht (Datei beschädigt): %v", l.err)
 	}
@@ -372,33 +371,49 @@ func (fl *flacherTag) pruefeGrenzen() error {
 }
 
 // stueckLeser liest Zahlen aus einem Puffer, der in Stücken nachgefüllt wird, und führt h über die gelesenen Bytes
-// (nil: ohne); der erste Fehler bleibt stehen.
+// (nil: ohne); der erste Fehler bleibt stehen. Der Hash läuft über ganze Stücke des Puffers, nicht je Zahl.
 type stueckLeser struct {
 	r          io.Reader
 	puffer     []byte
 	pos, fuell int
+	gehasht    int // bis hier ist der Puffer im Hash
 	h          *xxhash.Digest
 	err        error
 }
 
+// hashBisPos nimmt die gelesenen, noch nicht gehashten Bytes in den Hash.
+func (l *stueckLeser) hashBisPos() {
+	if l.h != nil && l.pos > l.gehasht {
+		l.h.Write(l.puffer[l.gehasht:l.pos])
+	}
+	l.gehasht = l.pos
+}
+
+// summe liefert den Hash über alles bisher Gelesene und hört danach auf zu hashen.
+func (l *stueckLeser) summe() uint64 {
+	l.hashBisPos()
+	s := l.h.Sum64()
+	l.h = nil
+	return s
+}
+
 func (l *stueckLeser) hole(n int) []byte {
 	if l.fuell-l.pos < n {
+		l.hashBisPos()
 		rest := copy(l.puffer, l.puffer[l.pos:l.fuell])
 		m, err := io.ReadAtLeast(l.r, l.puffer[rest:], n-rest)
-		l.pos, l.fuell = 0, rest+m
+		l.pos, l.fuell, l.gehasht = 0, rest+m, 0
 		if err != nil {
 			if l.err == nil {
 				l.err = err
 			}
 			clear(l.puffer[:n])
+			l.pos, l.fuell, l.gehasht = 0, 0, 0
 			return l.puffer[:n]
 		}
 	}
 	b := l.puffer[l.pos : l.pos+n]
 	l.pos += n
-	if l.h != nil {
-		l.h.Write(b)
-	}
 	return b
 }
 func (l *stueckLeser) u8() uint8   { return l.hole(1)[0] }
@@ -475,30 +490,7 @@ func (a *Auskunft) speichereTag(p *Fahrplan, z *Zeitleiste) {
 }
 
 func (a *Auskunft) schreibeTagDateiNach(pfad string, p *Fahrplan, z *Zeitleiste, ab tagAbdruck) (int64, error) {
-	if err := os.MkdirAll(filepath.Dir(pfad), 0o755); err != nil {
-		return 0, err
-	}
-	neu := pfad + ".neu"
-	f, err := os.Create(neu)
-	if err != nil {
-		return 0, err
-	}
-	err = z.schreibeTagDatei(f, p, ab, a.e.TagDateienKompression)
-	if err == nil {
-		err = f.Sync()
-	}
-	info, _ := f.Stat()
-	if e := f.Close(); err == nil {
-		err = e
-	}
-	if err == nil {
-		err = os.Rename(neu, pfad)
-	}
-	if err != nil {
-		os.Remove(neu)
-		return 0, err
-	}
-	return info.Size(), nil
+	return schreibeDateiSicher(pfad, func(w io.Writer) error { return z.schreibeTagDatei(w, p, ab, a.e.TagDateienKompression) })
 }
 
 // raeumeTagDateien löscht Dateien von Tagen, die auskunft.tag_dateien_tage oder länger zurückliegen, mit mitZwischen
@@ -516,6 +508,10 @@ func (a *Auskunft) raeumeTagDateien(mitZwischen bool) {
 		name := e.Name()
 		zwischen := strings.HasSuffix(name, tagDateiEndung+".neu")
 		if zwischen && !mitZwischen {
+			continue
+		}
+		if mitZwischen && strings.HasSuffix(name, fahrplanDateiEndung+".neu") {
+			os.Remove(filepath.Join(a.e.TagDateien, name))
 			continue
 		}
 		tag, ok := strings.CutPrefix(strings.TrimSuffix(strings.TrimSuffix(name, ".neu"), tagDateiEndung), "tag-")
