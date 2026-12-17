@@ -78,3 +78,32 @@ func TestSucheHauptbahnhof(t *testing.T) {
 		}
 	}
 }
+
+// Der VVS nennt den Stuttgarter Hauptbahnhof nur „Hauptbahnhof“. Mit den Gemeinden findet „Stuttgart Hbf“ ihn statt
+// „Stadtwerke Stuttgart“; die Stadt im Namen gilt weiter vor der Gemeinde.
+func TestSucheHaltMitGemeinde(t *testing.T) {
+	p := testPlan(t)
+	n0 := len(p.Halte)
+	p.Halte = append(p.Halte, Halt{ID: "SH", Name: "Hauptbahnhof", Lat: 48.785, Lon: 9.183, Station: -1},
+		Halt{ID: "SW", Name: "Stadtwerke Stuttgart", Lat: 48.767, Lon: 9.249, Station: -1},
+		Halt{ID: "UH", Name: "Ulm Hauptbahnhof", Lat: 48.399, Lon: 9.983, Station: -1},
+		Halt{ID: "UK", Name: "Hauptbahnhof (A.-Klett-Platz)", Lat: 48.783, Lon: 9.181, Station: -1})
+	p.FuegeFahrt(Fahrt{ID: "RE5", Linie: 0, Kalender: 0}, []int32{int32(n0), int32(n0 + 2)}, []uint32{1, 2}, []int32{uhr(9, 0), uhr(10, 0)}, []int32{uhr(9, 0), uhr(10, 0)})
+	p.FuegeFahrt(Fahrt{ID: "Bus", Linie: 3, Kalender: 0}, []int32{int32(n0 + 1), int32(n0 + 3)}, []uint32{1, 2}, []int32{uhr(9, 0), uhr(9, 20)}, []int32{uhr(9, 0), uhr(9, 20)})
+	n := NeuesNetz(p, testEinstellungen())
+	if h, _ := n.SucheHalt("Stuttgart Hbf"); p.Halte[h].ID != "SW" {
+		t.Fatalf("ohne Gemeinden nur nach Namen: %q", p.Halte[h].Name)
+	}
+	n.gemeinde = func(lat, lon float64) (string, bool) {
+		if lat > 48.7 && lat < 48.9 {
+			return "Stuttgart", true
+		}
+		return "Ulm", true
+	}
+	for text, id := range map[string]string{"Stuttgart Hbf": "SH", "Stuttgart Hauptbahnhof": "SH", "Stuttgart": "SH", "Ulm Hbf": "UH", "Ulm": "UH",
+		"Stadtwerke Stuttgart": "SW", "Stadtwerke": "SW", "Christusplatz": "C"} {
+		if h, ok := n.SucheHalt(text); !ok || p.Halte[h].ID != id {
+			t.Errorf("%q → %q, erwartet %s", text, p.Halte[h].Name, id)
+		}
+	}
+}

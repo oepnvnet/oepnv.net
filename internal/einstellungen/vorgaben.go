@@ -12,7 +12,125 @@ const (
 	gbfsKatalog        = "https://raw.githubusercontent.com/MobilityData/gbfs/master/systems.csv"
 	dwdCAP             = "https://opendata.dwd.de/weather/alerts/cap/COMMUNEUNION_DWD_STAT/"
 	ninaAPI            = "https://warnung.bund.de/api31"
+	dwdCDC             = "https://opendata.dwd.de/climate_environment/CDC/"
+	dwdZehn            = dwdCDC + "observations_germany/climate/10_minutes/"
+	pegelAPI           = "https://www.pegelonline.wsv.de/webservices/rest-api/v2/"
+	openLigaDB         = "https://api.openligadb.de/getmatchdata/"
+	rkiGitHub          = "https://raw.githubusercontent.com/robert-koch-institut/"
 )
+
+// Bedingungen der Umweltquellen (geprüft am 17.12.2026, docs/betrieb.md „Umweltdaten“).
+const (
+	dwdBedingungen   = "https://opendata.dwd.de/climate_environment/CDC/Terms_of_use.pdf"
+	pegelBedingungen = "https://www.pegelonline.wsv.de/gast/nutzungsbedingungen"
+	rkiBedingungen   = "https://creativecommons.org/licenses/by/4.0/deed.de"
+)
+
+// umweltQuellen liefert die Quellen der Umweltdaten. Alle sind aus, bis der Betreiber sie einschaltet; der Befehl
+// nachtrag holt ihre Geschichte. Jede nennt Lizenz und Namensnennung.
+func umweltQuellen() map[string]Quelle {
+	basis := func(art, format string) Quelle {
+		v := NeueQuelleVorlage()
+		v.Aktiv = false
+		v.Art = art
+		v.Format = format
+		v.Lizenz, v.Namensnennung, v.Bedingungen = "CC BY 4.0", "Deutscher Wetterdienst", dwdBedingungen
+		return v
+	}
+	m := map[string]Quelle{}
+
+	// Pegelonline (WSV): Wasserstand W und Abfluss Q aller Pegel im 15-Minuten-Raster. Die API hält nur 31 Tage; der
+	// erste Abruf je Pegel holt alle 31, danach täglich die letzten zwei Tage (Überlappung gegen einen ausgefallenen Tag).
+	pegel := basis("pegelonline", "pegelonline")
+	pegel.IndexURL = pegelAPI + "stations.json?includeTimeseries=true"
+	pegel.BasisURL = pegelAPI
+	pegel.Zeitreihen = []string{"W", "Q"}
+	pegel.Erstabruf, pegel.Folgeabruf = "P31D", "P2D"
+	pegel.Uhrzeiten = []string{"01:30"}
+	pegel.MaxProMinute = 120
+	pegel.Lizenz, pegel.Namensnennung, pegel.Bedingungen = "dl-de/zero-2.0", "Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV), PEGELONLINE", pegelBedingungen
+	m["pegelonline"] = pegel
+
+	// DWD, Stationen im 10-Minuten-Takt: „now“ hält den laufenden UTC-Tag. Drei Abrufe am Tag; der letzte nach
+	// Mitternacht fängt die letzten Werte des Vortags, falls die Datei noch nicht auf den neuen Tag gewechselt hat.
+	zehn := func(ordner, kurz, muster string) Quelle {
+		v := basis("vorlage", "dwd-klima")
+		v.Zerlegung, v.Kompression = "keiner", "keine"
+		v.IndexURL = dwdZehn + ordner + "/now/"
+		v.IndexMuster = `href="(10minutenwerte_` + muster + `_[0-9]+)_(?:now|akt)\.zip"`
+		v.URLs = []string{dwdZehn + ordner + "/now/{schluessel}_now.zip", dwdZehn + ordner + "/now/zehn_now_" + kurz + "_Beschreibung_Stationen.txt"}
+		v.Uhrzeiten = []string{"11:50", "23:45", "00:35"}
+		v.MaxProMinute = 300
+		v.NachtragIndexURL = dwdZehn + ordner + "/recent/"
+		v.NachtragURLs = []string{dwdZehn + ordner + "/recent/{schluessel}_akt.zip", dwdZehn + ordner + "/recent/zehn_min_" + kurz + "_Beschreibung_Stationen.txt"}
+		v.NachtragKuerzen, v.NachtragDatumsspalte, v.NachtragDatei = "csv", 1, "produkt"
+		return v
+	}
+	m["dwd_zehn_tu"] = zehn("air_temperature", "tu", "TU")
+	m["dwd_zehn_rr"] = zehn("precipitation", "rr", "nieder")
+	m["dwd_zehn_ff"] = zehn("wind", "ff", "wind")
+	m["dwd_zehn_fx"] = zehn("extreme_wind", "fx", "extrema_wind")
+
+	// DWD, Tageswerte Niederschlag mit Schneehöhe und Neuschnee: „recent“ hält rund 500 Tage je Station (12 KB), also
+	// genügt ein Abruf je Woche im Winterhalbjahr; der erste holt die Geschichte mit.
+	schnee := basis("vorlage", "dwd-klima")
+	schnee.Zerlegung, schnee.Kompression = "keiner", "keine"
+	mp := dwdCDC + "observations_germany/climate/daily/more_precip/recent/"
+	schnee.IndexURL = mp
+	schnee.IndexMuster = `href="(tageswerte_RR_[0-9]+)_akt\.zip"`
+	schnee.URLs = []string{mp + "{schluessel}_akt.zip", mp + "RR_Tageswerte_Beschreibung_Stationen.txt"}
+	schnee.Uhrzeiten, schnee.Wochentage, schnee.Monate = []string{"11:00"}, []string{"mo"}, []int{10, 11, 12, 1, 2, 3, 4, 5}
+	schnee.MaxProMinute = 300
+	m["dwd_schnee"] = schnee
+
+	// DWD RADOLAN RW: stündliche Niederschlagshöhe auf dem 1-km-Raster (900 x 900), binär und gzip, im Archiv „recent“
+	// rund 25 Minuten nach der vollen Stunde; der Verarbeiter tastet sie an den Rasterzellen mit Haltestellen ab.
+	radolan := basis("zeitreihe", "radolan")
+	radolan.Zerlegung, radolan.Kompression = "keiner", "keine"
+	radolan.URLs = []string{dwdCDC + "grids_germany/hourly/radolan/recent/bin/raa01-rw_10000-{JJ}{MM}{TT}{hh}{mm}-dwd---bin.gz"}
+	radolan.Intervall = Dauer(10 * time.Minute)
+	radolan.Schritt, radolan.Verzug, radolan.Rueckschau = Dauer(time.Hour), Dauer(40*time.Minute), Dauer(24*time.Hour)
+	m["dwd_radolan"] = radolan
+
+	// DWD WarnWetter-App: Meldungen der Nutzer (Glätte, Nebel, Hagel, Schnee …) mit Ort, je Tag eine Datei, kurz nach
+	// Mitternacht UTC für den Vortag.
+	warnwetter := basis("zeitreihe", "warnwetter")
+	warnwetter.Zerlegung, warnwetter.Kompression = "keiner", "keine"
+	warnwetter.URLs = []string{"https://opendata.dwd.de/weather/crowdsourcing/warnwetter/{JJJJ}/opendata_wettermeldung_{JJJJ}{MM}{TT}.geojson.bz2"}
+	warnwetter.Intervall = Dauer(time.Hour)
+	warnwetter.Schritt, warnwetter.Verzug, warnwetter.Rueckschau = Dauer(24*time.Hour), Dauer(24*time.Hour+15*time.Minute), Dauer(48*time.Hour)
+	m["dwd_warnwetter"] = warnwetter
+
+	// DWD Phänologie, Sofortmelder: herbstliche Blattverfärbung (31) und Blattfall (32) von Rotbuche und Stiel-Eiche,
+	// dazu die Liste der Meldestationen. Ändert sich selten; gleiche Inhalte legt der Sammler nur als Verweis ab.
+	ph := dwdCDC + "observations_germany/phenology/immediate_reporters/wild/recent/PH_Sofortmelder_Wildwachsende_Pflanze_"
+	phaeno := basis("einfach", "phaenologie")
+	phaeno.URLs = []string{ph + "Rotbuche_akt.txt", ph + "Stiel-Eiche_akt.txt", dwdCDC + "help/PH_Beschreibung_Phaenologie_Stationen_Sofortmelder.txt"}
+	phaeno.Uhrzeiten = []string{"07:00"}
+	m["dwd_phaenologie"] = phaeno
+
+	// OpenLigaDB: Spiele der 1. bis 3. Liga und des DFB-Pokals mit Anstoß in UTC, je Saison eine Datei
+	liga := basis("einfach", "openligadb")
+	for _, l := range []string{"bl1", "bl2", "bl3", "dfb"} {
+		liga.URLs = append(liga.URLs, openLigaDB+l+"/2026")
+	}
+	liga.Uhrzeiten = []string{"04:10"}
+	liga.Lizenz, liga.Namensnennung, liga.Bedingungen = "ODbL 1.0", "OpenLigaDB (ODbL)", "https://www.openligadb.de/"
+	m["openligadb"] = liga
+
+	// RKI: Viruslast im Abwasser je Kläranlage (AMELAG), Influenzafälle je Land und Woche (IfSG), Arztbesuche wegen
+	// Atemwegserkrankungen je Land und Woche (ARE). Täglich mit ETag; neu kommt meist einmal die Woche.
+	rki := basis("einfach", "rki")
+	rki.URLs = []string{
+		rkiGitHub + "Abwassersurveillance_AMELAG/main/amelag_einzelstandorte.tsv",
+		rkiGitHub + "Influenzafaelle_in_Deutschland/main/IfSG_Influenzafaelle.tsv",
+		rkiGitHub + "ARE-Konsultationsinzidenz/main/ARE-Konsultationsinzidenz.tsv",
+	}
+	rki.Uhrzeiten = []string{"06:20"}
+	rki.Lizenz, rki.Namensnennung, rki.Bedingungen = "CC BY 4.0", "Robert Koch-Institut", rkiBedingungen
+	m["rki"] = rki
+	return m
+}
 
 // Regionale Sollfahrpläne mit fester Adresse (Liste von gtfs.mfdz.de, Stand 06.10.2026).
 // Teilnetze, die in bwgesamt enthalten sind, und Adressen mit Datum oder Token fehlen.
@@ -291,7 +409,7 @@ func Vorgaben() Einstellungen {
 			ReiseZeitenMaxTage:      28,
 			ReiseZeitenMinTage:      10,
 			ReiseZeitenGleichzeitig: 2, // zwei Tage zugleich: je Tag rund 0,5 GB Verbindungen (Lübeck → München, 10.10.2026)
-			ReiseZeitenStand:        3, // 17.12.2026: 3 = Abschnitte, Riss und ohne_echtzeit je Fahrt; 2 = Halte und Fahrten fremder Quellen aus der Fassung des Tages
+			ReiseZeitenStand:        4, // 17.12.2026: 4 = ohne Angaben eines anderen Laufs (Zeitleiste.Lage); 3 = Abschnitte, Riss und ohne_echtzeit je Fahrt
 			ReiseZeitenAufbewahrung: Dauer(90 * 24 * time.Hour),
 			ReiseZeitenNachtStunde:  5, // nach dem Abschluss des Vortags und dem nächtlichen Antwort-Abgleich
 			ReiseZeitenSpeicher:     2000,
@@ -489,15 +607,17 @@ func Vorgaben() Einstellungen {
 			SucheMaxWoerter:          5,
 			SucheVorrang:             "Hbf|Hauptbahnhof",
 			SucheVorrangVorsatz:      `S\+U |S |U `,
-			SucheGleich:              []string{"Hbf|Hauptbahnhof|Bahnhof", "Bf|Bahnhof", "Str.|Straße"}, // kleinere Städte: Hauptbahnhof heißt „Wismar Bahnhof“
-			Zeitzone:                 "Europe/Berlin",
-			MusterVerkehrsmittel:     []string{"zug", "sbahn"},
-			MusterSchwelle:           Dauer(time.Minute),
-			MusterAnzahl:             12,
-			PufferProzent:            80,
-			Mindestfahrten:           200,
-			ToleranzVorgabe:          Dauer(5 * time.Minute),
-			Tageszeiten:              []string{"Nacht|0-5", "Früh|5-7", "Berufsverkehr morgens|7-9", "Vormittag|9-12", "Mittag|12-15", "Berufsverkehr abends|15-19", "Abend|19-24"},
+			// kleinere Städte: Hauptbahnhof heißt „Wismar Bahnhof“; dazu verbreitete Kurzformen großer Städte
+			SucheGleich: []string{"Hbf|Hauptbahnhof|Bahnhof", "Bf|Bahnhof", "Str.|Straße", "Kölle|Köln", "FFM|Frankfurt am Main", "HH|Hamburg",
+				"MUC|München", "Ddorf|Düsseldorf", "KA|Karlsruhe"},
+			Zeitzone:             "Europe/Berlin",
+			MusterVerkehrsmittel: []string{"zug", "sbahn"},
+			MusterSchwelle:       Dauer(time.Minute),
+			MusterAnzahl:         12,
+			PufferProzent:        80,
+			Mindestfahrten:       200,
+			ToleranzVorgabe:      Dauer(5 * time.Minute),
+			Tageszeiten:          []string{"Nacht|0-5", "Früh|5-7", "Berufsverkehr morgens|7-9", "Vormittag|9-12", "Mittag|12-15", "Berufsverkehr abends|15-19", "Abend|19-24"},
 			// Quelle: Wikipedia-Artikel der Verbünde (Abschnitt Verbundgebiet), abgerufen 12. und 14.10.2026; HVV nur im festen Kern,
 			// VBB und saarVV über ihre Länder, MVV mit den Beitritten bis 1.1.2026. VVO ohne den Landkreis Bautzen und MDV ohne Anhalt-Bitterfeld,
 			// weil dort nur ein Teil dazugehört. Ein Kreis gehört zum ersten Verbund, der ihn nennt. Die Kreise ohne Verbundtarif stehen am Ende
@@ -644,6 +764,7 @@ func Vorgaben() Einstellungen {
 			KarteMaxBahnhoefe:       5000,
 			OrteAnzahl:              400,
 			LinienverlaufRichtungen: 2,
+			ZugTage:                 28,
 			LinienverlaufMinFahrten: 3,
 			ZusammenhangMinHalte:    1000,
 			WocheMinHalte:           500,
@@ -814,6 +935,16 @@ func Vorgaben() Einstellungen {
 			StillstandPruefabstand: Dauer(5 * time.Minute),
 			StillstandRueckschau:   Dauer(24 * time.Hour),
 		},
+		Umwelt: Umwelt{
+			Aktiv:               false,
+			Ab:                  "2026-10-06",
+			Takt:                Dauer(time.Hour),
+			KalenderVorlaufTage: 400,
+			BezugTage:           7,
+			// Messnetze: Temperatur rund 470, Niederschlag 1.370, Wind 280 Stationen; Pegel nur an Flüssen
+			BezugUmkreis: map[string]int{"dwd_zehn_tu": 30000, "dwd_zehn_rr": 20000, "dwd_zehn_ff": 40000, "dwd_zehn_fx": 40000,
+				"dwd_schnee": 20000, "pegelonline": 10000, "dwd_phaenologie": 25000},
+		},
 		Quellen: map[string]Quelle{
 			"delfi_gtfs":          zip(true, 6*time.Hour, "", "https://download.gtfs.de/germany/free/latest.zip"),
 			"gtfsde_rt":           q(true, "protobuf", 10*time.Second, "", "https://realtime.gtfs.de/realtime-free.pb"),
@@ -855,6 +986,9 @@ func Vorgaben() Einstellungen {
 			"openstation_netex": q(true, "xml:StopPlace", 24*time.Hour, "", "https://bahnhof.de/daten/netex"),
 			"openstation_siri":  q(true, "xml:FacilityCondition", time.Minute, "", "https://bahnhof.de/daten/siri-lite/fm.xml"),
 		},
+	}
+	for name, q := range umweltQuellen() {
+		e.Quellen[name] = q
 	}
 	formate := map[string]string{
 		"delfi_gtfs": "gtfs", "regional_gtfs": "gtfs", "db_gtfs": "gtfs", "delfi_original_gtfs": "gtfs", "vbn_gtfs": "gtfs", "nahsh_gtfs": "gtfs",

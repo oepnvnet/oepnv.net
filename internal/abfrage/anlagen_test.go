@@ -32,7 +32,7 @@ func TestAnlagenAmBahnhof(t *testing.T) {
 	e.AnlagenUmkreis = 250 // anderer Wert als die Vorgabe
 	d, l := anlagenDienst(t, e,
 		regel{"FROM ankunft_bahnhof", [][]any{{50.943, 6.958, uint64(145)}}},
-		regel{"lagInFrame", [][]any{{"a1", 0.0, uint64(0), "ACTIVE"}, {"a2", 3.5, uint64(1), "INACTIVE"}, {"r1", 24.0, uint64(1), "UNKNOWN"}}},
+		regel{"lagInFrame", [][]any{{"a1", 0.0, uint64(0), "ACTIVE", "", false}, {"a2", 3.5, uint64(1), "INACTIVE", "2026-10-07 05:12:00.000", false}, {"r1", 24.0, uint64(1), "UNKNOWN", "", false}}},
 		regel{"FROM anlage WHERE", [][]any{
 			{"a1", "ELEVATOR", "zu Gleis 1", 50.943, 6.957, "Köln Hbf"},
 			{"a2", "ELEVATOR", "zu Gleis 4/5", 50.943, 6.958, "Köln Hbf"},
@@ -45,7 +45,7 @@ func TestAnlagenAmBahnhof(t *testing.T) {
 	if a.UmkreisM != 250 || !a.Gefunden || len(a.Anlagen) != 3 || a.Anlagen[0].ID != "r1" || a.Anlagen[1].ID != "a2" || a.Anlagen[2].Zuletzt != "an" {
 		t.Fatalf("Anlagen: %+v", a)
 	}
-	if a.Anlagen[1].Typ != "Aufzug" || a.Anlagen[1].Zuletzt != "aus" || a.Anlagen[0].Zuletzt != "unbekannt" {
+	if a.Anlagen[1].Typ != "Aufzug" || a.Anlagen[1].Zuletzt != "aus" || a.Anlagen[1].Seit != "2026-10-07T05:12:00Z" || a.Anlagen[0].Zuletzt != "unbekannt" || a.Anlagen[0].Seit != "" {
 		t.Fatalf("Namen und Status aus den Einstellungen: %+v", a.Anlagen)
 	}
 	if len(a.Typen) != 2 || a.Typen[0].Typ != "Aufzug" || a.Typen[0].Gesamt != 2 || a.Typen[0].MitAusfall != 1 || a.Typen[0].ZuletztAus != 1 || a.Typen[1].Mehrzahl != "Rolltreppen" {
@@ -65,7 +65,7 @@ func TestAnlagenBundesweit(t *testing.T) {
 	e := einstellungen.Vorgaben().Editor
 	e.AnlagenTypen = []string{"ELEVATOR|Lift|Lifte"}
 	d, _ := anlagenDienst(t, e,
-		regel{"lagInFrame", [][]any{{"a1", 2.0, uint64(1), "INACTIVE"}}},
+		regel{"lagInFrame", [][]any{{"a1", 2.0, uint64(1), "INACTIVE", "2026-10-07 06:00:00.000", true}}},
 		regel{"FROM anlage WHERE", [][]any{{"a1", "ELEVATOR", "zu Gleis 1", 52.5, 13.4, "Berlin Hbf"}, {"a3", "ELEVATOR", "zu Gleis 3", 52.5, 13.4, "Berlin Hbf"}}},
 	)
 	a, err := d.AnlagenIm(context.Background(), Musterfrage{Von: "2026-10-07"})

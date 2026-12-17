@@ -1,6 +1,7 @@
 package abfrage
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -154,20 +155,19 @@ func (d *Dienst) teilKarte(ctx context.Context, t teilAnsicht) (teilKarte, error
 	if k.Ort == "" {
 		k.Ort = "ganz Deutschland"
 	}
+	// Frage und Orte belegen ihre Plätze (editor.gleichzeitig) selbst. In nebeneinander hielte jede Aufgabe schon
+	// einen Platz, und Frage, die nicht auf einen Platz wartet, scheiterte, sobald Orte die übrigen belegte (#45).
 	var a *Antwort
-	err := d.nebeneinander(ctx, []func(context.Context) error{
-		func(ctx context.Context) error {
-			var err error
-			a, err = d.Frage(ctx, Frage{Kennzahl: "puenktlichkeit", ToleranzMin: t.Tol, Von: t.Von, Bis: t.Bis, Filter: t.Filter})
-			return err
-		},
-		func(ctx context.Context) error {
-			var err error
-			k.Orte, err = d.Orte(ctx, Kartenfrage{Von: t.Von, Bis: t.Bis, ToleranzMin: t.Tol, Filter: rest})
-			return err
-		},
+	var fehlerFrage, fehlerOrte error
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		a, fehlerFrage = d.Frage(ctx, Frage{Kennzahl: "puenktlichkeit", ToleranzMin: t.Tol, Von: t.Von, Bis: t.Bis, Filter: t.Filter})
 	})
-	if err != nil {
+	wg.Go(func() {
+		k.Orte, fehlerOrte = d.Orte(ctx, Kartenfrage{Von: t.Von, Bis: t.Bis, ToleranzMin: t.Tol, Filter: rest})
+	})
+	wg.Wait()
+	if err := cmp.Or(fehlerFrage, fehlerOrte); err != nil {
 		return k, err
 	}
 	if a.Gesamt != nil && a.Gesamt.Wert != nil {
