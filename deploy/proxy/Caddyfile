@@ -1,0 +1,27 @@
+{
+	# TLS endet am vorgeschalteten Proxy
+	auto_https off
+	admin off
+	servers {
+		# der NetBird-Proxy reicht die Adresse des Besuchers in X-Forwarded-For durch
+		trusted_proxies static 100.114.0.0/16
+	}
+}
+
+# Jeder Name bekommt hier seinen Dienst, sobald es ihn gibt:
+#   http://grafana.internal.oepnv.net { reverse_proxy grafana:3000 }
+
+# Namen ohne Dienst: zeigt, dass die Anfrage ankommt, über welches Protokoll und von wem
+http://*.internal.oepnv.net {
+	header Cache-Control no-store
+	header X-Robots-Tag noindex
+	respond "{host} erreicht die VM, hier läuft noch kein Dienst.
+Protokoll beim Besucher: {header.X-Forwarded-Proto}
+Adresse des Besuchers: {client_ip}
+" 200
+}
+
+:80 {
+	respond "Diesen Namen gibt es hier nicht.
+" 404
+}
