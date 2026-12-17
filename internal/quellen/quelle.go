@@ -15,6 +15,12 @@ type Quelle interface {
 	Anfragen(ctx context.Context, jetzt time.Time) ([]abruf.Anfrage, error)
 }
 
+// Nachtrag liefert die Abrufe, mit denen der Befehl nachtrag die Geschichte einer Quelle holt (Tage von bis bis,
+// beide eingeschlossen). Quellen ohne diese Methode holen dafür dieselben Abrufe wie in einem Takt.
+type Nachtrag interface {
+	NachtragAnfragen(ctx context.Context, von, bis, jetzt time.Time) ([]abruf.Anfrage, error)
+}
+
 // Holer ruft eine Anfrage ab. *abruf.Client erfüllt die Schnittstelle.
 type Holer interface {
 	Hole(ctx context.Context, a abruf.Anfrage) (abruf.Ergebnis, error)
@@ -33,6 +39,10 @@ func Baue(name string, e einstellungen.Quelle, h Holer) (Quelle, error) {
 			return nil, fmt.Errorf("quellen.%s: %w", name, err)
 		}
 		return q, nil
+	case "zeitreihe":
+		return NeuZeitreihe(e, h), nil
+	case "pegelonline":
+		return NeuPegelonline(e, h), nil
 	case "vorlage":
 		q, err := NeuVorlage(e, h)
 		if err != nil {
@@ -40,5 +50,5 @@ func Baue(name string, e einstellungen.Quelle, h Holer) (Quelle, error) {
 		}
 		return q, nil
 	}
-	return nil, fmt.Errorf("quellen.%s.art = %q ist unbekannt. Erlaubt: einfach, iris, vorlage, gbfs.", name, e.Art)
+	return nil, fmt.Errorf("quellen.%s.art = %q ist unbekannt. Erlaubt: einfach, iris, vorlage, gbfs, zeitreihe, pegelonline.", name, e.Art)
 }
