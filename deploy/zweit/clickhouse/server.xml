@@ -1,0 +1,44 @@
+<!-- ClickHouse des zweiten Stapels: Speicher und Caches passend zur Grenze des Containers (ZWEIT_CLICKHOUSE_SPEICHER,
+     Vorgabe 2 GiB), Hintergrundarbeit gedrosselt, eingebauter Prometheus-Endpunkt auf Port 9363.
+     Die Vorgaben von ClickHouse (je 5 GiB für mehrere Caches, 16 Hintergrundplätze) passen zu einem eigenen Server,
+     nicht zu einem Stapel, der neben einem anderen läuft. -->
+<clickhouse>
+    <!-- feste Obergrenze unter der cgroup: eine zu große Abfrage bricht mit Fehler ab, statt den Container zu beenden.
+         memory_worker_use_cgroup aus wie beim laufenden Stapel (speicher.xml): der Zähler nahm dort den Dateicache mit. -->
+    <max_server_memory_usage>1610612736</max_server_memory_usage>
+    <memory_worker_use_cgroup>false</memory_worker_use_cgroup>
+
+    <mark_cache_size>268435456</mark_cache_size>
+    <index_mark_cache_size>67108864</index_mark_cache_size>
+    <primary_index_cache_size>134217728</primary_index_cache_size>
+    <uncompressed_cache_size>0</uncompressed_cache_size>
+    <query_condition_cache_size>33554432</query_condition_cache_size>
+    <mmap_cache_size>256</mmap_cache_size>
+
+    <background_pool_size>4</background_pool_size>
+    <!-- die Schwellen der Vorgabe (20 freie Plätze) setzen 16 Plätze voraus; mit 4 startet ClickHouse sonst nicht -->
+    <merge_tree>
+        <number_of_free_entries_in_pool_to_execute_mutation>2</number_of_free_entries_in_pool_to_execute_mutation>
+        <number_of_free_entries_in_pool_to_lower_max_size_of_merge>2</number_of_free_entries_in_pool_to_lower_max_size_of_merge>
+        <number_of_free_entries_in_pool_to_execute_optimize_entire_partition>2</number_of_free_entries_in_pool_to_execute_optimize_entire_partition>
+    </merge_tree>
+    <background_schedule_pool_size>16</background_schedule_pool_size>
+    <max_concurrent_queries>100</max_concurrent_queries>
+
+    <!-- in den Container-Log (json-file mit Rotation); die Dateien unter /var/log (tmpfs, 16 MiB) bleiben klein -->
+    <logger>
+        <level>warning</level>
+        <console>1</console>
+        <size>5M</size>
+        <count>1</count>
+    </logger>
+
+    <prometheus>
+        <endpoint>/metrics</endpoint>
+        <port>9363</port>
+        <metrics>true</metrics>
+        <events>true</events>
+        <asynchronous_metrics>true</asynchronous_metrics>
+        <errors>true</errors>
+    </prometheus>
+</clickhouse>

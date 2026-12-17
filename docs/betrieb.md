@@ -1096,6 +1096,155 @@ Vorschläge, Treffer-Halte, Richtungen und Verläufe sind bei Gleichstand fest g
 Offen: Die Zuordnung fremder Echtzeit schwankt zwischen zwei Ladevorgängen um einige Dutzend Fahrten
 (VBB am 06.10.: 62.848 oder 62.852 von rund 63.000).
 
+## Zweiter Stapel
+
+Ein zweiter Stapel läuft auf derselben VM neben dem laufenden, mit eigenem Image, eigener ClickHouse, eigenen
+Ordnern und eigenen Grenzen. Er dient dem Probebetrieb neuer Stände und dem Vergleich mit dem laufenden Stapel;
+`next.oepnv.net` zeigt auf ihn. Er ändert nichts am laufenden Stapel und liest von ihm nur die aufgezeichneten
+Rohdaten. Dateien: `deploy/zweit/`.
+
+| Merkmal | Wert |
+|---|---|
+| Compose-Projekt | `oepnv-zweit`, Container `oepnv-zweit-<dienst>-1`, Netz `oepnv-zweit` |
+| Code | `/opt/oepnv-zweit/repo` (Checkout, von `ausrollen.sh` auf den gewünschten Stand gebracht) |
+| Zugangsdaten | `/opt/oepnv-zweit/.env` (Rechte 600): `CLICKHOUSE_PASSWORT`, `CLICKHOUSE_EDITOR_PASSWORT`; Vorlage `env.vorlage` |
+| Daten | `/daten/oepnv/zweit/`: `clickhouse/`, `daten/` (Rohspeicher des eigenen Sammlers), `tage/`, `oberflaeche/` |
+| Gelesen, nur lesend | `/daten/fahrtenschreiber/daten/roh`, `woerterbuecher/`, `gleise/` des laufenden Stapels |
+| Image | `oepnv-zweit:<Commit>`, in Betrieb `oepnv-zweit:aktuell`, der Stand davor `oepnv-zweit:vorher` |
+| ClickHouse | gleiche Hauptversion wie der laufende Stapel, über den Digest festgelegt; Prometheus-Endpunkt eingebaut |
+| Meldungen | keine: `benachrichtigung.ziele` leer, keine SMTP-Zugangsdaten, kein Wächter |
+
+Ports, alle nur auf 127.0.0.1:
+
+| Dienst | Port | Inhalt |
+|---|---|---|
+| sammler | 18190 | Statusseite, `/health`, `/metrics` |
+| verarbeiter | 18191 | `/health`, `/metrics` |
+| auskunft | 18192 | API, `/health`, `/metrics`, `/debug/pprof/` |
+| auskunft öffentlich | 18193 | Oberfläche und ihre Schnittstellen; im Netz `oepnv-zweit` unter `auskunft:8083` |
+| clickhouse | 19100 | natives Protokoll |
+| clickhouse | 19363 | `/metrics` (Prometheus) |
+
+### Quellen: selbst abrufen oder aus der Aufzeichnung
+
+Der Verarbeiter des zweiten Stapels liest den Rohspeicher des laufenden Stapels (Wiedergabe). Er verarbeitet jede
+Quelle, deren Ordner dort liegt, ob sie in `deploy/zweit/fahrtenschreiber.toml` aktiv ist oder nicht; ein Anbieter
+bekommt dadurch keinen einzigen Abruf mehr. `aktiv` gilt nur für den eigenen Sammler. Er ruft nur Quellen ab, deren
+Anbieter einen zweiten Abrufer ausdrücklich zulassen (ohne Schlüssel, ohne genannte Grenze, große öffentliche Stelle,
+klare Bedingungen): `callabike`, `callabike_stammdaten` (MobiData BW), `dwd_warnungen` (DWD), `openstation_netex`,
+`openstation_siri` (DB InfraGO über die Mobilithek). Er schreibt in einen eigenen Rohspeicher, den niemand verarbeitet;
+der Vergleich zählt seine Antworten gegen die des laufenden Stapels. Er meldet sich als `oepnv.net-zweit/0.1`.
+
+Alle anderen Quellen spielt der Stapel ab: Schlüssel und Kontingente (DB API Marketplace), Grenzen je Adresse
+(VBB: 7 Abrufe je Minute), kleine oder private Anbieter (MOTIS-Spiegel, gtfs.de, Verbünde, connect-info.net),
+inoffizielle Schnittstellen (IRIS) und Anbieter ohne Bedingungen (Autobahn, NINA, GBFS-Betreiber). Die Auskunft fragt
+weder Photon noch NINA (beide Adressen zeigen auf eine tote Adresse im Container) und sperrt keine Länder (Listen von
+ipdeny.com); `gleise` und `strassen` laufen nicht, die Auskunft liest deren Streckendateien vom laufenden Stapel.
+
+Ungetestet bleiben dadurch im neuen Sammler: IRIS-Planer, GBFS-Verzeichnis, GTFS-RT mit nächtlichem
+Antwort-Abgleich, Zugänge mit Schlüssel, ZIP-Ablage (`inhalt-ablegen`), Kontingente und 429-Pausen.
+
+### Grenzen
+
+Bemessen nach dem freien Speicher der VM (rund 12 bis 16 GiB von 27 GiB), nicht nach den Grenzen des laufenden
+Stapels, deren Summe schon über dem Speicher der VM liegt. Jeder Dienst hat `cpu_shares` 256 (der laufende Stapel
+1024: bei Knappheit bekommt er die CPU zuerst) und `oom_score_adj` 500 (bei Speichermangel beendet der Kernel
+zuerst Dienste dieses Stapels). Alle Dienste laufen mit nur lesbarem Wurzeldateisystem, ohne Capabilities, mit
+`no-new-privileges` und Log-Rotation (3 × 20 MB); ClickHouse läuft als Benutzer 101 ohne Startskript-Rechte.
+
+| Dienst | CPU | Speicher | `GOMEMLIMIT` | Gemessen |
+|---|---|---|---|---|
+| clickhouse | 2 | 2 GiB (`max_server_memory_usage` 1,5 GiB, kleine Caches, 4 Hintergrundplätze) | | 0,5 bis 0,9 GiB; beim Aufholen bis 1,6 Kerne |
+| sammler | 0,5 | 1,5 GiB | 1200 MiB | rund 20 MiB, beim täglichen Abruf der NeTEx-Datei kurz 1,1 GiB |
+| verarbeiter | 2 | 3 GiB | 2400 MiB | rund 1 GiB und unter 5 % CPU; beim Aufholen (4 GiB, 3 bis 4 Kerne) 3 bis 3,5 GiB |
+| auskunft | 2 | 4 GiB | 3200 MiB | 3,1 bis 3,4 GiB mit vier Tagen im Speicher; Fahrplan in 30 s geladen |
+
+Die Werte stehen als Vorgaben in `compose.yml` und lassen sich über die Umgebung ändern
+(`ZWEIT_<DIENST>_CPUS`, `_SPEICHER`, `_GOMEMLIMIT`). Gebaut wird in einem eigenen BuildKit (`oepnv-zweit-bau`) mit
+2 Kernen und 3 GiB, der nach dem Bauen ruht.
+
+### Einrichten, ausrollen, zurück
+
+Einmal einrichten:
+
+```bash
+# vom Rechner des Betreibers: Zugangsdaten aus dem Passwortmanager auf die VM
+vw exec --stdin-file deploy/zweit/env.vorlage -- ssh oepnv "sudo install -d -m 755 /opt/oepnv-zweit && sudo install -m 600 /dev/stdin /opt/oepnv-zweit/.env"
+# auf der VM
+sudo git clone https://github.com/oepnvnet/server.git /opt/oepnv-zweit/repo
+cd /opt/oepnv-zweit && sudo ZWEIT_START=clickhouse bash repo/deploy/zweit/ausrollen.sh main
+# Beginn der Verarbeitung je Quelle festlegen (siehe „Geschichte“), dann alles starten
+cd repo/deploy/zweit && sudo bash -c '. ./lib.sh; for q in $(ls /daten/fahrtenschreiber/daten/roh); do
+  dc run --rm --no-deps -T verarbeiter neuaufbau -konfig /konfig/fahrtenschreiber.toml -quelle $q -von 2026-12-13; done'
+sudo ZWEIT_START="clickhouse sammler verarbeiter" bash ausrollen.sh main   # die Auskunft erst, wenn er aufgeholt hat
+sudo bash ausrollen.sh main
+```
+
+| Zweck | Befehl (auf der VM) |
+|---|---|
+| Stand ausrollen | `sudo bash /opt/oepnv-zweit/repo/deploy/zweit/ausrollen.sh [main\|v0.3.8\|<Commit>]` |
+| Zurück zum vorigen Stand | `sudo bash /opt/oepnv-zweit/repo/deploy/zweit/zurueck.sh` |
+| Verlauf der Stände | `cat /opt/oepnv-zweit/ausrollen.log` |
+| Vergleich eines Tages | `sudo bash /opt/oepnv-zweit/repo/deploy/zweit/vergleich.sh 2026-12-18` |
+| Kosten für den laufenden Stapel | `bash deploy/zweit/messen.sh aufzeichnen <Datei>`, danach `… auswerten <Datei> <von> <bis>` |
+| Logs | `sudo docker logs --tail 50 oepnv-zweit-<dienst>-1` |
+
+`ausrollen.sh` holt den Stand, baut das Image, holt die Oberfläche (`oberflaeche.sh` mit `OBERFLAECHE_ZIEL`), startet
+alle Dienste neu, die vom Stand abweichen, und prüft, dass jeder Go-Dienst das neue Image nutzt und gesund antwortet
+(ClickHouse über ihren Healthcheck, der Verarbeiter darf 503 melden, solange er aufholt). Schlägt das fehl, endet es mit
+Fehler und nennt `zurueck.sh`; das vorige Image bleibt als `oepnv-zweit:vorher`. `zurueck.sh` setzt Image und Dateien
+auf diesen Stand und prüft ebenso. Ein Stand, der beim Start das Schema umbaut, braucht für den Rückweg zusätzlich die
+Daten von vorher.
+
+### Geschichte
+
+Die ClickHouse des zweiten Stapels beginnt leer. Die Geschichte kommt aus den Rohdaten, nicht aus der laufenden
+ClickHouse: Der Rohspeicher ist die Quelle der Wahrheit, und der Neuaufbau prüft dabei die Verarbeitung des neuen
+Stands. `neuaufbau -quelle <q> -von <Tag>` setzt auf einer leeren Datenbank nur den Stand der Quelle; der Verarbeiter
+beginnt dort. GTFS-Quellen müssen an dem Tag beginnen, an dem ihr Fahrplan zuletzt neu kam (ein unveränderter Abruf
+legt nur einen Verweis ab):
+`SELECT quelle, strom, max(abgerufen) FROM gtfs_version FINAL GROUP BY quelle, strom` auf der laufenden ClickHouse.
+
+Gemessen am 17.12.2026: 4,3 Tage Aufzeichnung (13.12. 00:00 bis 17.12. 06:42 UTC) in 1 h 40 min mit 3 bis 4 Kernen
+für den Verarbeiter, also rund 23 Minuten je Tag. Den Takt gibt `delfi_original_rt` vor: ein Strom, tagsüber rund eine
+Stunde Aufzeichnung je Minute; mehr Kerne helfen darüber hinaus kaum. Danach schreibt die Auskunft die Fakten, einen Tag
+je Runde in rund 3 Minuten. Die ganze Geschichte seit dem 06.10.2026 (rund 72 Tage, `regional_gtfs` muss dort beginnen,
+weil der Fahrplan der MVG seitdem unverändert ist) braucht damit rund 28 Stunden Verarbeitung und rund 4 Stunden Fakten.
+Für den Probebetrieb begann jede Quelle am 13.12.2026: dem Fahrplanwechsel und dem Tag des aktuellen DELFI-Fahrplans.
+
+Während des Aufholens stieg die Antwortzeit von `/health` der laufenden Auskunft im Median von 97 auf 100 bis 103 ms,
+im 95. Perzentil von 106 auf 104 bis 115 ms; `/start/zahlen` blieb bei 1 bis 2 ms, die Datenplatte war zu 1 bis 17 %
+beschäftigt, frei blieben mindestens 8,6 GiB. Mit 4 Kernen für den Verarbeiter stieg das 95. Perzentil auf 110 ms; der
+Neuaufbau läuft deshalb mit höchstens 3 Kernen.
+
+Was nur in der laufenden ClickHouse steht (Besucherzahlen `nutzung`, `reise_anfrage`, `reise_zeiten`), kommt beim
+Umschalten Tabelle für Tabelle mit `INSERT INTO … SELECT * FROM remote('clickhouse:9000', fahrtenschreiber.<tabelle>,
+'fahrtenschreiber', '<Kennwort>') SETTINGS max_threads = 2, max_memory_usage = 2000000000` herüber (die ClickHouse des
+zweiten Stapels muss dafür im Netz des laufenden Stapels erreichbar sein).
+
+### Vergleich
+
+`vergleich.sh <Tag>` vergleicht einen UTC-Tag in drei Teilen und gibt je Teil „gleich / verschieden“ aus, darunter
+jede Abweichung; Einzelheiten liegen in `/opt/oepnv-zweit/vergleich/<Tag>/`.
+
+- Tabellen: Zeilen und Prüfsumme je Tabelle und Quelle über die Spalten, die beide Seiten haben, ohne Einfügezeiten.
+  Änderungsprotokolle zählen die Zeilen aus den Abrufen des Tages, Tabellen mit Endstand den Stand je Schlüssel am
+  Tagesende (`argMax` nach `abgerufen`, unabhängig vom Zusammenführen), die Fakten den Tag nach `FINAL`, GTFS jede
+  Version, die der zweite Stapel kennt. Nicht verglichen: `verarbeitung_stand`, `nutzung`, `reise_*`,
+  `gtfs_fahrtinhalt` (über den Inhalts-Hash in `gtfs_fahrt` erfasst).
+- Anfragen: die Antworten beider Auskünfte auf die Anfragen in `vergleich-anfragen.txt`, auf den Tag festgelegt;
+  JSON sortiert und ohne Laufzeitfelder (`millisekunden`, `alter_s` und ähnliche), Listen ohne feste Reihenfolge
+  (GeoJSON-Objekte, `wacklig`, #27) sortiert, Text wie CSV Zeile für Zeile.
+- GTFS-Versionen: Der zweite Stapel vergibt für denselben Abruf eine andere Version, wenn er ein schon nachts neu
+  abgelegtes ZIP liest (#39). Der Vergleich ordnet Versionen über Quelle, Strom und Abrufzeit zu und übersetzt
+  `version` und `fahrplan` des zweiten Stapels in die Werte des laufenden.
+- Roh: Antworten der selbst abgerufenen Quellen in beiden Rohspeichern; gleich heißt höchstens 2 % Unterschied.
+
+Lesende Abfragen an die laufende ClickHouse mit `readonly`, `max_threads` 2 und 2 GB Speicher, nacheinander.
+`VERGLEICH_TABELLEN="ankunft iris_plan"` beschränkt den Teil Tabellen. `VERGLEICH_STOERUNG=1` verändert jede dritte Anfrage an den zweiten Stapel und muss „verschieden“ melden. Ein Tag zählt
+für den Vergleich nur, wenn der Stand des zweiten Stapels an ihm gleich blieb (`ausrollen.log`) und beide Verarbeiter
+ihn ganz verarbeitet haben.
+
 ## Rückweg
 
 `docker compose down` stoppt den Sammler. Die Rohdaten unter `FS_DATEN` bleiben vollständig erhalten.
