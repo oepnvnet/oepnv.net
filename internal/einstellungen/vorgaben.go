@@ -689,6 +689,7 @@ func Vorgaben() Einstellungen {
 			SeoMotto:                       "Lass die Daten sprechen.",
 			TeilenTextMax:                  140,
 			TeilenMaxLaenge:                4000,
+			SitemapOrte:                    100,
 			TeilenBilder:                   300,
 			TeilenOrtDimensionen:           []string{"bahnhof", "gemeinde", "linie", "zugnummer"},
 			AnsichtLadeProtokollAbMs:       400,

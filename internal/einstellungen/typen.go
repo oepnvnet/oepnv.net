@@ -202,6 +202,7 @@ type Editor struct {
 	SeoMotto                       string   `toml:"seo_motto"`                          // Leitsatz auf Vorschaubildern und in Beschreibungen beim Teilen
 	TeilenTextMax                  int      `toml:"teilen_text_max"`                    // eigener Text beim Teilen: höchstens so viele Zeichen
 	TeilenMaxLaenge                int      `toml:"teilen_max_laenge"`                  // Teilen-Link: höchstens so viele Zeichen für Ansicht und Text
+	SitemapOrte                    int      `toml:"sitemap_orte"`                       // so viele Gemeinden (die mit den meisten Halten am Vortag) nennt die Sitemap als /ort/<Name>; 0: keine
 	TeilenBilder                   int      `toml:"teilen_bilder"`                      // so viele Vorschaubilder bleiben im Speicher
 	TeilenOrtDimensionen           []string `toml:"teilen_ort_dimensionen"`             // Filter auf diese Dimensionen nennt das Vorschaubild als Ort; die Punktkarte zeigt die Orte ohne sie
 	AnsichtGutAb                   int      `toml:"ansicht_gut_ab"`                     // Pünktlichkeit in Prozent, ab der eine Stunde oder ein Bahnhof als „läuft rund“ gilt

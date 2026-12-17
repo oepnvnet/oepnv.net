@@ -429,6 +429,7 @@ seo_motto = "Lass die Daten sprechen."     # Leitsatz auf Vorschaubildern und in
 teilen_text_max = 140                       # eigener Text beim Teilen: höchstens so viele Zeichen (0 bis 500, 0: ohne eigenen Text)
 teilen_max_laenge = 4000                    # Teilen-Link: höchstens so viele Zeichen für Ansicht und Text (256 bis 16000)
 teilen_bilder = 300                         # so viele Vorschaubilder bleiben im Speicher (0 bis 10000)
+sitemap_orte = 100                          # so viele Orte (Gemeinden mit den meisten Halten am Vortag) nennt die Sitemap (0 bis 50000)
 teilen_ort_dimensionen = ["bahnhof", "gemeinde", "linie", "zugnummer"]  # Filter auf diese Dimensionen nennt das Vorschaubild als Ort
 ansicht_zahlen_tabellen = 8                 # Sicht „Zahlen“: so viele Tabellen der Datenbank (die größten) nennt „Woher die Daten kommen“ (1 bis 100)
 ansicht_lade_protokoll_ab_ms = 400          # Überblick: das Ladeprotokoll erscheint, wenn das Laden länger dauert (0 bis 60000)

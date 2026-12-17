@@ -180,7 +180,7 @@ func (a *Auskunft) Handler() http.Handler {
 // das am internen Port die Reise als JSON liefert.
 func (a *Auskunft) seitenRouten(mux *frische.Mux) {
 	// frühere Seiten führen auf die Startseite; /karte steht genau da und verdeckt /karte/… nicht
-	for _, alt := range []string{"GET /editor", "GET /erkunden", "GET /karte"} {
+	for _, alt := range []string{"GET /editor", "GET /karte"} {
 		mux.Handle(alt, frische.Seite, http.RedirectHandler("/", http.StatusFound))
 	}
 	mux.Handle("GET /entwurf/", frische.Seite, http.RedirectHandler("/", http.StatusMovedPermanently))
