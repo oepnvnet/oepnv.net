@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.6.0 (17.12.2026)
+
 - `POST /muster/gleiswechsel`, `/muster/ursachen` und `/muster/entstehung` nehmen `stunden` (1 bis 48) wie Erkunden:
   die letzten Stunden bis jetzt statt ganzer Tage. Gleiswechsel nennt dann je Stunde den Tag. Andere Muster lehnen
   `stunden` mit einer Meldung ab (#48).
