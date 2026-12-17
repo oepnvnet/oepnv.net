@@ -168,6 +168,9 @@ func (e Einstellungen) Pruefe() error {
 	p.dauer("rohspeicher.vollstand_abstand", e.Rohspeicher.VollstandAbstand, time.Minute, 24*time.Hour)
 	p.zahl("rohspeicher.zstd_stufe", int64(e.Rohspeicher.ZstdStufe), 1, 22)
 	p.zahl("rohspeicher.nachverdichten_stufe", int64(e.Rohspeicher.NachverdichtenStufe), 0, 22)
+	p.zahl("rohspeicher.nachverdichten_mindestens_prozent", int64(e.Rohspeicher.NachverdichtenMindestensProzent), 0, 100)
+	p.zahl("rohspeicher.nachverdichten_probe_mib", int64(e.Rohspeicher.NachverdichtenProbeMiB), 1, 1024)
+	p.dauer("rohspeicher.nachtlauf_hoechstens", e.Rohspeicher.NachtlaufHoechstens, 0, 24*time.Hour)
 	if !uhrzeit.MatchString(e.Rohspeicher.NachverdichtenUhrzeit) {
 		p.melde("rohspeicher.nachverdichten_uhrzeit = %q ist keine Uhrzeit. Form HH:MM in UTC, etwa \"02:30\".", e.Rohspeicher.NachverdichtenUhrzeit)
 	}

@@ -81,11 +81,25 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
     (`trace_log`) ab; `protokolle.xml` hält `query_log` und `part_log` 7 Tage und misst `metric_log` nur alle 10 Sekunden.
     Ändert sich die Konfiguration eines Systemprotokolls, benennt ClickHouse die alte Tabelle in `…_0` um und legt eine
     neue an; die alte danach mit `DROP TABLE system.<name>_0 SYNC` entfernen.
-- Der Sammler packt live mit `rohspeicher.zstd_stufe` (Vorgabe 3) und verdichtet
-  jede Nacht um `rohspeicher.nachverdichten_uhrzeit` (UTC) alle Segmente der
-  Vortage auf `rohspeicher.nachverdichten_stufe` (Vorgabe 19). Das neue Segment
-  wird Datensatz für Datensatz gegen das alte geprüft, erst dann ersetzt es das
-  alte. Je Datensatz bleibt die kleinere Fassung.
+- Der Sammler packt live mit `rohspeicher.zstd_stufe` (Vorgabe 3). Jede Nacht um `rohspeicher.nachverdichten_uhrzeit`
+  (UTC) läuft der nächtliche Lauf, Segment für Segment auf einem Kern: inhaltsgleiche Ablage der ZIP-Quellen,
+  Antwort-Abgleich der großen Echtzeit-Quellen, dann Nachverdichten der übrigen Segmente der Vortage auf
+  `rohspeicher.nachverdichten_stufe` (Vorgabe 19).
+- Nachverdichten nur mit Gewinn: Vor jedem Segment packt der Lauf eine Probe von `rohspeicher.nachverdichten_probe_mib`
+  (2 MiB, aus bis zu 64 Stellen der Datei) mit der Zielstufe. Spart sie weniger als
+  `rohspeicher.nachverdichten_mindestens_prozent` (Vorgabe 10), bleibt das Segment, wie es aufgezeichnet wurde: es
+  bekommt nur den Kopf eines nachverdichteten Segments (`FSRV0001`, gleiches Rahmenformat) und gilt als erledigt
+  (Log „Segment bleibt wie aufgezeichnet, die Probe spart zu wenig“ mit `probe_prozent`). Sonst entsteht das neue
+  Segment, wird Datensatz für Datensatz gegen das alte geprüft und ersetzt es erst dann; je Datensatz bleibt die
+  kleinere Fassung. `0` packt jedes Segment neu; der Befehl `nachverdichten` packt immer neu.
+  Gemessen an den Segmenten vom 16.12.2026 (Probe gegen ganzes Segment, Stufe 19): iris 6,7 % gegen 6,4 %, gbfs_de
+  4,7 % gegen 4,8 %, callabike 6,8 % gegen 6,0 %, autobahn 11,0 % gegen 11,0 %, fasta 17,0 % gegen 17,0 %. Mit der
+  Vorgabe bleiben iris, gbfs_de und callabike, wie sie sind; das Nachverdichten fiel damit von 86 min auf rund 5 min
+  (Sammler-Log 16.12.2026: iris 71 min, gbfs_de 9 min), die Platte wächst um rund 53 MB am Tag mehr. Stufe 9 statt 19
+  spart deutlich weniger (autobahn 3,4 statt 11 %, fasta 6,7 statt 17 %), deshalb kein Mittelweg über die Stufe.
+- Der Lauf endet spätestens nach `rohspeicher.nachtlauf_hoechstens` (Vorgabe 1h30m, `0` ohne Grenze). Das Segment in
+  Arbeit bleibt dann unverändert, die übrigen folgen in der nächsten Nacht (Log „Nächtlicher Lauf nach
+  rohspeicher.nachtlauf_hoechstens beendet“, Metrik `nachtlauf_abgebrochen`). Ältere Segmente kommen je Quelle zuerst.
 - Zip-Quellen (`kompression = "keine"`) werden live unverändert abgelegt. Mit
   `inhalt_abgleich = true` (Vorgabe für alle Zip-Quellen) legt der Sammler beim
   nächtlichen Lauf jedes Segment ab `rohspeicher.inhalt_nach_tagen` (2) Tagen
@@ -173,6 +187,13 @@ Histogramme mit Grenzen (in Sekunden oder Bytes):
 | `zustand_datei_bytes` | | Größe von `abruf.json` nach dem letzten Sichern |
 | `zustand_datei_eintraege` | | Ströme in `abruf.json` |
 | `zustand_sichern_sekunden` | | Dauer des Sicherns von `abruf.json` |
+| `nachtlauf_laeuft` | | 1, solange der nächtliche Lauf arbeitet |
+| `nachtlauf_dauer_sekunden` | | Dauer des letzten nächtlichen Laufs |
+| `nachtlauf_ende_sekunden` | | Zeitpunkt seines Endes |
+| `nachtlauf_abgebrochen` | | 1, wenn der letzte Lauf an `rohspeicher.nachtlauf_hoechstens` endete |
+| `nachtlauf_segmente_gesamt` | quelle, art, ergebnis | Segmente je Art (inhalt, antwort, nachverdichten) und Ergebnis (abgelegt, belassen, fehler, abgebrochen) |
+| `nachtlauf_arbeit_sekunden_gesamt` | quelle, art | Arbeitszeit je Quelle; der Lauf nutzt einen Kern, also etwa CPU-Sekunden |
+| `nachtlauf_bytes_gespart_gesamt` | quelle, art | auf der Platte gesparte Bytes |
 
 Fehlersuche: `status.profil = true` (oder `FS__STATUS__PROFIL=true` in `.env`) schaltet `/debug/pprof/` auf der
 Statusadresse des Sammlers ein, die Compose nur an `127.0.0.1` veröffentlicht (`FS_STATUS`). Vorgabe aus. Profile
@@ -261,7 +282,7 @@ beim ersten Gebrauch.
 
 | Dienst | üblich | höchstens | größte Posten |
 |---|---|---|---|
-| Sammler | 1 100 | 1 250 | `abruf_dauer_sekunden` und `takt_verspaetung_sekunden` je 15 bzw. 14 × Quellen |
+| Sammler | 1 200 | 1 400 | `abruf_dauer_sekunden` und `takt_verspaetung_sekunden` je 15 bzw. 14 × Quellen, `nachtlauf_*` rund 5 × Quellen |
 | Verarbeiter | 900 | 1 000 | `clickhouse_einfuegen_*` je Tabelle (rund 30 × 15), `verarbeitet_zeilen_gesamt` (Quelle × Tabelle, rund 100) |
 | Auskunft | 4 300 | 7 500 | `http_anfrage_sekunden` (Route × Klasse × 17), `clickhouse_abfrage_*` (Abfrage × 17), `http_antwort_bytes` (Route × 11) |
 

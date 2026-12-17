@@ -123,7 +123,7 @@ func TestAntwortAbgleichRundreise(t *testing.T) {
 		t.Fatalf("zweiter Lauf: %v", err)
 	}
 	komp, _ := NeuerKompressor(19, nil)
-	if _, _, err := Verdichte(pfad, dek, komp); !errors.Is(err, ErrSchonVerdichtet) {
+	if _, _, err := Verdichte(context.Background(), pfad, dek, komp); !errors.Is(err, ErrSchonVerdichtet) {
 		t.Fatalf("Nachverdichten: %v", err)
 	}
 }

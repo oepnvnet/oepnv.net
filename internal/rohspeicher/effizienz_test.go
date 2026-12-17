@@ -2,11 +2,15 @@ package rohspeicher
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -78,7 +82,7 @@ func TestVerdichteBehaeltInhalt(t *testing.T) {
 
 	k19, _ := NeuerKompressor(19, nil)
 	dek, _ := NeuerDekompressor(nil)
-	alt, neu, err := Verdichte(pfad, dek, k19)
+	alt, neu, err := Verdichte(context.Background(), pfad, dek, k19)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +98,7 @@ func TestVerdichteBehaeltInhalt(t *testing.T) {
 			t.Fatalf("Datensatz %d verändert", i)
 		}
 	}
-	if _, _, err := Verdichte(pfad, dek, k19); !errors.Is(err, ErrSchonVerdichtet) {
+	if _, _, err := Verdichte(context.Background(), pfad, dek, k19); !errors.Is(err, ErrSchonVerdichtet) {
 		t.Fatalf("zweiter Lauf: erwartet ErrSchonVerdichtet, bekam %v", err)
 	}
 	if _, err := os.Stat(pfad + ".neu"); !os.IsNotExist(err) {
@@ -124,5 +128,83 @@ func TestGueltigesEndeOhneGrossePuffer(t *testing.T) {
 	}
 	if neu := nachher.TotalAlloc - vorher.TotalAlloc; neu > 8<<20 {
 		t.Fatalf("Prüfung des Segmentendes belegte %d MB, erwartet deutlich unter der Rahmengröße von 20 MB", neu>>20)
+	}
+}
+
+// Die Probe schätzt die Ersparnis des Nachverdichtens: nah am echten Ergebnis, für ein Segment aus Stufe 1 positiv,
+// für eines, das schon mit der Zielstufe aufgezeichnet ist, nahe null. Ein belassenes Segment bleibt Byte für Byte
+// lesbar und gilt als erledigt; ein abgebrochenes Nachverdichten lässt das Segment unverändert.
+func TestProbeUndBelassen(t *testing.T) {
+	baue := func(stufe int) string {
+		dir := t.TempDir()
+		k, _ := NeuerKompressor(stufe, nil)
+		s, _ := NeuerSchreiber(SchreiberOptionen{Wurzel: dir, Quelle: "q", Zerlegung: "keiner", VollstandAbstand: time.Hour, Kompressor: k})
+		zufall := rand.New(rand.NewPCG(1, 2)) // jede Stufe dieselben Daten
+		woerter := make([]string, 300)
+		for i := range woerter {
+			woerter[i] = fmt.Sprintf("%x", zufall.Uint64())[:3+zufall.IntN(10)]
+		}
+		for i := range 400 {
+			var b strings.Builder
+			for range 2000 {
+				fmt.Fprintf(&b, "%s=%d,", woerter[zufall.IntN(len(woerter))], zufall.IntN(100))
+			}
+			inhalt := []byte(b.String())
+			schreibe(t, s, Datensatz{Zeit: t0.Add(time.Duration(i) * time.Second), Strom: fmt.Sprint("s", i%7), Art: ArtAntwort, Inhalt: inhalt})
+		}
+		s.Schliesse()
+		return SegmentPfad(dir, "q", t0)
+	}
+	dek, _ := NeuerDekompressor(nil)
+	k19, _ := NeuerKompressor(19, nil)
+	ctx := context.Background()
+
+	pfad := baue(1)
+	probe, err := SchaetzeErsparnis(ctx, pfad, dek, k19, 512<<10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vorher, nachher, err := Verdichte(ctx, pfad, dek, k19)
+	if err != nil {
+		t.Fatal(err)
+	}
+	echt := float64(vorher-nachher) / float64(vorher)
+	if echt < 0.01 || probe-echt > 0.01 || echt-probe > 0.01 {
+		t.Fatalf("Probe %.3f, echte Ersparnis %.3f", probe, echt)
+	}
+	if _, err := SchaetzeErsparnis(ctx, pfad, dek, k19, 64<<10); !errors.Is(err, ErrSchonVerdichtet) {
+		t.Fatalf("Probe eines nachverdichteten Segments: %v", err)
+	}
+
+	pfad = baue(19)
+	if probe, err = SchaetzeErsparnis(ctx, pfad, dek, k19, 64<<10); err != nil || probe > 0.002 {
+		t.Fatalf("Probe eines mit Stufe 19 aufgezeichneten Segments: %.3f %v", probe, err)
+	}
+	alt, _ := liesAlle(t, pfad, nil)
+	rohVorher, _ := os.ReadFile(pfad)
+	if err := BelasseSegment(pfad); err != nil {
+		t.Fatal(err)
+	}
+	rohNachher, _ := os.ReadFile(pfad)
+	if !bytes.Equal(rohVorher[len(segmentKopf):], rohNachher[len(segmentKopf):]) || !bytes.Equal(rohNachher[:len(segmentKopf)], verdichtetKopf) {
+		t.Fatal("belassenes Segment: Rahmen verändert oder Kopf nicht gesetzt")
+	}
+	neu, err := liesAlle(t, pfad, nil)
+	if err != nil || len(neu) != len(alt) || !bytes.Equal(neu[399].Inhalt, alt[399].Inhalt) {
+		t.Fatalf("belassenes Segment nicht lesbar: %d von %d, %v", len(neu), len(alt), err)
+	}
+	if _, _, err := Verdichte(ctx, pfad, dek, k19); !errors.Is(err, ErrSchonVerdichtet) {
+		t.Fatalf("belassenes Segment gilt nicht als erledigt: %v", err)
+	}
+
+	pfad = baue(1)
+	rohVorher, _ = os.ReadFile(pfad)
+	ende, stop := context.WithCancel(ctx)
+	stop()
+	if _, _, err := Verdichte(ende, pfad, dek, k19); !errors.Is(err, context.Canceled) {
+		t.Fatalf("abgebrochenes Nachverdichten: %v", err)
+	}
+	if rohNachher, _ = os.ReadFile(pfad); !bytes.Equal(rohVorher, rohNachher) {
+		t.Fatal("abgebrochenes Nachverdichten hat das Segment verändert")
 	}
 }

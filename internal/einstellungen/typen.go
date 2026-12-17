@@ -609,6 +609,10 @@ type Rohspeicher struct {
 
 	NachverdichtenStufe   int    `toml:"nachverdichten_stufe"`
 	NachverdichtenUhrzeit string `toml:"nachverdichten_uhrzeit"`
+	// Nachverdichten nur, wenn eine Probe des Segments mindestens so viel Prozent spart; sonst bleibt es, wie es ist
+	NachverdichtenMindestensProzent int   `toml:"nachverdichten_mindestens_prozent"`
+	NachverdichtenProbeMiB          int   `toml:"nachverdichten_probe_mib"` // Größe der Probe je Segment
+	NachtlaufHoechstens             Dauer `toml:"nachtlauf_hoechstens"`     // der nächtliche Lauf endet spätestens nach dieser Zeit (0: ohne Grenze)
 	// Antworten mit gleichem Inhalt wie die zuletzt gespeicherte des Stroms als „unverändert“ ablegen
 	GleicheInhalteEinmal bool   `toml:"gleiche_inhalte_einmal"`
 	ZustandPfad          string `toml:"zustand_pfad"`

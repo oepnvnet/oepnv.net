@@ -5,6 +5,14 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Der nächtliche Lauf des Sammlers packt ein Segment nur noch auf `rohspeicher.nachverdichten_stufe` neu, wenn eine
+  Probe mindestens `rohspeicher.nachverdichten_mindestens_prozent` (Vorgabe 10) spart; sonst bleibt es, wie es
+  aufgezeichnet wurde. Am 16.12.2026 hätte das iris (6 % für 71 min), gbfs_de (5 % für 9 min) und callabike
+  ausgelassen: Nachverdichten rund 5 statt 86 min auf einem Kern, rund 53 MB am Tag mehr auf der Platte.
+- Der nächtliche Lauf endet spätestens nach `rohspeicher.nachtlauf_hoechstens` (Vorgabe 1h30m); der Rest folgt in der
+  nächsten Nacht. Neue Metriken `fahrtenschreiber_nachtlauf_*`: Dauer, Abbruch, Segmente, Arbeitszeit und gesparte
+  Bytes je Quelle.
+
 ## 0.3.26 (17.12.2026)
 
 - „Heute“ als die letzten 24 Stunden: `/erkunden/pivot`, `/erkunden/orte` und `/erkunden/abfrage` nehmen `stunden` (1 bis

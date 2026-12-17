@@ -9,6 +9,9 @@ vollstand_abstand = "1h"                    # spätestens so oft speichert ein S
 zstd_stufe = 3                              # Kompressionsstufe beim Aufzeichnen (1 bis 22); niedrig hält die CPU frei
 nachverdichten_stufe = 19                   # Stufe für das nächtliche Nachverdichten der Vortage (0 = aus, 1 bis 22)
 nachverdichten_uhrzeit = "02:30"            # Uhrzeit des Nachverdichtens in UTC (HH:MM)
+nachverdichten_mindestens_prozent = 10      # Segment nur neu packen, wenn eine Probe mit nachverdichten_stufe mindestens so viel spart; sonst bleibt es wie aufgezeichnet (0 bis 100; 0 = immer)
+nachverdichten_probe_mib = 2                # Größe dieser Probe je Segment, aus 64 Stellen der Datei (1 bis 1024)
+nachtlauf_hoechstens = "1h30m"              # der nächtliche Lauf (inhaltsgleiche Ablage, Antwort-Abgleich, Nachverdichten) endet spätestens nach dieser Zeit; der Rest folgt in der nächsten Nacht (0 = ohne Grenze, bis 24h)
 gleiche_inhalte_einmal = true               # Antwort mit gleichem Inhalt wie die zuletzt gespeicherte nur als „unverändert“ ablegen
 zustand_pfad = "/daten/zustand"             # ETags, Größen und Zeitpunkte je Strom; ein Neustart lädt dadurch nichts doppelt
 zustand_sichern = "5m"                      # so oft wird die Zustandsdatei geschrieben, ganz; ein Absturz verliert höchstens so viel Gedächtnis (5s bis 1h)
