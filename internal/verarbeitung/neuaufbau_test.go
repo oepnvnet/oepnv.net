@@ -22,7 +22,7 @@ func (l *loeschProtokoll) Loesche(_ context.Context, tabelle, bedingung string, 
 	return nil
 }
 
-func (l *loeschProtokoll) SetzeStand(_ context.Context, quelle string, tag time.Time, nr uint64) error {
+func (l *loeschProtokoll) SetzeStand(_ context.Context, quelle string, tag time.Time, nr uint64, _ time.Time) error {
 	l.stand = quelle + " " + tag.Format(time.DateOnly)
 	return nil
 }

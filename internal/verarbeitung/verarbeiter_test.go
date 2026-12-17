@@ -282,7 +282,7 @@ func TestAufwaermenNurLetzterGrosserJeStrom(t *testing.T) {
 		s.Schreibe(rohspeicher.Datensatz{Zeit: t0.Add(time.Duration(i) * time.Second), Strom: strom, Art: rohspeicher.ArtAntwort, Inhalt: []byte(strings.Repeat(strom[:1], groesse+i))})
 	}
 	ziel := datenbank.NeuerSpeicher()
-	ziel.SetzeStand(ctx, "stada", t0.Truncate(24*time.Hour), 6) // alles schon verarbeitet: nur überspringen
+	ziel.SetzeStand(ctx, "stada", t0.Truncate(24*time.Hour), 6, time.Time{}) // alles schon verarbeitet: nur überspringen
 	v := verarbeiter(t, e, ziel)
 	z := v.neuerZustand("stada")
 	p := &zaehlParser{n: map[string]int{}}

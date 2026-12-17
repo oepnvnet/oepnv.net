@@ -4,7 +4,8 @@ CREATE TABLE IF NOT EXISTS verarbeitung_stand (
     quelle LowCardinality(String),
     tag Date,
     datensatz UInt64,
-    aktualisiert DateTime64(3, 'UTC')
+    aktualisiert DateTime64(3, 'UTC'),
+    letzte_zeit DateTime64(3, 'UTC')
 ) ENGINE = ReplacingMergeTree(aktualisiert) ORDER BY quelle;
 
 CREATE TABLE IF NOT EXISTS quarantaene (
@@ -543,6 +544,8 @@ CREATE TABLE IF NOT EXISTS gtfs_verlaufpunkt (
 ) ENGINE = ReplacingMergeTree ORDER BY (quelle, version, shape_id, seq);
 
 -- Umzüge bestehender Datenbanken
+-- Zeit des jüngsten verarbeiteten Datensatzes je Quelle (Datenstand auf der Statusseite)
+ALTER TABLE verarbeitung_stand ADD COLUMN IF NOT EXISTS letzte_zeit DateTime64(3, 'UTC');
 ALTER TABLE gtfs_fahrt ADD COLUMN IF NOT EXISTS inhalt UInt64;
 
 -- Quelle der Echtzeit je Fahrt (auskunft.echtzeit_vorrang), leer ohne Echtzeit

@@ -47,6 +47,7 @@ func (s sammlerMetriken) Collect(ch chan<- prometheus.Metric) {
 func (v *Verarbeiter) Handler() http.Handler {
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(sammlerMetriken{v}, collectors.NewGoCollector())
+	reg.MustRegister(v.metriken.sammler()...)
 	datenbank.RegistriereMetriken(reg)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
