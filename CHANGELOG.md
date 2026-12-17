@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.11.0 (17.12.2026)
+
 - Fahrzeugkarte: `GET /karte/fahrzeuge/{z}/{x}/{y}` liefert jedes Fahrzeug, das gerade fährt, in einer Kachel mit den
   Abschnitten bis mindestens zwei Takte weiter (Halte, geplante und erwartete Zeiten, Verlauf auf Gleis oder Straße als
   Polyline); `GET /karte/fahrzeug?id=` eine Fahrt mit allen Halten und ihrem ganzen Verlauf. Alle 30 s
