@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.9.2 (17.12.2026)
+
 - Tests: Der Test von Erkunden löscht keine Bautabellen der Verdichtung mehr. Liefen `internal/abfrage` und
   `internal/datenbank` gleichzeitig gegen dieselbe Testdatenbank, schlug `TestVerdichtungInRunden` zeitweise fehl
   (lokal 2 von 6 Läufen).
