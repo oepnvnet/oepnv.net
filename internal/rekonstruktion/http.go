@@ -179,10 +179,8 @@ func (a *Auskunft) Handler() http.Handler {
 // seitenRouten: die Oberfläche und ihre Schnittstellen, intern wie öffentlich gleich. Die Oberfläche meidet /reise,
 // das am internen Port die Reise als JSON liefert.
 func (a *Auskunft) seitenRouten(mux *frische.Mux) {
-	// frühere Seiten führen auf die Startseite; /karte steht genau da und verdeckt /karte/… nicht
-	for _, alt := range []string{"GET /editor", "GET /karte"} {
-		mux.Handle(alt, frische.Seite, http.RedirectHandler("/", http.StatusFound))
-	}
+	// frühere Seiten führen auf die Startseite (/karte ist wieder eine Seite der Oberfläche)
+	mux.Handle("GET /editor", frische.Seite, http.RedirectHandler("/", http.StatusFound))
 	mux.Handle("GET /entwurf/", frische.Seite, http.RedirectHandler("/", http.StatusMovedPermanently))
 	a.oberflaecheFuer().Routen(mux, http.HandlerFunc(nichtGefunden)) // Seiten, /assets/ und Dateien wie /favicon.svg
 	mux.HandleFunc("GET /start/zahlen", frische.Laufend, func(w http.ResponseWriter, r *http.Request) {

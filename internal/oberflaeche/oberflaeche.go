@@ -1,5 +1,5 @@
 // Package oberflaeche liefert die Oberfläche aus: die gebauten Dateien von github.com/oepnvnet/frontend aus einem Ordner
-// auf der Platte (auskunft.oberflaeche_ordner). Die Seiten /, /ort/{name}, /verbindung und /zahlen bekommen index.html
+// auf der Platte (auskunft.oberflaeche_ordner). Die Seiten (Seiten) bekommen index.html
 // mit gesetzten Platzhaltern, /assets/ und die Dateien der obersten Ebene kommen unverändert. Die Schnittstellen stehen
 // in den Paketen abfrage und rekonstruktion.
 package oberflaeche
@@ -21,15 +21,19 @@ import (
 )
 
 // Seiten sind die Adressen der Oberfläche; jede bekommt index.html, die Oberfläche liest die Adresse selbst.
-var Seiten = []string{"GET /{$}", "GET /ort/{name}", "GET /verbindung", "GET /zahlen", "GET /lage", "GET /erkunden", "GET /abfrage"}
+var Seiten = []string{"GET /{$}", "GET /ort/{name}", "GET /zug/{name}", "GET /linie/{name}", "GET /verbindung", "GET /zahlen", "GET /karte",
+	"GET /lage", "GET /erkunden", "GET /abfrage"}
 
 // IstSeite meldet, ob pfad eine der Seiten ist (für die Zählung der Aufrufe).
 func IstSeite(pfad string) bool {
 	switch {
-	case pfad == "/" || pfad == "/verbindung" || pfad == "/zahlen" || pfad == "/lage" || pfad == "/erkunden" || pfad == "/abfrage":
+	case pfad == "/" || pfad == "/verbindung" || pfad == "/zahlen" || pfad == "/karte" || pfad == "/lage" || pfad == "/erkunden" || pfad == "/abfrage":
 		return true
-	case strings.HasPrefix(pfad, "/ort/"):
-		return pfad != "/ort/" && !strings.Contains(pfad[len("/ort/"):], "/")
+	}
+	for _, vorn := range []string{"/ort/", "/zug/", "/linie/"} {
+		if name, ok := strings.CutPrefix(pfad, vorn); ok {
+			return name != "" && !strings.Contains(name, "/")
+		}
 	}
 	return false
 }

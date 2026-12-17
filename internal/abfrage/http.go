@@ -22,7 +22,7 @@ func fehlerAntwort(w http.ResponseWriter, err error) {
 	if !errors.As(err, &fe) {
 		fe = &Fehler{Text: "Die Frage ließ sich nicht beantworten. Später erneut versuchen.", Art: "intern"}
 	}
-	status := map[string]int{"eingabe": http.StatusBadRequest, "belegt": http.StatusServiceUnavailable, "grenze": http.StatusUnprocessableEntity, "datenbank": http.StatusBadGateway}[fe.Art]
+	status := map[string]int{"unbekannt": http.StatusNotFound, "eingabe": http.StatusBadRequest, "belegt": http.StatusServiceUnavailable, "grenze": http.StatusUnprocessableEntity, "datenbank": http.StatusBadGateway}[fe.Art]
 	if status == 0 {
 		status = http.StatusInternalServerError
 	}
@@ -70,6 +70,21 @@ func (d *Dienst) Routen(mux *frische.Mux) {
 	mux.HandleFunc("POST /muster/entstehung", frische.Minute, musterRoute(d.Entstehung))
 	mux.HandleFunc("POST /muster/puffer", frische.Minute, musterRoute(d.PufferAm))
 	mux.HandleFunc("POST /muster/linienverlauf", frische.Minute, musterRoute(d.Linienverlauf))
+	// Zug und Linie (Seiten /zug/<Name> und /linie/<Name>): abgeschlossene Zeiträume wie ein vergangener Tag
+	zugRoute := func(f func(context.Context, Zugfrage) (*ZugVerlauf, error)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			v, err := f(r.Context(), Zugfrage{Name: q.Get("name"), Von: q.Get("von"), Bis: q.Get("bis")})
+			if err != nil {
+				fehlerAntwort(w, err)
+				return
+			}
+			frische.Tag(w, d.istFest(v.Bis))
+			schreibe(w, http.StatusOK, v)
+		}
+	}
+	mux.HandleFunc("GET /zug", frische.NachTag, zugRoute(d.Zug))
+	mux.HandleFunc("GET /linie", frische.NachTag, zugRoute(d.Linie))
 	mux.HandleFunc("POST /muster/anlagen", frische.Minute, musterRoute(d.AnlagenIm))
 	mux.HandleFunc("POST /muster/bahnsteige", frische.Minute, musterRoute(d.BahnsteigeAm))
 	mux.HandleFunc("POST /muster/gleiswechsel", frische.Minute, musterRoute(d.GleiswechselIm))

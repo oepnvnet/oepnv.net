@@ -37,16 +37,18 @@ func langesDatum(tag string) string {
 	return fmt.Sprintf("%d. %s %d", t.Day(), monate[t.Month()-1], t.Year())
 }
 
-// seiteVon liefert Seite und Namen (nur ort) zum Pfad einer Seite der Oberfläche.
+// seiteVon liefert Seite und Namen (ort, zug, linie) zum Pfad einer Seite der Oberfläche.
 func seiteVon(pfad string) (string, string) {
 	switch pfad {
 	case "/":
 		return "ueberblick", ""
-	case "/verbindung", "/zahlen", "/lage", "/erkunden", "/abfrage":
+	case "/verbindung", "/zahlen", "/karte", "/lage", "/erkunden", "/abfrage":
 		return pfad[1:], ""
 	}
-	if name, ok := strings.CutPrefix(pfad, "/ort/"); ok && name != "" && !strings.Contains(name, "/") {
-		return "ort", name
+	for _, seite := range []string{"ort", "zug", "linie"} {
+		if name, ok := strings.CutPrefix(pfad, "/"+seite+"/"); ok && name != "" && !strings.Contains(name, "/") {
+			return seite, name
+		}
 	}
 	return "", ""
 }
@@ -96,6 +98,19 @@ func (o *Oberflaeche) meta(r *http.Request) Meta {
 			m.Titel = "Von " + von + " nach " + nach + ": wann am besten losfahren"
 			m.Beschreibung = "Wann man von " + von + " nach " + nach + " am besten losfährt, nach den aufgezeichneten Fahrten der letzten Wochen."
 		}
+	case "zug":
+		m.Titel = name + ": Pünktlichkeit an jedem Halt"
+		m.Beschreibung = "Wie pünktlich " + name + " in den letzten vier Wochen an jedem Halt war, wo er Verspätung aufbaut und wie oft er ausfiel."
+	case "linie":
+		linie, betreiber, _ := strings.Cut(name, " · ")
+		m.Titel = "Linie " + linie + ": Pünktlichkeit an jedem Halt"
+		m.Beschreibung = "Wie pünktlich die Linie " + linie + " in den letzten vier Wochen an jedem Halt war und wo sie Verspätung aufbaut."
+		if betreiber != "" {
+			m.Titel = "Linie " + linie + " (" + betreiber + "): Pünktlichkeit an jedem Halt"
+		}
+	case "karte":
+		m.Titel = "Karte von Bus und Bahn"
+		m.Beschreibung = "Wo Busse und Bahnen fahren und wie verspätet, auf einer Karte von ganz Deutschland."
 	case "zahlen":
 		m.Titel = "Zahlen zur Pünktlichkeit von Bus und Bahn"
 		m.Beschreibung = "Wie pünktlich Bus und Bahn in Deutschland fahren, Tag für Tag und nach Verkehrsmittel, dazu Wetter, Wochentage und die Güte der Prognosen."

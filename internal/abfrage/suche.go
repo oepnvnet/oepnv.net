@@ -68,6 +68,39 @@ func ortMuster(wort string, formen ...string) string {
 // kompakt ist der Suchtext ohne Leerzeichen: „RE 5“ wird „RE5“.
 func (s *suche) kompakt() string { return strings.Join(s.woerter, "") }
 
+// maxVarianten begrenzt die Schreibweisen eines Suchtexts (Produkt der Formen je Wort) in der Wertung.
+const maxVarianten = 32
+
+// varianten liefert den Suchtext in allen Schreibweisen aus editor.suche_gleich, Wörter mit Leerzeichen getrennt:
+// „Kölle Hbf“ auch als „Köln Hbf“ und „Köln Hauptbahnhof“. Die erste ist der Text selbst.
+func (s *suche) varianten() []string {
+	aus := []string{""}
+	for _, formen := range s.formen {
+		var weiter []string
+		for _, a := range aus {
+			for _, f := range formen {
+				if len(weiter) < maxVarianten {
+					weiter = append(weiter, strings.TrimSpace(a+" "+f))
+				}
+			}
+		}
+		aus = weiter
+	}
+	return aus
+}
+
+// alternativen setzt die Varianten als Alternativen eines regulären Ausdrucks; kompakt ohne Leerzeichen.
+func (s *suche) alternativen(kompakt bool) string {
+	var t []string
+	for _, v := range s.varianten() {
+		if kompakt {
+			v = strings.ReplaceAll(v, " ", "")
+		}
+		t = append(t, regexp.QuoteMeta(v))
+	}
+	return "(?:" + strings.Join(t, "|") + ")"
+}
+
 // bedingung liefert die HAVING-Bedingung über den Alias w samt Parametern. wo sind die Bedingungen der Frage
 // (auf ankunft gültig); die Suche über Halte schaut nur in Zeilen, die sie erfüllen.
 // tab ist die Tabelle der Unterabfrage über Halte (ankunft oder eine verdichtete mit den Spalten aus suche_auch).
@@ -77,17 +110,19 @@ func (s *suche) bedingung(wo []string, tab string) (string, []any) {
 	}
 	var teile []string
 	// für die Wertung: ganzer Name (bis zum Ende des Werts oder bis name_ende), Namensanfang, beides ohne Leerzeichen;
-	// Vorrang: der Suchtext plus ein Zusatz aus editor.suche_vorrang („Köln“ → „Köln Hbf“)
-	k := regexp.QuoteMeta(s.kompakt())
+	// Vorrang: der Suchtext plus ein Zusatz aus editor.suche_vorrang („Köln“ → „Köln Hbf“). Jede Schreibweise aus
+	// editor.suche_gleich zählt wie der Text selbst: „Kölle“ ist dann der ganze Name „Köln“, nicht nur der Anfang von
+	// „Kölleda“.
+	k := s.alternativen(true)
 	ende := "$"
 	if e := strings.ReplaceAll(s.dim.NameEnde, " ", ""); e != "" {
 		ende = "(" + regexp.QuoteMeta(e) + "|$)"
 	}
 	par := []any{clickhouse.Named("kompakt_genau", `(?i)^`+k+ende), clickhouse.Named("kompakt_anfang", `(?i)^`+k),
-		clickhouse.Named("vorrang", `(?i)^(?:`+s.vorsatz+`)?`+regexp.QuoteMeta(strings.Join(s.woerter, " "))+`\s*(`+s.vorrang+`)$`),
+		clickhouse.Named("vorrang", `(?i)^(?:`+s.vorsatz+`)?`+s.alternativen(false)+`\s*(`+s.vorrang+`)$`),
 		clickhouse.Named("vorrang_ort", `(?i)^(?:`+s.vorsatz+`)?(`+s.vorrang+`)([^\p{L}\p{N}]|$)`)}
 	for i, w := range s.woerter {
-		par = append(par, clickhouse.Named(fmt.Sprintf("suche_%d", i), w), clickhouse.Named(fmt.Sprintf("ort_%d", i), ortMuster(w, s.formen[i][1:]...)),
+		par = append(par, clickhouse.Named(fmt.Sprintf("ort_%d", i), ortMuster(w, s.formen[i][1:]...)),
 			clickhouse.Named(fmt.Sprintf("formen_%d", i), s.formen[i]))
 		name := fmt.Sprintf("multiSearchAnyCaseInsensitiveUTF8(w, @formen_%d)", i)
 		if len(s.dim.SucheAuch) == 0 {
@@ -117,6 +152,9 @@ func (s *suche) imNamen(wert string) bool {
 //   - 8, wenn der Name mit dem Suchtext beginnt („Köln“ für „Köln Messe/Deutz“),
 //   - je Wort 2, wenn der Wert damit beginnt, und 1, wenn ein Wort im Wert damit beginnt („Landkreis“ zählt nicht für „RE“).
 //
+// Jede Schreibweise aus editor.suche_gleich zählt wie das Wort selbst („Kölle“ für „Köln“). Bei gleicher Wertung
+// entscheidet die Zahl der Halte: der große Ort vor dem kleinen, der nur gleich anfängt („Ham“: Hamburg vor Hameln).
+//
 // Leer ohne Suchwörter: eine Konstante in ORDER BY läse ClickHouse als Spaltennummer.
 func (s *suche) namensWertung() string {
 	if s.leer() {
@@ -128,7 +166,7 @@ func (s *suche) namensWertung() string {
 		t = append(t, "match(w, @vorrang) * 12")
 	}
 	for i := range s.woerter {
-		t = append(t, fmt.Sprintf("(positionCaseInsensitiveUTF8(w, @suche_%d) = 1) * 2 + match(w, @ort_%d)", i, i))
+		t = append(t, fmt.Sprintf("(multiSearchFirstPositionCaseInsensitiveUTF8(w, @formen_%d) = 1) * 2 + match(w, @ort_%d)", i, i))
 	}
 	return strings.Join(t, " + ")
 }

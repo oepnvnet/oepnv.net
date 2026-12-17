@@ -5,6 +5,64 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.9.0 (17.12.2026)
+
+- Die Seiten `/zug/<Name>`, `/linie/<Name>` und `/karte` der Oberfläche bekommen `index.html` mit eigenem Titel,
+  Beschreibung und Kanon; `/karte` leitete auf die Startseite. Die Sitemap schreibt Orte wie ihren Kanon
+  (`Frankfurt%20(Oder)` statt `Frankfurt%20%28Oder%29`).
+
+## 0.8.2 (17.12.2026)
+
+## 0.8.1 (17.12.2026)
+
+- Umweltdaten, weitere Quellen (aus): Sichtweite je Station und Stunde (`dwd_sicht`), Netzlast und Erzeugung aus Wind
+  und Sonne (`smard`, neue Art `smard`), Ortsprofil je Gemeinde aus dem Gemeindeverzeichnis (`destatis_gemeinden`) und
+  dem Deprivationsindex des RKI (`rki_gisd`). `docs/betrieb.md` nennt je Form eine Abfrage, die sie mit `ankunft`
+  verbindet, mit Ergebnis auf echten Daten, und Platz und Abrufe je Quelle.
+- WarnWetter: die Datei eines Tages erscheint erst zwei Tage später (`verzug` 48 h 15 min statt 24 h 15 min); eine
+  leere Datei des DWD schreibt keine Meldungen statt in die Quarantäne zu gehen. Phänologie holt die Stationsliste vor
+  den Meldungen, damit jedes Ereignis seinen Ort hat.
+- `nachtrag` holt Dateien ohne Zeit im Namen (etwa „recent“ des DWD) wieder, wenn sie vor dem Tag nach `-bis`
+  abgerufen wurden; so schließt ein späterer Nachtrag die Tage bis zum Einschalten.
+
+## 0.8.0 (17.12.2026)
+
+- Neu: `GET /zug` und `GET /linie` für die Seiten eines Zugs und einer Linie: je Tag Pünktlichkeit, Ausfälle und
+  Verspätung am Ziel, je Halt in der Reihenfolge der Fahrt mittlere und 90-%-Verspätung, Zuwachs seit dem vorigen
+  Halt, Pünktlichkeit und Ausfälle. Ohne Zeitraum die letzten `editor.zug_tage` (28) Tage bis gestern.
+
+## 0.7.0 (17.12.2026)
+
+- `/muster/anlagen` nennt für Aufzüge und Rolltreppen, die am Ende des Zeitraums stehen, den Beginn des laufenden
+  Ausfalls (`seit`, `seit_beginn`), wie `/muster/anlagen/lage`.
+
+## 0.6.1 (17.12.2026)
+
+- Ortssuche: Schreibweisen aus `editor.suche_gleich` zählen in der Reihenfolge wie der Text selbst, und die Vorgabe
+  kennt verbreitete Kurzformen großer Städte („Kölle“, „FFM“, „HH“, „MUC“, „Ddorf“, „KA“). „Kölle“ findet Köln vor
+  Kölleda. Die Reise findet Halte auch über ihre Gemeinde: „Stuttgart Hbf“ und „Stuttgart“ führen zum Stuttgarter
+  Hauptbahnhof, den der VVS nur „Hauptbahnhof“ nennt, statt zu „Stadtwerke Stuttgart“.
+
+## 0.6.0 (17.12.2026)
+
+- `POST /muster/gleiswechsel`, `/muster/ursachen` und `/muster/entstehung` nehmen `stunden` (1 bis 48) wie Erkunden:
+  die letzten Stunden bis jetzt statt ganzer Tage. Gleiswechsel nennt dann je Stunde den Tag. Andere Muster lehnen
+  `stunden` mit einer Meldung ab (#48).
+
+## 0.5.4 (17.12.2026)
+
+- Echtzeit: Angaben eines anderen Laufs unter derselben Fahrt zählen nicht mehr. Der DELFI-Feed meldet für SWU Ulm nach
+  dem Ende einer Fahrt die Zeiten des nächsten Laufs unter derselben trip_id; Ulm zeigte darum rund 40 % Pünktlichkeit
+  (Linie 4 immer einen Takt „zu spät“). Auf der Aufnahme vom 14.12.2026: SWU 37 → 79 %, ganz Deutschland 91,1 →
+  91,8 %. Gilt für Fakten, Tafel, Karte und Reise; schon geschriebene Fakten ändern sich mit `fakten-neu`.
+  `auskunft.reise_zeiten_stand` steht auf 4.
+
+## 0.5.3 (17.12.2026)
+
+- Die Pünktlichkeit einer Frage (Editor, Vorschaubilder, Teilen) wartet wie jede andere Abfrage bis zu
+  `editor.warten` auf einen freien Platz, statt sofort 503 „zu viele Abfragen“ zu melden. Mit zwei Plätzen belegten
+  die Orte eines Vorschaubilds beide und die Pünktlichkeit daneben scheiterte (#45, der Test schlug in CI zeitweise fehl).
+
 ## 0.5.2 (17.12.2026)
 
 - Umweltdaten: neue Quellen für Pegelonline, DWD-Stationen im 10-Minuten-Takt, Schneehöhe, Radarniederschlag

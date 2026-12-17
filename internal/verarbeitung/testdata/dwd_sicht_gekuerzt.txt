@@ -1,0 +1,4 @@
+STATIONS_ID;MESS_DATUM;QN_8;V_VV_I;V_VV;eor
+         96;2026121600;    1;   I; 13590;eor
+         96;2026121601;    1;   I; 27260;eor
+         96;2026121602;    1;   I; 31070;eor

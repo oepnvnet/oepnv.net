@@ -348,6 +348,7 @@ func (e Einstellungen) Pruefe() error {
 	p.zahl("editor.karte_max_bahnhoefe", int64(ed.KarteMaxBahnhoefe), 10, 100_000)
 	p.zahl("editor.orte_anzahl", int64(ed.OrteAnzahl), 1, 20_000)
 	p.zahl("editor.linienverlauf_richtungen", int64(ed.LinienverlaufRichtungen), 1, 20)
+	p.zahl("editor.zug_tage", int64(ed.ZugTage), 1, int64(max(ed.MaxZeitraumTage, 1)))
 	p.zahl("editor.linienverlauf_min_fahrten", int64(ed.LinienverlaufMinFahrten), 1, 100_000)
 	p.zahl("editor.zusammenhang_min_halte", int64(ed.ZusammenhangMinHalte), 1, 100_000_000)
 	p.zahl("editor.woche_min_halte", int64(ed.WocheMinHalte), 1, 100_000_000)
@@ -712,7 +713,7 @@ func (e Einstellungen) Pruefe() error {
 	for _, name := range e.QuellenNamen() {
 		q := e.Quellen[name]
 		pr := "quellen." + name
-		p.eins(pr+".art", q.Art, "einfach", "iris", "vorlage", "gbfs", "zeitreihe", "pegelonline")
+		p.eins(pr+".art", q.Art, "einfach", "iris", "vorlage", "gbfs", "zeitreihe", "pegelonline", "smard")
 		p.zerlegung(pr+".zerlegung", q.Zerlegung)
 		p.eins(pr+".kompression", q.Kompression, "zstd", "keine")
 		p.eins(pr+".format", q.Format, Formate...)
@@ -740,6 +741,14 @@ func (e Einstellungen) Pruefe() error {
 					p.melde("%s.urls enthält %q ohne Platzhalter für die Zeit. Jede Datei einer Zeitreihe braucht {JJJJ}, {MM}, {TT} oder {hh}.", pr, u)
 				}
 				p.url(pr+".urls", zeitPlatzhalterLeer.Replace(u))
+			}
+		}
+		if q.Art == "smard" {
+			if q.Aktiv {
+				p.url(pr+".basis_url", q.BasisURL)
+			}
+			if len(q.Zeitreihen) == 0 {
+				p.melde("%s.zeitreihen ist leer. Filter von SMARD eintragen, etwa [\"410\"] für die Netzlast.", pr)
 			}
 		}
 		if q.Art == "pegelonline" {

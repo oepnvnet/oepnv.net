@@ -261,6 +261,10 @@ func parserFuer(format string) Parser {
 		return NeuOpenLigaDB()
 	case "rki":
 		return NeuRKI()
+	case "profil":
+		return NeuProfil()
+	case "smard":
+		return NeuSMARD()
 	}
 	return nil
 }
