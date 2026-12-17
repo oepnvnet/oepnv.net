@@ -130,9 +130,9 @@ func TestKartenHTTP(t *testing.T) {
 	if s := hole("/karte/halt?id=B&zeit=2026-10-06%2008:15", &halt); s != 200 || len(halt["fahrten"].([]any)) != 4 {
 		t.Fatalf("Halt: %d %v", s, halt)
 	}
-	r, _ := srv.Client().Get(srv.URL + "/karte") // führt auf die Startseite
-	if r.StatusCode != 200 || r.Request.URL.Path != "/" {
-		t.Fatalf("frühere Kartenseite: %d %s", r.StatusCode, r.Request.URL)
+	r, _ := srv.Client().Get(srv.URL + "/karte") // die Seite der Oberfläche, keine Weiterleitung
+	if r.Request.URL.Path != "/karte" {
+		t.Fatalf("Kartenseite leitet weiter: %d %s", r.StatusCode, r.Request.URL)
 	}
 	r.Body.Close()
 }

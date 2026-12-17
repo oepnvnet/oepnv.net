@@ -67,7 +67,7 @@ func TestSeiten(t *testing.T) {
 	e.SeoBeschreibung, e.QuellcodeURL = `Pünktlich "immer"`, "https://git.example.org/fork?a=1&b=2"
 	mux, _ := testOberflaeche(t, e)
 	var erste, ersteOhne string
-	for _, pfad := range []string{"/", "/ort/K%C3%B6ln%20Hbf", "/verbindung?von=Kiel&nach=Ulm", "/zahlen", "/lage?zeit=08:30", "/erkunden", "/abfrage"} {
+	for _, pfad := range []string{"/", "/ort/K%C3%B6ln%20Hbf", "/zug/S19%2032005", "/linie/RE4%20%C2%B7%20DB%20Regio%20NRW", "/verbindung?von=Kiel&nach=Ulm", "/zahlen", "/karte", "/lage?zeit=08:30", "/erkunden", "/abfrage"} {
 		w := hole(mux, pfad)
 		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || w.Header().Get("Cache-Control") != "no-cache" {
 			t.Fatalf("%s: %d %v", pfad, w.Code, w.Header())
@@ -96,7 +96,7 @@ func TestSeiten(t *testing.T) {
 	if ld == nil || json.Unmarshal([]byte(ld[1]), &struktur) != nil || struktur["url"] != "https://fahrtenschreiber.test/" {
 		t.Errorf("strukturierte Daten: %v", ld)
 	}
-	for _, pfad := range []string{"/ort", "/ort/", "/ort/a/b", "/verbindung/x", "/index.html"} {
+	for _, pfad := range []string{"/ort", "/ort/", "/ort/a/b", "/zug/", "/zug/a/b", "/linie/", "/verbindung/x", "/index.html"} {
 		if w := hole(mux, pfad); w.Code != 404 && w.Code != 301 {
 			t.Errorf("%s: %d, keine Seite erwartet", pfad, w.Code)
 		}
@@ -255,12 +255,25 @@ func TestMetaJeSeite(t *testing.T) {
 		{"/abfrage?je=linie,stunde&je=kaputt&von=nicht-ein-tag", "Abfrage", "", "https://oepnv.example/abfrage?je=linie%2Cstunde", ""},
 		{"/lage?zeit=8:30&verkehr=zug,sbahn,stadtbahn,bus&wissen=stand", "Lage", "", "https://oepnv.example/lage?wissen=stand", ""},
 		{"/zahlen?tag=2026-02-30", "Zahlen", "", "https://oepnv.example/zahlen", ""},
+		{"/zug/S19%2032005?tag=2026-12-16", "S19 32005: Pünktlichkeit an jedem Halt", "Wie pünktlich S19 32005 in den letzten vier Wochen", "https://oepnv.example/zug/S19%2032005", "https://oepnv.example/vorschau.png"},
+		{"/linie/RE4%20%C2%B7%20DB%20Regio%20NRW", "Linie RE4 (DB Regio NRW): Pünktlichkeit an jedem Halt", "Wie pünktlich die Linie RE4", "https://oepnv.example/linie/RE4%20%C2%B7%20DB%20Regio%20NRW", ""},
+		{"/karte?x=1", "Karte von Bus und Bahn", "auf einer Karte", "https://oepnv.example/karte", ""},
 	} {
 		b := hole(mux, f.pfad).Body.String()
 		for _, teil := range []string{f.titel, f.beschreibung, `href="` + f.kanon + `"`, f.bild} {
 			if !strings.Contains(b, teil) {
 				t.Errorf("%s: %q fehlt in\n%s", f.pfad, teil, b)
 			}
+		}
+	}
+}
+
+// IstSeite zählt die Aufrufe der Seiten, auch Zug, Linie und Karte; Schnittstellen darunter zählen nicht.
+func TestIstSeite(t *testing.T) {
+	for pfad, soll := range map[string]bool{"/": true, "/ort/Kassel": true, "/zug/S19 32005": true, "/linie/RE4 · DB": true, "/karte": true,
+		"/lage": true, "/zug": false, "/linie": false, "/zug/": false, "/zug/a/b": false, "/karte/lage": false, "/erkunden/pivot": false} {
+		if IstSeite(pfad) != soll {
+			t.Errorf("%s: %v", pfad, !soll)
 		}
 	}
 }
