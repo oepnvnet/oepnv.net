@@ -665,6 +665,12 @@ func (e Einstellungen) Pruefe() error {
 		}
 	}
 	p.dauer("auskunft.karte_gleise_pruefen", a.KarteGleisePruefen, time.Second, 24*time.Hour)
+	p.dauer("auskunft.karte_fahrzeuge_takt", a.KarteFahrzeugeTakt, 5*time.Second, 5*time.Minute)
+	p.dauer("auskunft.karte_fahrzeuge_ruhe", a.KarteFahrzeugeRuhe, 0, time.Hour)
+	p.zahl("auskunft.karte_fahrzeuge_mb", int64(a.KarteFahrzeugeMB), 0, 4096)
+	if _, err := a.FahrzeugStufen(); err != nil {
+		p.melde("%s", err.Error())
+	}
 	p.dauer("auskunft.karte_lade_leiste_ab", a.KarteLadeLeisteAb, 0, 10*time.Second)
 	p.dauer("auskunft.karte_lade_hinweis_ab", a.KarteLadeHinweisAb, 0, 5*time.Minute)
 	p.url("auskunft.nina_url", a.NinaURL)

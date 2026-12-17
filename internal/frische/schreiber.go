@@ -5,12 +5,14 @@ import (
 	"cmp"
 	"compress/gzip"
 	"container/list"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/cespare/xxhash/v2"
 	"github.com/klauspost/compress/zstd"
@@ -40,6 +42,7 @@ type schreiber struct {
 
 	klasse        Klasse // von Setze; 0: die der Route
 	abgeschlossen bool   // von Tag (Klasse NachTag)
+	bis           int    // von Bis: so viele Sekunden gilt die Antwort; 0: nach der Klasse
 	etag          string // von Vorab
 }
 
@@ -130,7 +133,12 @@ func (s *schreiber) klasseJetzt() Klasse {
 func (s *schreiber) cacheControl(status int) Klasse {
 	k := s.klasseJetzt()
 	if (status >= 200 && status < 300) || status == http.StatusNotModified {
-		s.w.Header().Set("Cache-Control", s.x.l.cacheControl(k))
+		cc := s.x.l.cacheControl(k)
+		if s.bis > 0 && k != Nie && k != Privat {
+			// fester Ablauf (Bis): alle Zwischenspeicher halten die Antwort genau bis zum nächsten Stand
+			cc = fmt.Sprintf("public, max-age=%d, stale-while-revalidate=%d", s.bis, min(s.bis, 5))
+		}
+		s.w.Header().Set("Cache-Control", cc)
 	} else {
 		s.w.Header().Set("Cache-Control", "no-store")
 	}
@@ -294,6 +302,15 @@ func finde(w http.ResponseWriter) *schreiber {
 func Tag(w http.ResponseWriter, abgeschlossen bool) {
 	if s := finde(w); s != nil {
 		s.abgeschlossen = abgeschlossen
+	}
+}
+
+// Bis lässt die Antwort bis zum Zeitpunkt ende gelten (max-age bis dahin, mindestens 1 s), statt so lange, wie ihre
+// Klasse sagt. Für Antworten, die zu festen Zeiten neu entstehen (Stände der Fahrzeugkarte): Browser und Proxy fragen
+// dann genau zum nächsten Stand wieder, und alle Besucher teilen die Antwort bis dahin. Vor dem ersten Schreiben aufrufen.
+func Bis(w http.ResponseWriter, ende, jetzt time.Time) {
+	if s := finde(w); s != nil {
+		s.bis = max(1, int(ende.Sub(jetzt).Seconds()))
 	}
 }
 

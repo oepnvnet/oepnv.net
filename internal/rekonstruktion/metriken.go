@@ -41,6 +41,11 @@ var (
 	metrikDatenstand = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "fahrtenschreiber_daten_stand_sekunden",
 		Help: "Unix-Zeit des jüngsten verarbeiteten Datensatzes je Quelle, wie ClickHouse ihn kennt"}, []string{"quelle"})
 
+	fahrzeugStandSekunden = prometheus.NewHistogram(prometheus.HistogramOpts{Name: "fahrtenschreiber_fahrzeug_stand_sekunden",
+		Help: "Rechenzeit eines Stands der Fahrzeugkarte (alle fahrenden Fahrzeuge in Deutschland)", Buckets: anfrageGrenzen})
+	fahrzeugeImStand = prometheus.NewGauge(prometheus.GaugeOpts{Name: "fahrtenschreiber_fahrzeuge_im_stand",
+		Help: "Fahrzeuge im zuletzt gerechneten Stand der Fahrzeugkarte"})
+
 	tagLadenDatei      = metrikTagLaden.WithLabelValues("datei")
 	tagLadenClickHouse = metrikTagLaden.WithLabelValues("clickhouse")
 
@@ -54,7 +59,7 @@ var (
 
 // registriereMetriken meldet die Metriken der Auskunft bei reg an, die Messgrößen des Zustands mit Lesern auf a.
 func (a *Auskunft) registriereMetriken(reg prometheus.Registerer) {
-	reg.MustRegister(metrikAnfrageDauer, metrikAntwortGroesse, metrikLaufend, metrikTagLaden, metrikReiseAbgewiesen, metrikDatenstand)
+	reg.MustRegister(metrikAnfrageDauer, metrikAntwortGroesse, metrikLaufend, metrikTagLaden, metrikReiseAbgewiesen, metrikDatenstand, fahrzeugStandSekunden, fahrzeugeImStand)
 	zwischenspeicher.Registriere(reg)
 	reg.MustRegister(
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "fahrtenschreiber_tage_im_speicher", Help: "Tage mit Echtzeit im Arbeitsspeicher"}, func() float64 {
