@@ -1,0 +1,11 @@
+# Einmal im Monat, nachts: die Karte zeigt dann Straßen und Gleise höchstens gut einen Monat alt.
+[Unit]
+Description=oepnv.net: Kartengrund einmal im Monat neu holen
+
+[Timer]
+OnCalendar=*-*-03 03:30:00 UTC
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

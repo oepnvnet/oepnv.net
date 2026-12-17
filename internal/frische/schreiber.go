@@ -216,7 +216,9 @@ func istText(typ string) bool {
 	}
 	switch typ {
 	case "application/json", "application/geo+json", "application/x-ndjson", "application/javascript", "application/xml",
-		"application/atom+xml", "application/rss+xml", "application/manifest+json", "image/svg+xml":
+		"application/atom+xml", "application/rss+xml", "application/manifest+json", "image/svg+xml",
+		// kein Text, aber die Glyphen der Karte (Abstandsfelder) packen sich auf ein Drittel
+		"application/x-protobuf":
 		return true
 	}
 	return false

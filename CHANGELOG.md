@@ -5,6 +5,13 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Kartengrund für `/karte`: Vektorkacheln von Deutschland (Land, Wasser, Wald, Straßen, Gleise, Grenzen, Namen) aus
+  der Protomaps-Basemap als eine PMTiles-Datei unter `/daten/oepnv/karte/kartengrund`, einmal im Monat neu geholt
+  (`deploy/karte`, Timer `oepnv-kartengrund`). next.oepnv.net liefert sie unter `/kartengrund/` mit Range-Anfragen
+  aus; der Eingang ist für die Zeit nach dem Wechsel vorbereitet (`deploy/proxy`, nicht angewandt).
+- next.oepnv.net packt Skripte, Stile und Seiten mit zstd oder gzip (bisher kamen sie ungepackt, ein Drittel der Bytes).
+- Die Auskunft liefert `.pbf` (Glyphen der Karte) als `application/x-protobuf` und gepackt aus.
+
 ## 0.11.1 (17.12.2026)
 
 - next.oepnv.net: Die Seite `/erkunden` kommt aus dem Ordner der Oberfläche. Sie ging an die Auskunft, deren

@@ -48,6 +48,7 @@ func testOberflaeche(t *testing.T, e einstellungen.Editor) (*frische.Mux, string
 	schreibe(t, ordner, "assets/index-Bj_hydkr.js", "console.log(1)")
 	schreibe(t, ordner, "assets/poppins-400-cpxAROuN.woff2", "wOF2")
 	schreibe(t, ordner, "assets/unter/x.js", "2")
+	schreibe(t, ordner, "assets/kartenschrift-1/Poppins-Regular/0-255.pbf", "glyphen")
 	schreibe(t, ordner, ".geheim", "nein")
 	mux := frische.NeuerMux(frische.Lebensdauern{})
 	Neu(ordner, e).Routen(mux, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "nicht gefunden", http.StatusNotFound) }))
@@ -108,10 +109,11 @@ func TestSeiten(t *testing.T) {
 func TestDateien(t *testing.T) {
 	mux, ordner := testOberflaeche(t, einstellungen.Vorgaben().Editor)
 	for pfad, soll := range map[string][3]string{
-		"/assets/index-Bj_hydkr.js":          {"console.log(1)", "text/javascript", "public, max-age=31536000, immutable"},
-		"/assets/poppins-400-cpxAROuN.woff2": {"wOF2", "font/woff2", "public, max-age=31536000, immutable"},
-		"/assets/unter/x.js":                 {"2", "text/javascript", "public, max-age=31536000, immutable"},
-		"/favicon.svg":                       {"<svg/>", "image/svg+xml", "no-cache"},
+		"/assets/index-Bj_hydkr.js":                         {"console.log(1)", "text/javascript", "public, max-age=31536000, immutable"},
+		"/assets/poppins-400-cpxAROuN.woff2":                {"wOF2", "font/woff2", "public, max-age=31536000, immutable"},
+		"/assets/unter/x.js":                                {"2", "text/javascript", "public, max-age=31536000, immutable"},
+		"/assets/kartenschrift-1/Poppins-Regular/0-255.pbf": {"glyphen", "application/x-protobuf", "public, max-age=31536000, immutable"},
+		"/favicon.svg":                                      {"<svg/>", "image/svg+xml", "no-cache"},
 	} {
 		w := hole(mux, pfad)
 		if w.Code != 200 || w.Body.String() != soll[0] || !strings.HasPrefix(w.Header().Get("Content-Type"), soll[1]) || w.Header().Get("Cache-Control") != soll[2] {

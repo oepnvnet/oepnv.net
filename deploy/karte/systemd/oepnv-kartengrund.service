@@ -1,0 +1,19 @@
+# Holt den Kartengrund für /karte neu (deploy/karte/kartengrund.sh), gestartet vom gleichnamigen Timer.
+[Unit]
+Description=oepnv.net: Kartengrund (Vektorkacheln Deutschland) neu holen
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash /opt/oepnv-karte/kartengrund.sh
+Nice=19
+IOSchedulingClass=idle
+# Das Schreiben von 6 GB füllt sonst den Seitencache; die VM hat keinen Swap und der laufende Stapel braucht den Platz
+MemoryHigh=1G
+MemoryMax=2G
+ProtectSystem=strict
+ReadWritePaths=/daten/oepnv/karte
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectHome=yes

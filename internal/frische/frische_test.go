@@ -144,6 +144,14 @@ func TestPackenNachAcceptEncoding(t *testing.T) {
 	if r := frage(t, m, "GET", "/bild", map[string]string{"Accept-Encoding": "gzip"}); r.Header.Get("Content-Encoding") != "" {
 		t.Fatal("Bilder bleiben ungepackt")
 	}
+	// Die Glyphen der Karte (.pbf) kommen gepackt
+	m.HandleFunc("GET /glyphen", Laufend, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-protobuf")
+		w.Write([]byte(inhalt))
+	})
+	if r := frage(t, m, "GET", "/glyphen", map[string]string{"Accept-Encoding": "gzip"}); r.Header.Get("Content-Encoding") != "gzip" || auspacken(r) != inhalt {
+		t.Fatalf("Glyphen ungepackt: %q", r.Header.Get("Content-Encoding"))
+	}
 }
 
 func TestVorabSpartDenHandler(t *testing.T) {

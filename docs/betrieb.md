@@ -377,6 +377,8 @@ Länder-Sperre der Auskunft sehen den Besucher wie auf oepnv.net. Besuche auf ne
 - Datenwege: allein in `deploy/next/Caddyfile` (`@daten`), abgeleitet aus `DATEN` in `vite.config.js` der Oberfläche
   und den öffentlichen Routen der Auskunft. Jeder andere Weg bekommt `index.html` (die Oberfläche liest den Weg selbst).
 - Zwischenspeicher: Dateien unter `/assets/` `public, max-age=31536000, immutable`, alles andere `no-cache`.
+  Skripte, Stile, Seiten und die Glyphen der Karte gehen mit zstd oder gzip raus.
+- Kartengrund: `/kartengrund/*` aus `/daten/oepnv/karte/kartengrund` (siehe „Kartengrund“).
 - Oberfläche: der Timer `oepnv-next-oberflaeche` startet alle 5 Minuten `/opt/oepnv-next/oberflaeche.sh`. Es fragt
   GitHub nach dem neuesten Release von oepnvnet/frontend und lädt nur bei einem neuen. `frontend.tar.gz` wird neben
   den aktuellen Stand entpackt, die Platzhalter `%%…%%` in `index.html` gesetzt (Adresse https://next.oepnv.net),
@@ -1409,6 +1411,50 @@ dem Server (Probe neben dem zweiten Stapel, 19:20 Ortszeit):
 
 Speicher der Auskunft dazu: 96 MB lebender Heap auf dem Server (Verläufe 74 MB, Stände 12 MB, Kacheln 11 MB), höchstens
 `karte_fahrzeuge_mb` mehr für vergangene Stände und Kacheln.
+
+## Kartengrund
+
+Der Hintergrund der Karte `/karte` (Land, Wasser, Wald und Parks, Bebauung, Straßen bis zur Wohnstraße, Gleise,
+Grenzen, Namen von Orten, Stadtteilen, Straßen und Gewässern) kommt aus eigenen Vektorkacheln: eine PMTiles-Datei
+auf der VM, die MapLibre in der Seite per Range-Anfrage in Stücken liest. Der Browser fragt dafür nur oepnv.net,
+ohne Schlüssel und ohne fremden Kacheldienst. Die Schrift der Namen (Poppins als Glyphen) und der Stil liegen bei
+der Oberfläche (oepnvnet/frontend, `src/seiten/karte/grund/`, `public/assets/kartenschrift-1/`).
+
+- **Quelle:** der tägliche Planet-Build der Protomaps-Basemap (Version 4, aus OpenStreetMap und Natural Earth),
+  https://build.protomaps.com. `pmtiles extract` holt per Range-Anfrage nur die Kacheln im Rahmen; es läuft kein
+  Dienst dafür.
+- **Inhalt:** bis Zoom 7 Europa von Irland bis Weißrussland (`-12,40,32,62`, 36 MB), ab Zoom 8 bis 14 Deutschland
+  mit Rand bis Amsterdam, Basel, Wien und Kopenhagen (`4.0,45.8,17.0,56.2`); darüber vergrößert MapLibre bis
+  Zoom 17. Beides in einer Datei (`pmtiles merge`). Build vom 17.12.2026: 5,87 GB.
+- **Ablage:** `/daten/oepnv/karte/kartengrund/deutschland-<Build>.pmtiles` und `stand.json` (nennt die aktuelle
+  Datei; die Seite liest es zuerst). Die vorige Datei bleibt liegen, ältere gehen. Werkzeug (`pmtiles`, Version und
+  Prüfsumme fest im Skript) unter `/daten/oepnv/karte/werkzeug`, Protokoll in `/daten/oepnv/karte/kartengrund.log`.
+- **Erneuern:** einmal im Monat (Timer `oepnv-kartengrund`, am 3. um 03:30 UTC plus bis zu einer Stunde) mit
+  niedrigster CPU- und Plattenpriorität, zwei Verbindungen und höchstens 2 GB Speicher (Seitencache); 17.12.2026:
+  33 Minuten, 52 s CPU. Eine Datei unter 3 GB oder ein Fehler lässt den bisherigen Grund stehen.
+- **Ausliefern:** heute der Caddy von next (`deploy/next/Caddyfile`, `handle /kartengrund/*`, Ordner nur lesend
+  eingebunden). Die Datei trägt den Tag ihres Builds im Namen und bekommt `public, max-age=31536000, immutable`,
+  `stand.json` `max-age=300`. Ohne `encode`: Die Kacheln in der Datei sind schon gepackt. 6.000 Stücke zu 60 KB
+  kosteten 3,3 s CPU; der Container blieb bei 15 MB eigenem Speicher (der Rest bis 128 MB ist Seitencache).
+- **Nach dem Wechsel:** Der Eingang liefert `/kartengrund/` selbst aus, für oepnv.net und next.oepnv.net (dort
+  hinter der Anmeldung). Vorbereitet und nicht angewandt: `deploy/proxy/Caddyfile` (`import kartengrund`, greift nur,
+  wenn die Datei im Container liegt, sonst geht die Anfrage weiter wie bisher), `deploy/proxy/compose.yml` und
+  `deploy/proxy/cache/compose.yml` (Ordner nur lesend unter `/srv/kartengrund`), `deploy/proxy/cache/nginx.conf`
+  (`location /kartengrund/`, nicht durch den Zwischenspeicher). Mit dem nächsten Neuerstellen des Eingangs ist es da;
+  geprüft in Wegwerf-Containern auf der VM (206 auf Range, `stand.json` 200, ohne Einbindung weiter an den Dienst).
+  Die Glyphen der Karte (`.pbf`) liefert die Auskunft mit `application/x-protobuf` und gepackt aus.
+- **Lizenz:** Daten © OpenStreetMap-Mitwirkende (ODbL 1.0); die Karte nennt „© OpenStreetMap“ mit Link auf
+  https://www.openstreetmap.org/copyright. Natural Earth ist gemeinfrei. Die Orte der Suche stammen weiter aus
+  VG250 (© GeoBasis-DE / BKG, dl-de/by-2-0) und stehen mit in der Zeile. Poppins: SIL Open Font License.
+
+```bash
+bash deploy/karte/ausrollen.sh                                  # Skript und Timer einrichten, beim ersten Mal holen
+ssh oepnv sudo systemctl start oepnv-kartengrund                # jetzt neu holen (neuester Build)
+ssh oepnv sudo bash /opt/oepnv-karte/kartengrund.sh 20261217    # einen bestimmten Build
+ssh oepnv journalctl -u oepnv-kartengrund                        # was zuletzt geholt wurde
+```
+
+Zurück auf den vorigen Grund: in `stand.json` den Namen der vorigen Datei eintragen (sie liegt noch im Ordner).
 
 ## Gleise und Strecken (OpenStreetMap, ODbL)
 
