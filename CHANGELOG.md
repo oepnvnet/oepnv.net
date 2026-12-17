@@ -11,6 +11,12 @@ in Konfiguration, Datenformat oder API.
   91,8 %. Gilt für Fakten, Tafel, Karte und Reise; schon geschriebene Fakten ändern sich mit `fakten-neu`.
   `auskunft.reise_zeiten_stand` steht auf 4.
 
+## 0.5.1 (17.12.2026)
+
+- Vorschaubilder (`/vorschau.png`, `/vorschau/ort/…`, `/teilen/{z}/vorschau.png`) und Teilen-Seiten scheiterten
+  zeitweise mit 503 „zu viele Abfragen“, obwohl Plätze frei waren: Die Pünktlichkeit belegte einen zweiten Platz,
+  während der äußere schon einen hielt. Jetzt belegen beide Abfragen nur ihre eigenen Plätze (#45).
+
 ## 0.5.0 (17.12.2026)
 
 - Öffentliche Statusseite unter status.oepnv.net (`cmd/statusseite`, `deploy/status`): ob die Seite antwortet, ob die
