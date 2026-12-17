@@ -133,11 +133,21 @@ func (p *Planer) lauf(ctx context.Context, l Lauf) {
 			return
 		}
 	}
+	// mit Zeitplan erst zur nächsten Uhrzeit, auch nach einem Neustart
+	if t, ok := NaechsterTakt(l.E, p.uhr.Jetzt()); ok {
+		p.log.Info("Erster Abruf wartet auf die nächste Uhrzeit im Zeitplan", "quelle", l.Name, "um", t.Format(time.RFC3339))
+		if p.uhr.Schlafe(ctx, t.Sub(p.uhr.Jetzt())) != nil {
+			return
+		}
+	}
 	for ctx.Err() == nil {
 		beginn := p.uhr.Jetzt()
 		p.Takt(ctx, l, z)
 		jetzt := p.uhr.Jetzt()
 		warte := l.E.Intervall.D() - jetzt.Sub(beginn)
+		if t, ok := NaechsterTakt(l.E, jetzt); ok {
+			warte = t.Sub(jetzt)
+		}
 		if bis := z.pauseBis.Sub(jetzt); bis > warte {
 			warte = bis
 		}

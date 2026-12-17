@@ -77,15 +77,24 @@
 		}
 	}
 
-	# Vergebene Namen ohne Dienst: zeigt, dass die Anfrage ankommt, über welches Protokoll und von wem
-	@frei host status.oepnv.net
-	handle @frei {
+	# Prüfweg für deploy/anmeldung/eingang-neu-laden.sh: nennt dem Aufrufer die eigene Adresse, wie sie beim Eingang
+	# ankommt. Steht dort eine Adresse aus dem VPN oder einem Docker-Netz, ginge X-Forwarded-For verloren.
+	@eingangpruefung {
+		host status.oepnv.net
+		path /eingang-pruefen
+	}
+	handle @eingangpruefung {
 		header Cache-Control no-store
 		header X-Robots-Tag noindex
-		respond "{host} erreicht die VM, hier läuft noch kein Dienst.
-Protokoll beim Besucher: {header.X-Forwarded-Proto}
-Adresse des Besuchers: {client_ip}
+		respond "Adresse des Besuchers: {client_ip}
 " 200
+	}
+
+	# Statusseite (deploy/status), öffentlich, ohne Anmeldung. Sie hängt nur an Prometheus, nicht an der Auskunft.
+	@status host status.oepnv.net
+	handle @status {
+		encode zstd gzip
+		reverse_proxy oepnv-status:8080
 	}
 
 	# Bluesky: belegt, dass das Konto zu oepnv.net gehört (Handle @oepnv.net). Nur unter dem Hauptnamen.

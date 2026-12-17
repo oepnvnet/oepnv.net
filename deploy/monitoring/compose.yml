@@ -9,7 +9,7 @@
 #   oepnv-grafana und oepnv-prometheus, und Prometheus liest dort die Kennzahlen des Eingangs (172.31.90.2:2020).
 # - Grafana meldet über auth.oepnv.net an (OIDC); Prometheus steht hinter forward_auth im Eingang.
 #
-# Grenzen: Prometheus 1 GB, Grafana 384 MB, Exporter je 128 MB. Abbilder mit Digest.
+# Grenzen: Prometheus 1 GB, Grafana 384 MB, Exporter je 128 MB, Blackbox 32 MB. Abbilder mit Digest.
 name: oepnv-monitoring
 
 x-protokoll: &protokoll
@@ -144,6 +144,22 @@ services:
     mem_limit: 128m
     logging: *protokoll
 
+  # ruft https://oepnv.net/ von außen ab; Prometheus liest das Ergebnis als probe_success (Job seite)
+  blackbox:
+    image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
+    restart: unless-stopped
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ./blackbox:/etc/blackbox:ro
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 0.1
+    mem_limit: 32m
+    logging: *protokoll
+    networks: [intern]
+
   cadvisor:
     image: ghcr.io/google/cadvisor:v0.61.1@sha256:4929b70e82079d001d0028b85d6a4dd25ad4666b719455c9542b983489963916
     restart: unless-stopped
@@ -166,6 +182,10 @@ services:
     devices:
       - /dev/kmsg
     read_only: true
+    # liest /dev/kmsg (OOM-Ereignisse) und die Ordner von Docker; mehr braucht er nicht (geprüft 17.12.2026)
+    cap_drop: [ALL]
+    cap_add: [SYSLOG, DAC_READ_SEARCH]
+    security_opt: [no-new-privileges:true]
     cpus: 0.25
     mem_limit: 128m
     logging: *protokoll

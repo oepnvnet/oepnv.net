@@ -82,6 +82,25 @@ type Musterfrage struct {
 	// Filter ist die Auswahl der Seite (Bahnhof, Ort, Linie, Zug …): die Entstehung zeigt dann nur Abschnitte, die in
 	// der Auswahl ankommen, auf Fahrten, die sie berühren
 	Filter []Filter `json:"filter"`
+	// Stunden (1 bis StundenMax): statt von/bis die letzten Stunden bis jetzt wie bei Erkunden (Frage.Stunden). Nur
+	// Gleiswechsel, Ursachen und Entstehung kennen es; die anderen Muster lehnen es ab.
+	Stunden int `json:"stunden"`
+}
+
+// musterFenster ist der Zeitraum einer Musterfrage: ganze Tage, mit Stunden zusätzlich die Zeit von ab bis vor ende
+// (UTC). Tage begrenzen das Lesen nach Partitionen, ab und ende schneiden die Stunden genau.
+type musterFenster struct {
+	von, bis string
+	ab, ende time.Time
+	stunden  int
+}
+
+// schluessel unterscheidet Fenster im Zwischenspeicher; mit Stunden wechselt es mit jeder Stunde.
+func (m musterFenster) schluessel() string {
+	if m.stunden == 0 {
+		return m.von + "|" + m.bis
+	}
+	return fmt.Sprintf("%s|%s|%d|%d", m.von, m.bis, m.stunden, m.ab.Unix())
 }
 
 // filterSchluessel macht aus der Auswahl einen Teil des Schlüssels im Zwischenspeicher.
@@ -93,21 +112,41 @@ func filterSchluessel(f []Filter) string {
 	return string(b)
 }
 
+// musterZeitraum liefert die Tage einer Musterfrage für Muster ohne Stunden.
 func (d *Dienst) musterZeitraum(f Musterfrage) (string, string, error) {
+	if f.Stunden != 0 {
+		return "", "", eingabe("stunden gibt es nur für Gleiswechsel, Ursachen und Entstehung. von und bis angeben.")
+	}
+	m, err := d.musterFensterVon(f)
+	return m.von, m.bis, err
+}
+
+// musterFensterVon liefert den Zeitraum einer Musterfrage, mit Stunden wie bedingungen: ab dem Beginn der Stunde
+// Stunden-1 vor der laufenden (Ortszeit) bis zum Ende der laufenden.
+func (d *Dienst) musterFensterVon(f Musterfrage) (musterFenster, error) {
+	if f.Stunden != 0 {
+		if f.Stunden < 1 || f.Stunden > StundenMax {
+			return musterFenster{}, eingabe("stunden = %d liegt außerhalb von 1 bis %d.", f.Stunden, StundenMax)
+		}
+		jetzt := d.jetzt().In(mustZone(d.e.Zeitzone))
+		stunde := time.Date(jetzt.Year(), jetzt.Month(), jetzt.Day(), jetzt.Hour(), 0, 0, 0, jetzt.Location())
+		ab := stunde.Add(-time.Duration(f.Stunden-1) * time.Hour)
+		return musterFenster{von: ab.Format(time.DateOnly), bis: jetzt.Format(time.DateOnly), ab: ab.UTC(), ende: stunde.Add(time.Hour).UTC(), stunden: f.Stunden}, nil
+	}
 	von, err := time.Parse(time.DateOnly, f.Von)
 	if err != nil {
-		return "", "", eingabe("von = %q ist kein Tag. Form JJJJ-MM-TT angeben, etwa 2026-10-07.", f.Von)
+		return musterFenster{}, eingabe("von = %q ist kein Tag. Form JJJJ-MM-TT angeben, etwa 2026-10-07.", f.Von)
 	}
 	bis := von
 	if f.Bis != "" {
 		if bis, err = time.Parse(time.DateOnly, f.Bis); err != nil || bis.Before(von) {
-			return "", "", eingabe("bis = %q ist kein Tag ab %s. Form JJJJ-MM-TT angeben.", f.Bis, f.Von)
+			return musterFenster{}, eingabe("bis = %q ist kein Tag ab %s. Form JJJJ-MM-TT angeben.", f.Bis, f.Von)
 		}
 	}
 	if tage := int(bis.Sub(von).Hours()/24) + 1; tage > d.e.MaxZeitraumTage {
-		return "", "", eingabe("Der Zeitraum umfasst %d Tage, höchstens %d sind möglich (editor.max_zeitraum_tage). Einen kürzeren Zeitraum wählen.", tage, d.e.MaxZeitraumTage)
+		return musterFenster{}, eingabe("Der Zeitraum umfasst %d Tage, höchstens %d sind möglich (editor.max_zeitraum_tage). Einen kürzeren Zeitraum wählen.", tage, d.e.MaxZeitraumTage)
 	}
-	return von.Format(time.DateOnly), bis.Format(time.DateOnly), nil
+	return musterFenster{von: von.Format(time.DateOnly), bis: bis.Format(time.DateOnly)}, nil
 }
 
 // CodeAnteil ist ein IRIS-Code mit der Zahl der Züge, die ihn gemeldet bekamen.
@@ -132,6 +171,7 @@ type UrsacheAnteil struct {
 type UrsachenAntwort struct {
 	Von     string          `json:"von"`
 	Bis     string          `json:"bis"`
+	Stunden int             `json:"stunden,omitempty"` // mit Stunden gefragt: die letzten Stunden statt ganzer Tage
 	Bahnhof string          `json:"bahnhof,omitempty"` // leer: bundesweit
 	Nennung uint64          `json:"nennungen"`
 	Gruppen []UrsacheAnteil `json:"gruppen"`
@@ -142,12 +182,13 @@ var abfrageUrsachen = datenbank.Benenne("ursachen")
 
 // Ursachen zählt die Begründungen aus IRIS (DB-Züge) im Zeitraum.
 func (d *Dienst) Ursachen(ctx context.Context, f Musterfrage) (*UrsachenAntwort, error) {
-	von, bis, err := d.musterZeitraum(f)
+	fenster, err := d.musterFensterVon(f)
 	if err != nil {
 		return nil, err
 	}
+	von, bis := fenster.von, fenster.bis
 	b := strings.TrimSpace(f.Bahnhof)
-	schluessel := "ursachen|" + von + "|" + bis + "|" + b
+	schluessel := "ursachen|" + fenster.schluessel() + "|" + b
 	if a, ok := d.ausSpeicher(schluessel).(*UrsachenAntwort); ok {
 		return a, nil
 	}
@@ -157,6 +198,10 @@ func (d *Dienst) Ursachen(ctx context.Context, f Musterfrage) (*UrsachenAntwort,
 	defer d.frei()
 	par := []any{clickhouse.Named("zone", d.e.Zeitzone), clickhouse.Named("von", von), clickhouse.Named("bis", bis)}
 	eingrenzung := ""
+	if fenster.stunden > 0 { // die letzten Stunden: nach der Zeit der Meldung
+		eingrenzung = " AND abgerufen >= @ab AND abgerufen < @ende"
+		par = append(par, clickhouse.Named("ab", fenster.ab), clickhouse.Named("ende", fenster.ende))
+	}
 	if b != "" { // nur Meldungen der IRIS-Stationen dieses Bahnhofs (wie bei den Gleiswechseln)
 		lat, lon, err := d.bahnhofLage(ctx, b, von, bis)
 		if err != nil {
@@ -167,12 +212,12 @@ func (d *Dienst) Ursachen(ctx context.Context, f Musterfrage) (*UrsachenAntwort,
 			return nil, err
 		}
 		if len(evas) == 0 {
-			a := &UrsachenAntwort{Von: von, Bis: bis, Bahnhof: b, Gruppen: []UrsacheAnteil{},
+			a := &UrsachenAntwort{Von: von, Bis: bis, Stunden: fenster.stunden, Bahnhof: b, Gruppen: []UrsacheAnteil{},
 				Hinweis: fmt.Sprintf("Für %s liegen keine Begründungen der DB (IRIS) vor; sie gibt es nur für Bahnhöfe der DB.", b)}
 			d.inSpeicher(schluessel, a, bis)
 			return a, nil
 		}
-		eingrenzung = " AND eva IN (@evas)"
+		eingrenzung += " AND eva IN (@evas)"
 		par = append(par, clickhouse.Named("evas", evas))
 	}
 	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageUrsachen, "SELECT toUInt16(code) AS c, uniqExact(iris_id) AS n FROM iris_meldung WHERE typ = 'd' AND code IS NOT NULL"+
@@ -193,7 +238,7 @@ func (d *Dienst) Ursachen(ctx context.Context, f Musterfrage) (*UrsachenAntwort,
 	if err := rows.Err(); err != nil {
 		return nil, uebersetze(err)
 	}
-	a := &UrsachenAntwort{Von: von, Bis: bis, Bahnhof: b, Hinweis: "Begründungen der DB für ihre Züge (IRIS); andere Verkehrsunternehmen melden keine Ursachen. Ein Zug kann mehrere Begründungen haben."}
+	a := &UrsachenAntwort{Von: von, Bis: bis, Stunden: fenster.stunden, Bahnhof: b, Hinweis: "Begründungen der DB für ihre Züge (IRIS); andere Verkehrsunternehmen melden keine Ursachen. Ein Zug kann mehrere Begründungen haben."}
 	if b != "" {
 		a.Hinweis = fmt.Sprintf("Begründungen der DB für ihre Züge in %s (IRIS); andere Verkehrsunternehmen melden keine Ursachen. Ein Zug kann mehrere Begründungen haben.", b)
 	}
@@ -249,11 +294,12 @@ var abfrageEntstehung = datenbank.Benenne("entstehung")
 // Entstehung liefert die Abschnitte, auf denen Züge (editor.muster_verkehrsmittel) am meisten Verspätung
 // dazubekommen: Verspätung am Halt minus Verspätung am vorigen Halt derselben Fahrt.
 func (d *Dienst) Entstehung(ctx context.Context, f Musterfrage) ([]Abschnitt, error) {
-	von, bis, err := d.musterZeitraum(f)
+	fenster, err := d.musterFensterVon(f)
 	if err != nil {
 		return nil, err
 	}
-	schluessel := "entstehung|" + von + "|" + bis + "|" + f.Linie + "|" + filterSchluessel(f.Filter)
+	von, bis := fenster.von, fenster.bis
+	schluessel := "entstehung|" + fenster.schluessel() + "|" + f.Linie + "|" + filterSchluessel(f.Filter)
 	if a, ok := d.ausSpeicher(schluessel).([]Abschnitt); ok {
 		return a, nil
 	}
@@ -263,7 +309,7 @@ func (d *Dienst) Entstehung(ctx context.Context, f Musterfrage) ([]Abschnitt, er
 	defer d.frei()
 	sql := `SELECT vorher, station_name, round(sum(z) / 60) AS minuten, count() AS faelle, any(vlon), any(vlat), any(lon), any(lat)
 FROM (
-  SELECT station_name, lat, lon, verspaetung_s - lagInFrame(verspaetung_s, 1) OVER w AS z,
+  SELECT station_name, lat, lon, soll_an, verspaetung_s - lagInFrame(verspaetung_s, 1) OVER w AS z,
     lagInFrame(station_name, 1) OVER w AS vorher, lagInFrame(lat, 1) OVER w AS vlat, lagInFrame(lon, 1) OVER w AS vlon,
     row_number() OVER w2 AS nr
   FROM ankunft
@@ -290,6 +336,11 @@ GROUP BY vorher, station_name ORDER BY minuten DESC LIMIT @anzahl`
 			return nil, err
 		}
 		abfrage, par = fmt.Sprintf(sqlAuswahl, strings.Join(wo, " AND "), strings.Join(wo, " AND ")), fpar
+	}
+	if fenster.stunden > 0 {
+		// die letzten Stunden: Abschnitte, deren Ankunft laut Plan im Fenster liegt; der Halt davor darf früher sein
+		abfrage = strings.Replace(abfrage, "WHERE nr > 1 AND", "WHERE nr > 1 AND soll_an >= @ab AND soll_an < @ende AND", 1)
+		par = append(par, clickhouse.Named("ab", fenster.ab), clickhouse.Named("ende", fenster.ende))
 	}
 	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageEntstehung, abfrage, append(par,
 		clickhouse.Named("schwelle", int(d.e.MusterSchwelle.D().Seconds())), clickhouse.Named("anzahl", d.e.MusterAnzahl))...)
