@@ -21,6 +21,8 @@
 # Kosten für den laufenden Stapel: lesende Abfragen mit readonly, max_threads 2 und höchstens 2 GB Speicher, Tabelle
 # für Tabelle nacheinander; die Anfragen gehen einzeln an den internen Port der laufenden Auskunft.
 #
+# VERGLEICH_TABELLEN="tabelle1 tabelle2" beschränkt den Teil tabellen auf diese Tabellen.
+#
 # Prüfen, dass der Vergleich Abweichungen findet: VERGLEICH_STOERUNG=1 ändert bei jeder dritten Anfrage die Anfrage an
 # den zweiten Stapel (anderer Tag) und muss „verschieden“ melden.
 set -euo pipefail
@@ -93,10 +95,13 @@ ankunft_linie|log|tag = '$tag'|
 ankunft_tag|log|tag = '$tag'|
 "
 
+nur() { [ -z "${VERGLEICH_TABELLEN:-}" ] || [[ " $VERGLEICH_TABELLEN " == *" $1 "* ]]; }
+
 tabellen() {
   local t art bed ohne cols q schluessel quelle
   while IFS='|' read -r t art bed ohne; do
     [ -n "$t" ] || continue
+    nur "$t" || continue
     cols=$(spalten "$t" "${ohne:-_}")
     [ -n "$cols" ] || { printf 'tabellen\t%s\t-\t-\t-\tfehlt\n' "$t" >> "$zusammenfassung"; abweichung=1; continue; }
     quelle=$([ "$(hat_quelle "$t")" = 1 ] && echo quelle || echo "'-'")
@@ -117,6 +122,7 @@ tabellen() {
   versionen=$(sql "$ZWEIT_CLICKHOUSE" <<<"SELECT DISTINCT concat(quelle, '|', version) FROM gtfs_version WHERE abgerufen < '$morgen'" \
     | awk 'BEGIN { printf "[" } { printf "%s\x27%s\x27", (NR > 1 ? "," : ""), $0 } END { printf "]" }')
   for t in gtfs_version gtfs_fahrt gtfs_haltestelle gtfs_linie gtfs_betreiber gtfs_kalender gtfs_kalender_ausnahme gtfs_fahrtverlauf gtfs_verlaufpunkt; do
+    nur "$t" || continue
     ohne=_; [ "$t" = gtfs_version ] && ohne=abgerufen
     cols=$(spalten "$t" "$ohne")
     q="SELECT quelle, count(), sum(cityHash64(toString(tuple($cols)))) FROM $t FINAL
