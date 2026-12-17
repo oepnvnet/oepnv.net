@@ -175,7 +175,9 @@ func packeGegen(ctx context.Context, programm string, stufe int, bezug, aktuell 
 	if stufe > 19 {
 		args = append([]string{"--ultra"}, args...)
 	}
-	if bezug != "" {
+	// mit Bezug nur, wenn beide Dateien Inhalt haben: zstd 1.5.7 bricht mit --patch-from bei einer leeren Datei ab
+	// (FIO_highbit64: Assertion `v != 0', #18). Ohne Bezug gepackt liest entpackeGegen dasselbe, auch mit Bezug.
+	if bezug != "" && nichtLeer(bezug) && nichtLeer(aktuell) {
 		args = append(args, "--patch-from="+bezug)
 	}
 	var aus, fehler bytes.Buffer
@@ -185,6 +187,12 @@ func packeGegen(ctx context.Context, programm string, stufe int, bezug, aktuell 
 		return nil, fmt.Errorf("zstd-Programm %s scheitert: %w %s. rohspeicher.antwort_programm prüfen.", programm, err, bytes.TrimSpace(fehler.Bytes()))
 	}
 	return aus.Bytes(), nil
+}
+
+// nichtLeer meldet, ob die Datei Inhalt hat (eine fehlende gilt als nicht leer, zstd meldet den Fehler).
+func nichtLeer(pfad string) bool {
+	info, err := os.Stat(pfad)
+	return err != nil || info.Size() > 0
 }
 
 // entpackeGegen liest einen zstd-Rahmen, der gegen bezug (leer: ohne Bezug) gepackt ist. fensterMiB begrenzt

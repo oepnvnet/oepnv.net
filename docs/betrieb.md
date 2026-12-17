@@ -109,6 +109,8 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
   Antwort-Abgleich abgelegt und geprüft“. Gemessen 09.10.2026 an 40 DELFI-Antworten: 45,0 MB → 8,8 MB (Stufe 12).
   Jede Antwort wird vor dem Ersetzen gegen das Original geprüft; ältere, schon nachverdichtete Segmente wandelt
   der Lauf mit um. Von Hand: `docker compose run --rm sammler antwort-ablegen -quelle delfi_original_rt -tag 2026-10-08`.
+  Eine leere Antwort oder eine Antwort nach einer leeren packt der Lauf ohne Bezug (zstd bricht mit `--patch-from`
+  bei einer leeren Datei ab).
 - Lesen braucht das Programm nicht, aber den Inhalt der vorigen Antwort: Segmente im Antwort-Abgleich werden wie
   alle Segmente von Anfang an gelesen; je Strom hält der Leser eine Antwort (DELFI rund 50 MB). Zwischendateien
   liegen unter `rohspeicher.antwort_arbeit_pfad` (`/arbeit`, tmpfs, Größe `FS_ANTWORT_ARBEIT`).
