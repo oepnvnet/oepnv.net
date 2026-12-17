@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/zwischenspeicher"
 )
 
 // Erkundung ist eine Anfrage der Seite /erkunden: ein Ausschnitt (Zeitraum, Filter) und welche Teile
@@ -223,6 +225,11 @@ func endlich(x *float64) *float64 {
 	return x
 }
 
+var (
+	abfrageErkundenVerlauf   = datenbank.Benenne("erkunden_verlauf")
+	abfrageErkundenRangliste = datenbank.Benenne("erkunden_rangliste")
+)
+
 // Erkunde beantwortet eine Erkundung; die Teile laufen nebeneinander.
 func (d *Dienst) Erkunde(ctx context.Context, er Erkundung) (*Erkundet, error) {
 	schluessel, _ := json.Marshal(er)
@@ -289,7 +296,7 @@ func (d *Dienst) Erkunde(ctx context.Context, er Erkundung) (*Erkundet, error) {
 				return err
 			}
 			t := d.tabelleFuer(a, []*Kennzahl{a.k}, nil, spalte)
-			e, _, err := d.eintraege(ctx, "SELECT "+ausdruck+" AS w, '' AS z, "+alsZahl(t.ausdruck(a.k))+" AS wert, "+t.halte+" AS anz_halte, "+t.mit+" AS anz_mit, toUInt64(0) FROM "+t.name+" WHERE "+
+			e, _, err := d.eintraege(ctx, abfrageErkundenVerlauf, "SELECT "+ausdruck+" AS w, '' AS z, "+alsZahl(t.ausdruck(a.k))+" AS wert, "+t.halte+" AS anz_halte, "+t.mit+" AS anz_mit, toUInt64(0) FROM "+t.name+" WHERE "+
 				strings.Join(wo, " AND ")+" GROUP BY w ORDER BY w", par)
 			aus.Verlauf = e
 			return err
@@ -344,7 +351,7 @@ func (d *Dienst) Erkunde(ctx context.Context, er Erkundung) (*Erkundet, error) {
 			}
 			par = append(par, clickhouse.Named("anzahl", n), clickhouse.Named("mindest", d.e.Mindestfahrten))
 			t := d.tabelleFuer(a, []*Kennzahl{a.k}, []*Dimension{dim})
-			e, gesamt, err := d.eintraege(ctx, "SELECT toString("+dim.Ausdruck+") AS w, '' AS z, "+alsZahl(t.ausdruck(a.k))+" AS wert, "+t.halte+" AS anz_halte, "+t.mit+" AS anz_mit, count() OVER () AS werte FROM "+t.name+" WHERE "+
+			e, gesamt, err := d.eintraege(ctx, abfrageErkundenRangliste, "SELECT toString("+dim.Ausdruck+") AS w, '' AS z, "+alsZahl(t.ausdruck(a.k))+" AS wert, "+t.halte+" AS anz_halte, "+t.mit+" AS anz_mit, count() OVER () AS werte FROM "+t.name+" WHERE "+
 				strings.Join(wo, " AND ")+" GROUP BY w"+suche+" ORDER BY "+reihe+" LIMIT @anzahl", par)
 			if err == nil && dim.Zusatz != "" && len(e) > 0 {
 				// Zusatz (etwa topK der Bundesländer) nur für die gezeigten Werte: über alle Werte kostet er Gigabytes
@@ -423,13 +430,15 @@ func cmpFehler(alt, neu error) error {
 	return neu
 }
 
+var abfrageZusaetze = datenbank.Benenne("zusaetze")
+
 // zusaetze ergänzt den Zusatz der Dimension für die Einträge.
 func (d *Dienst) zusaetze(ctx context.Context, dim *Dimension, wo []string, par []any, e []Eintrag) error {
 	werte := make([]string, len(e))
 	for i, x := range e {
 		werte[i] = x.Wert
 	}
-	rows, err := d.l.Zeilen(ctx, "SELECT toString("+dim.Ausdruck+") AS w, "+dim.Zusatz+" FROM ankunft WHERE "+strings.Join(wo, " AND ")+
+	rows, err := d.l.Zeilen(ctx, abfrageZusaetze, "SELECT toString("+dim.Ausdruck+") AS w, "+dim.Zusatz+" FROM ankunft WHERE "+strings.Join(wo, " AND ")+
 		" AND toString("+dim.Ausdruck+") IN (@gezeigt) GROUP BY w", append(slices.Clone(par), clickhouse.Named("gezeigt", werte))...)
 	if err != nil {
 		return err
@@ -449,9 +458,11 @@ func (d *Dienst) zusaetze(ctx context.Context, dim *Dimension, wo []string, par 
 	return rows.Err()
 }
 
+var abfrageErkundenKennzahlen = datenbank.Benenne("erkunden_kennzahlen")
+
 // eineZeile liest eine Zeile in ziel.
 func (d *Dienst) eineZeile(ctx context.Context, sql string, par []any, ziel []any) error {
-	rows, err := d.l.Zeilen(ctx, sql, par...)
+	rows, err := d.l.Zeilen(ctx, abfrageErkundenKennzahlen, sql, par...)
 	if err != nil {
 		return err
 	}
@@ -465,8 +476,8 @@ func (d *Dienst) eineZeile(ctx context.Context, sql string, par []any, ziel []an
 }
 
 // eintraege liest Zeilen (w, z, wert, halte, mit, werte) und liefert die Einträge und die Zahl aller Werte.
-func (d *Dienst) eintraege(ctx context.Context, sql string, par []any) ([]Eintrag, uint64, error) {
-	rows, err := d.l.Zeilen(ctx, sql, par...)
+func (d *Dienst) eintraege(ctx context.Context, name *datenbank.Abfrage, sql string, par []any) ([]Eintrag, uint64, error) {
+	rows, err := d.l.Zeilen(ctx, name, sql, par...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -557,6 +568,8 @@ type Kartenfrage struct {
 	Dimensionen []string `json:"dimensionen"` // nur Pivot
 }
 
+var abfrageErkundenKarte = datenbank.Benenne("erkunden_karte")
+
 // Karte liefert die Bahnhöfe des Ausschnitts mit der Kennzahl, die mit den meisten Halten zuerst.
 func (d *Dienst) Karte(ctx context.Context, kf Kartenfrage) ([]Bahnhof, error) {
 	schluessel, _ := json.Marshal(kf)
@@ -575,7 +588,7 @@ func (d *Dienst) Karte(ctx context.Context, kf Kartenfrage) ([]Bahnhof, error) {
 		}
 		par = append(par, clickhouse.Named("grenze", d.e.KarteMaxBahnhoefe))
 		t := d.tabelleFuer(a, []*Kennzahl{a.k}, nil, "station", "station_name", "lat", "lon")
-		rows, err := d.l.Zeilen(ctx, "SELECT any(station_name), any(lat), any(lon), "+alsZahl(t.ausdruck(a.k))+" AS wert, "+t.halte+" AS anz_halte, "+t.mit+" "+
+		rows, err := d.l.Zeilen(ctx, abfrageErkundenKarte, "SELECT any(station_name), any(lat), any(lon), "+alsZahl(t.ausdruck(a.k))+" AS wert, "+t.halte+" AS anz_halte, "+t.mit+" "+
 			"FROM "+t.name+" WHERE "+strings.Join(wo, " AND ")+" GROUP BY station ORDER BY anz_halte DESC LIMIT @grenze", par...)
 		if err != nil {
 			return err
@@ -597,6 +610,8 @@ func (d *Dienst) Karte(ctx context.Context, kf Kartenfrage) ([]Bahnhof, error) {
 	d.inSpeicher("karte|"+string(schluessel), b, a.bis.Format(time.DateOnly))
 	return b, nil
 }
+
+var abfrageErkundenPivot = datenbank.Benenne("erkunden_pivot")
 
 // Pivot schreibt die vorsummierten Zeilen des Ausschnitts als CSV: Dimensionen, Zählwerte und je Zeile
 // abgeleitete Kennzahlen, die der Pivot gewichtet zusammenfasst.
@@ -637,7 +652,7 @@ func (d *Dienst) Pivot(ctx context.Context, kf Kartenfrage, w io.Writer) error {
 			return err
 		}
 		par = append(par, clickhouse.Named("grenze", d.e.PivotMaxZeilen+1))
-		rows, err := d.l.Zeilen(ctx, "SELECT "+strings.Join(spalten, ", ")+", "+zaehl+
+		rows, err := d.l.Zeilen(ctx, abfrageErkundenPivot, "SELECT "+strings.Join(spalten, ", ")+", "+zaehl+
 			" FROM "+t.name+" WHERE "+strings.Join(wo, " AND ")+" GROUP BY "+strings.Join(gruppen, ", ")+" LIMIT @grenze", par...)
 		if err != nil {
 			return err
@@ -689,10 +704,14 @@ func (d *Dienst) ausSpeicher(schluessel string) any {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if s, ok := d.allgemein[schluessel]; ok && d.jetzt().Before(s.bis) {
+		speicherAbfrage.Zugriff(true)
 		return s.wert
 	}
+	speicherAbfrage.Zugriff(false)
 	return nil
 }
+
+var speicherAbfrage = zwischenspeicher.Neu("abfrage")
 
 // inSpeicher legt eine Antwort ab: editor.zwischenspeicher lang, editor.zwischenspeicher_fest lang, wenn tag (letzter
 // Tag der Antwort, JJJJ-MM-TT in Ortszeit) fest ist (siehe istFest), denn danach ändert sich die Antwort kaum noch.
@@ -763,11 +782,13 @@ func (d *Dienst) istFest(tag string) bool {
 	return d.fertig[tag]
 }
 
+var abfrageLadeFertig = datenbank.Benenne("lade_fertig")
+
 func (d *Dienst) ladeFertig() {
 	// ohne eigene Frist: grenzen setzt max_execution_time, eine Frist im Kontext erhöhte sie über die Grenze des Nutzers
 	ctx := context.Background()
 	neu := map[string]bool{}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), "SELECT toString(tag) FROM ankunft_lauf GROUP BY tag"+
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageLadeFertig, "SELECT toString(tag) FROM ankunft_lauf GROUP BY tag"+
 		" HAVING argMax(abgeschlossen, geschrieben) = 1 OR argMax(bis, geschrieben) >= addSeconds(toDateTime(addDays(tag, 1), @zone), @nachlauf)",
 		clickhouse.Named("zone", d.e.Zeitzone), clickhouse.Named("nachlauf", int64(d.e.ZwischenspeicherNachlauf.D().Seconds())))
 	if err == nil {

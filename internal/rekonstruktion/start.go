@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/gattung"
 )
 
@@ -218,10 +219,16 @@ func zuwachsRaten(alt, neu *Startzahlen) {
 	}
 }
 
+var (
+	abfrageStatistikTabellen = datenbank.Benenne("statistik_tabellen")
+	abfrageStatistikEchtzeit = datenbank.Benenne("statistik_echtzeit")
+	abfrageStatistikAutobahn = datenbank.Benenne("statistik_autobahn")
+)
+
 // Statistik zählt Tabellen, Tage der Faktentabelle, heutige Echtzeit je Quelle und aktive Autobahn-Ereignisse.
 func (q CHQuelle) Statistik(ctx context.Context, tage int, toleranz time.Duration, dienste []string, g gattung.Regeln) (*Startzahlen, error) {
 	z := &Startzahlen{Autobahn: map[string]uint64{}}
-	rows, err := q.CH.Zeilen(ctx, "SELECT table, sum(rows), sum(bytes_on_disk) FROM system.parts WHERE database = currentDatabase() AND active GROUP BY table ORDER BY sum(rows) DESC")
+	rows, err := q.CH.Zeilen(ctx, abfrageStatistikTabellen, "SELECT table, sum(rows), sum(bytes_on_disk) FROM system.parts WHERE database = currentDatabase() AND active GROUP BY table ORDER BY sum(rows) DESC")
 	if err != nil {
 		return nil, fmt.Errorf("Tabellengrößen: %w", err)
 	}
@@ -241,7 +248,7 @@ func (q CHQuelle) Statistik(ctx context.Context, tage int, toleranz time.Duratio
 	}
 	z.Tage, z.Gattungen = tz, gattungen
 
-	rows, err = q.CH.Zeilen(ctx, "SELECT quelle, count(), uniqExact(trip_id) FROM echtzeit_aenderung WHERE start_datum = today() GROUP BY quelle ORDER BY count() DESC")
+	rows, err = q.CH.Zeilen(ctx, abfrageStatistikEchtzeit, "SELECT quelle, count(), uniqExact(trip_id) FROM echtzeit_aenderung WHERE start_datum = today() GROUP BY quelle ORDER BY count() DESC")
 	if err != nil {
 		return nil, fmt.Errorf("Echtzeit je Quelle: %w", err)
 	}
@@ -255,7 +262,7 @@ func (q CHQuelle) Statistik(ctx context.Context, tage int, toleranz time.Duratio
 	}
 	rows.Close()
 
-	rows, err = q.CH.Zeilen(ctx, `SELECT dienst, count() FROM (
+	rows, err = q.CH.Zeilen(ctx, abfrageStatistikAutobahn, `SELECT dienst, count() FROM (
   SELECT dienst, kennung, argMax(vorhanden, abgerufen) AS v FROM autobahn_ereignis WHERE dienst IN ? GROUP BY dienst, kennung)
 WHERE v = 1 GROUP BY dienst`, dienste)
 	if err != nil {
@@ -279,9 +286,14 @@ type Tageszahlquelle interface {
 	Tageszahlen(ctx context.Context, von, bis int, toleranz time.Duration, g gattung.Regeln) ([]Tageszahl, []Gattungszahl, error)
 }
 
+var (
+	abfrageTageszahlen          = datenbank.Benenne("tageszahlen")
+	abfrageTageszahlenGattungen = datenbank.Benenne("tageszahlen_gattungen")
+)
+
 // Tageszahlen zählt die Faktentabelle je Tag und je Gattung, neueste Tage zuerst.
 func (q CHQuelle) Tageszahlen(ctx context.Context, von, bis int, toleranz time.Duration, g gattung.Regeln) (tageszahlen []Tageszahl, gattungen []Gattungszahl, err error) {
-	rows, err := q.CH.Zeilen(ctx, `SELECT toString(tag), count(), countIf(echtzeit = 1),
+	rows, err := q.CH.Zeilen(ctx, abfrageTageszahlen, `SELECT toString(tag), count(), countIf(echtzeit = 1),
   round(100 * countIf(echtzeit = 1 AND status = 'gefahren' AND verspaetung_s <= ?) / greatest(countIf(echtzeit = 1), 1), 1),
   ifNotFinite(round(avgIf(verspaetung_s, echtzeit = 1 AND status = 'gefahren') / 60, 2), 0),
   countIf(status = 'ausgefallen')
@@ -300,7 +312,7 @@ FROM ankunft WHERE tag BETWEEN today() - ? AND today() - ? GROUP BY tag ORDER BY
 	rows.Close()
 
 	// Gattungen: erst je Linie zählen, dann die Regeln auf die wenigen Linien anwenden
-	rows, err = q.CH.Zeilen(ctx, `SELECT toString(tag), `+g.SQLBereich("linie", "route_type")+` AS bereich, `+g.SQLGattung("linie", "route_type")+` AS gattung,
+	rows, err = q.CH.Zeilen(ctx, abfrageTageszahlenGattungen, `SELECT toString(tag), `+g.SQLBereich("linie", "route_type")+` AS bereich, `+g.SQLGattung("linie", "route_type")+` AS gattung,
   sum(h), sum(e), if(sum(e) = 0, NULL, round(100 * sum(p) / sum(e), 1)), if(sum(vn) = 0, NULL, round(sum(vs) / sum(vn) / 60, 2)), sum(a)
 FROM (SELECT tag, linie, route_type, count() AS h, countIf(echtzeit = 1) AS e,
     countIf(echtzeit = 1 AND status = 'gefahren' AND verspaetung_s <= ?) AS p,

@@ -9,6 +9,8 @@ import (
 	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
+var abfrageTestSicht = Benenne("test_sicht")
+
 // Läuft nur mit einem echten Server: FS_TEST_CLICKHOUSE=host:port, FS_TEST_CLICKHOUSE_PASSWORT.
 func TestClickHouseEcht(t *testing.T) {
 	adresse := os.Getenv("FS_TEST_CLICKHOUSE")
@@ -31,7 +33,7 @@ func TestClickHouseEcht(t *testing.T) {
 		t.Fatalf("Stand einer unbekannten Quelle: %v, %v", ok, err)
 	}
 	tag := time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC)
-	if err := c.SetzeStand(ctx, "test", tag, 42); err != nil {
+	if err := c.SetzeStand(ctx, "test", tag, 42, tag); err != nil {
 		t.Fatal(err)
 	}
 	if t2, nr, ok, err := c.Stand(ctx, "test"); err != nil || !ok || nr != 42 || !t2.Equal(tag) {
@@ -52,7 +54,7 @@ func TestClickHouseEcht(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, sicht := range []string{"messluecke", "fahrt_zuordnung", "zuordnungsquote"} {
-		if _, err := c.Abfrage(ctx, "SELECT * FROM "+sicht+" LIMIT 1"); err != nil {
+		if _, err := c.AlsText(ctx, abfrageTestSicht, "SELECT * FROM "+sicht+" LIMIT 1"); err != nil {
 			t.Fatalf("Sicht %s: %v", sicht, err)
 		}
 	}

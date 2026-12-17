@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Aufzug-Wächter (V5): Wechsel der Aufzüge und Rolltreppen eines Bahnhofs zwischen „in Betrieb“ und „außer Betrieb“
@@ -36,6 +37,8 @@ type AnlagenMeldungen struct {
 	GeradeAus int              `json:"gerade_aus"`
 	Meldungen []AnlagenMeldung `json:"meldungen"`
 }
+
+var abfrageAnlagenMeldungenAm = datenbank.Benenne("anlagen_meldungen_am")
 
 // AnlagenMeldungenAm liefert die Wechsel am Bahnhof.
 func (d *Dienst) AnlagenMeldungenAm(ctx context.Context, bahnhof string) (*AnlagenMeldungen, error) {
@@ -69,7 +72,7 @@ func (d *Dienst) AnlagenMeldungenAm(ctx context.Context, bahnhof string) (*Anlag
 	for id := range stamm {
 		ids = append(ids, id)
 	}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), `WITH s AS (SELECT anlage_id, abgerufen, toInt8(status IN (@ausfall)) AS aus FROM anlage_status
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageAnlagenMeldungenAm, `WITH s AS (SELECT anlage_id, abgerufen, toInt8(status IN (@ausfall)) AS aus FROM anlage_status
     WHERE quelle IN (@quellen) AND vorhanden = 1 AND anlage_id IN (@ids)),
   w AS (SELECT anlage_id, abgerufen, aus, lagInFrame(aus, 1, toInt8(-1)) OVER (PARTITION BY anlage_id ORDER BY abgerufen ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS vorher FROM s)
 SELECT anlage_id, toInt64(toUnixTimestamp(abgerufen)), aus, vorher FROM w WHERE aus != vorher ORDER BY abgerufen`,

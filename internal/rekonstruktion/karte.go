@@ -190,12 +190,14 @@ func (a *Auskunft) Kartenlage(ctx context.Context, t time.Time, ist bool, verkeh
 	if a.karte.p == p {
 		if k, ok := a.karte.lagen[sch]; ok {
 			a.karte.mu.Unlock()
+			speicherKarte.Zugriff(true)
 			return k, nil
 		}
 	} else {
 		a.karte.p, a.karte.lagen, a.karte.reihe, a.karte.netz = p, map[kartenSchluessel]*Kartenlage{}, nil, nil
 	}
 	a.karte.mu.Unlock()
+	speicherKarte.Zugriff(false)
 
 	arbeiter := max(1, a.e.KarteRechenkerne)
 	teile := make([]*Kartenlage, arbeiter)

@@ -50,6 +50,8 @@ type Verarbeiter struct {
 	mu    sync.Mutex
 	stand map[string]*QuellenStand
 	gross chan struct{} // große Datensätze nacheinander
+
+	metriken *metriken
 }
 
 func Neu(e einstellungen.Einstellungen, ziel datenbank.Ziel, log *slog.Logger) (*Verarbeiter, error) {
@@ -66,7 +68,7 @@ func Neu(e einstellungen.Einstellungen, ziel datenbank.Ziel, log *slog.Logger) (
 		return nil, err
 	}
 	dek.MitAntwortFenster(e.Rohspeicher.AntwortFensterMiB)
-	return &Verarbeiter{e: e, ziel: ziel, log: log, zone: zone, dek: dek, stand: map[string]*QuellenStand{}, gross: make(chan struct{}, 1)}, nil
+	return &Verarbeiter{e: e, ziel: ziel, log: log, zone: zone, dek: dek, stand: map[string]*QuellenStand{}, gross: make(chan struct{}, 1), metriken: neueMetriken()}, nil
 }
 
 // Staende liefert eine Momentaufnahme des Fortschritts je Quelle.
@@ -144,6 +146,11 @@ func (v *Verarbeiter) folge(ctx context.Context, q string) {
 		if err := v.durchlauf(ctx, z); err != nil && ctx.Err() == nil {
 			v.log.Error("Verarbeitung einer Quelle unterbrochen; sie beginnt nach der Wartezeit erneut ab dem gesicherten Stand", "quelle", q, "fehler", err)
 			v.aendere(q, func(s *QuellenStand) { s.Fehler = err.Error() })
+			if z.buendel.fehler != nil {
+				z.m.fehlschlag(fehlerSchreiben)
+			} else {
+				z.m.fehlschlag(fehlerDurchlauf)
+			}
 			z.schliesse()
 			z = v.neuerZustand(q) // ungesicherte Zeilen und Erkennungsstand verwerfen, neu aufwärmen
 		}
@@ -175,12 +182,15 @@ type zustand struct {
 
 	grossGesperrt bool // Sperre für einen großen Datensatz gehalten
 	gross         bool // Quelle liefert große Datensätze (Einstellung oder einmal gesehen)
+
+	m *quellenMetriken
 }
 
 func (v *Verarbeiter) neuerZustand(q string) *zustand {
 	format := v.e.Quellen[q].Format
 	p := parserFuer(format)
-	return &zustand{quelle: q, format: format, parser: p, gross: v.e.Quellen[q].Gross, buendel: &buendel{ziel: v.ziel, max: v.e.Verarbeiter.Buendelgroesse, zeilen: datenbank.Zeilen{}}}
+	m := v.metriken.fuer(q)
+	return &zustand{quelle: q, format: format, parser: p, gross: v.e.Quellen[q].Gross, m: m, buendel: &buendel{ziel: v.ziel, max: v.e.Verarbeiter.Buendelgroesse, zeilen: datenbank.Zeilen{}, m: m}}
 }
 
 // parserFuer liefert einen frischen Parser für ein Format; nil bei leerem Format.
@@ -329,7 +339,7 @@ func (v *Verarbeiter) durchlauf(ctx context.Context, z *zustand) error {
 		default:
 			// beschädigter Datensatz: in die Quarantäne, weiterlesen
 			nummer := z.leser.Nummer()
-			if err := v.quarantaene(z, nummer, rohspeicher.Datensatz{}, err); err != nil {
+			if err := v.quarantaene(z, nummer, rohspeicher.Datensatz{}, err, fehlerBeschaedigt); err != nil {
 				return err
 			}
 		}
@@ -411,6 +421,7 @@ func teileGroesse(teile [][]byte) int64 {
 }
 
 func (v *Verarbeiter) ueberspringe(z *zustand, d rohspeicher.Datensatz, teile [][]byte) {
+	z.m.uebersprungen.Inc()
 	z.letzte = d.Zeit
 	if d.Art == rohspeicher.ArtBetrieb {
 		switch d.Meta["ereignis"] {
@@ -482,7 +493,7 @@ func (v *Verarbeiter) verarbeite(ctx context.Context, z *zustand, d rohspeicher.
 			if z.buendel.fehler != nil {
 				return z.buendel.fehler // Schreibfehler: nicht in die Quarantäne, später erneut
 			}
-			if err := v.quarantaene(z, nummer, d, err); err != nil {
+			if err := v.quarantaene(z, nummer, d, err, fehlerParser); err != nil {
 				return err
 			}
 		}
@@ -491,7 +502,8 @@ func (v *Verarbeiter) verarbeite(ctx context.Context, z *zustand, d rohspeicher.
 	return nil
 }
 
-func (v *Verarbeiter) quarantaene(z *zustand, nummer uint64, d rohspeicher.Datensatz, fehler error) error {
+func (v *Verarbeiter) quarantaene(z *zustand, nummer uint64, d rohspeicher.Datensatz, fehler error, art int) error {
+	z.m.fehlschlag(art)
 	v.log.Warn("Datensatz in die Quarantäne gelegt", "quelle", z.quelle, "tag", z.tag.Format(time.DateOnly), "datensatz", nummer, "strom", d.Strom, "fehler", fehler)
 	v.aendere(z.quelle, func(s *QuellenStand) { s.Quarantaene++ })
 	return z.buendel.Fuege("quarantaene", z.quelle, z.tag, nummer, d.Strom, d.Zeit, fehler.Error(), time.Now().UTC())
@@ -503,10 +515,15 @@ func (v *Verarbeiter) sichere(ctx context.Context, z *zustand) error {
 	if err := z.buendel.leere(); err != nil {
 		return err
 	}
+	if z.leser != nil {
+		if rest, err := z.leser.Rest(); err == nil {
+			z.m.rueckstand.Set(float64(rest))
+		}
+	}
 	if z.nr == z.gesichert {
 		return nil
 	}
-	if err := v.ziel.SetzeStand(ctx, z.quelle, z.tag, z.nr); err != nil {
+	if err := v.ziel.SetzeStand(ctx, z.quelle, z.tag, z.nr, z.letzte); err != nil {
 		return err
 	}
 	z.gesichert = z.nr
@@ -525,6 +542,7 @@ type buendel struct {
 	anzahl int
 	seit   time.Time
 	fehler error
+	m      *quellenMetriken
 }
 
 func (b *buendel) Fuege(tabelle string, werte ...any) error {
@@ -558,6 +576,7 @@ func (b *buendel) leere() error {
 			b.fehler = err
 			return err
 		}
+		b.m.geschrieben(t, len(b.zeilen[t]))
 		delete(b.zeilen, t)
 	}
 	b.anzahl, b.fehler = 0, nil

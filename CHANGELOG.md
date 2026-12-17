@@ -5,6 +5,29 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Die Auskunft meldet unter `/metrics` Dauer und Größe der Antworten je Route (Muster im ServeMux, fremde Pfade als
+  `unbekannt`) und Statusklasse, laufende Anfragen, Treffer und Fehlgriffe der Zwischenspeicher, Tage im Speicher samt
+  geschätzter Größe, die Dauer des Ladens eines Tages, laufende und wartende Rechnungen von `/reise/zeiten` und den
+  Datenstand je Quelle aus ClickHouse. Alle Metriken mit Labels und der Zahl der Reihen stehen in `docs/betrieb.md`
+  unter „Metriken“.
+- Neue Einstellung `auskunft.datenstand_takt` (Vorgabe `1m`, `0` schaltet ab): so oft liest die Auskunft den Datenstand
+  je Quelle für `fahrtenschreiber_daten_stand_sekunden`.
+
+## 0.3.6 (17.12.2026)
+
+- Der Sammler meldet je Quelle Dauer und Ergebnis jedes HTTP-Abrufs, Schutzschalter, Pausen, Fehlschläge in Folge, die
+  Verspätung der Takte und die ausstehenden Abrufe eines Takts, dazu Größe und Dauer des Sicherns der Zustandsdatei.
+- Der Verarbeiter meldet geschriebene Zeilen je Quelle und Tabelle, übersprungene Datensätze, den Rückstand im Segment
+  und Fehler je Art.
+- `verarbeitung_stand` bekommt die Spalte `letzte_zeit` (Zeit des jüngsten verarbeiteten Datensatzes). Bestehende
+  Datenbanken bekommen sie beim Start der Dienste; der Wert füllt sich mit dem nächsten verarbeiteten Datensatz.
+
+## 0.3.5 (17.12.2026)
+
+- Verarbeiter und Auskunft melden Dauer, Fehler und gelesene Zeilen je ClickHouse-Abfrage. Jede Stelle im Code, die
+  ClickHouse fragt, trägt dafür einen festen Namen (`datenbank.Benenne`); ohne Namen nimmt die Verbindung keine
+  Anweisung an.
+
 ## 0.3.4 (17.12.2026)
 
 - Die Oberfläche ist jetzt ein eigenes Projekt (https://github.com/oepnvnet/frontend). Die Auskunft liefert ihre gebauten

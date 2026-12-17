@@ -716,3 +716,19 @@ func TestZustandBehalten(t *testing.T) {
 	_, err = Lade(schreibeDatei(t, "[rohspeicher]\nzustand_behalten = \"1h\"\n"), nil)
 	erwarteFehler(t, err, "rohspeicher.zustand_behalten")
 }
+
+func TestDatenstandTakt(t *testing.T) {
+	if Vorgaben().Auskunft.DatenstandTakt.D() != time.Minute {
+		t.Fatalf("Vorgabe auskunft.datenstand_takt: %s", Vorgaben().Auskunft.DatenstandTakt.D())
+	}
+	e, err := Lade(schreibeDatei(t, "[auskunft]\ndatenstand_takt = \"0s\"\n"), nil)
+	if err != nil || e.Auskunft.DatenstandTakt.D() != 0 {
+		t.Fatalf("0 schaltet ab: %v %v", err, e.Auskunft.DatenstandTakt)
+	}
+	e, err = Lade(schreibeDatei(t, "[auskunft]\ndatenstand_takt = \"5m\"\n"), nil)
+	if err != nil || e.Auskunft.DatenstandTakt.D() != 5*time.Minute {
+		t.Fatalf("5m: %v %v", err, e.Auskunft.DatenstandTakt)
+	}
+	_, err = Lade(schreibeDatei(t, "[auskunft]\ndatenstand_takt = \"1s\"\n"), nil)
+	erwarteFehler(t, err, "auskunft.datenstand_takt")
+}

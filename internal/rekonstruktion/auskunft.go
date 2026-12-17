@@ -97,6 +97,7 @@ func (a *Auskunft) Lauf(ctx context.Context) {
 	}
 	go a.reiseNachts(ctx)
 	go a.messeLive(ctx)
+	go a.messeDatenstand(ctx)
 	a.raeumeTagDateien(true)
 	for ctx.Err() == nil {
 		if err := a.Aktualisiere(ctx); err != nil && ctx.Err() == nil {
@@ -229,8 +230,10 @@ func (a *Auskunft) tag(ctx context.Context, p *Fahrplan, d Datum) (*Zeitleiste, 
 	if z := a.tage[d]; z != nil && a.p == p {
 		a.genutzt[d] = time.Now()
 		a.mu.Unlock()
+		speicherTage.Zugriff(true)
 		return z, nil
 	}
+	speicherTage.Zugriff(false)
 	l := a.ladungen[d]
 	if l == nil || l.p != p {
 		l = &tagLadung{p: p, fertig: make(chan struct{})}
@@ -285,7 +288,9 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 	}
 	abgeschlossen := d < DatumAus(a.jetzt().In(a.zone))-1 // wird nicht mehr nachgeladen
 	if abgeschlossen {
+		beginn := time.Now()
 		if z, ok := a.ladeTagDatei(p, d); ok {
+			tagLadenDatei.Observe(time.Since(beginn).Seconds())
 			return z, nil
 		}
 	}
@@ -307,6 +312,7 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 	if a.e.SpeicherZurueckgeben {
 		debug.FreeOSMemory() // frei gewordenen Speicher dem System zurückgeben, statt ihn bis zum nächsten Bedarf zu halten
 	}
+	tagLadenClickHouse.Observe(time.Since(start).Seconds())
 	zeilen, unpassend := z.Umfang()
 	a.log.Info("Echtzeit eines Tages geladen", "tag", d.String(), "aenderungen", zeilen, "unpassend", unpassend, "sekunden", int(time.Since(start).Seconds()))
 	return z, nil

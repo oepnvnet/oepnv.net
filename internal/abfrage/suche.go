@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // suche zerlegt einen Suchtext in Wörter. Jedes Wort muss im Wert vorkommen oder – bei Dimensionen mit
@@ -164,6 +165,8 @@ func (s *suche) vorrangOrt() string {
 	return "(match(w, @vorrang_ort) AND " + strings.Join(alle, " AND ") + ") * 12"
 }
 
+var abfrageSucheOrte = datenbank.Benenne("suche_orte")
+
 // orte liefert je Wert, der nur über Halte gefunden wurde, die passenden Halte (höchstens suche_orte).
 func (d *Dienst) orte(ctx context.Context, s *suche, wo []string, par []any, werte []string, tab tabelle) (map[string]string, error) {
 	if s.leer() || len(s.dim.SucheAuch) == 0 || s.dim.SucheZeigen == "" {
@@ -188,7 +191,7 @@ func (d *Dienst) orte(ctx context.Context, s *suche, wo []string, par []any, wer
 		"(SELECT toString(%s) AS w, toString(%s) AS h, %s AS n FROM %s WHERE %s AND toString(%s) IN (@gezeigt) AND (%s) GROUP BY w, h) GROUP BY w",
 		max(1, s.dim.SucheOrte), s.dim.Ausdruck, s.dim.SucheZeigen, tab.halte, tab.name, strings.Join(wo, " AND "), s.dim.Ausdruck, strings.Join(treffer, " OR "))
 	p := append(append(slices.Clone(par), spar...), clickhouse.Named("gezeigt", gesucht))
-	rows, err := d.l.Zeilen(ctx, sql, p...)
+	rows, err := d.l.Zeilen(ctx, abfrageSucheOrte, sql, p...)
 	if err != nil {
 		return nil, uebersetze(err)
 	}

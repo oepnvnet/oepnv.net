@@ -7,11 +7,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 type testAbfrager struct{ sql []string }
 
-func (a *testAbfrager) Abfrage(_ context.Context, sql string) ([][]string, error) {
+func (a *testAbfrager) AlsText(_ context.Context, _ *datenbank.Abfrage, sql string) ([][]string, error) {
 	a.sql = append(a.sql, sql)
 	switch {
 	case strings.Contains(sql, "system.parts"):

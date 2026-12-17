@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"github.com/oepnvnet/server/internal/datenbank"
 	"sort"
 	"strings"
 	"sync"
@@ -20,9 +21,14 @@ type LiveQuelle interface {
 	Live(ctx context.Context) ([]TabellenZahl, map[string]uint64, error)
 }
 
+var (
+	abfrageLiveTabellen = datenbank.Benenne("live_tabellen")
+	abfrageLiveEchtzeit = datenbank.Benenne("live_echtzeit")
+)
+
 // Live misst die Größe der Tabellen und zählt die heutigen Änderungen je Echtzeitquelle.
 func (q CHQuelle) Live(ctx context.Context) ([]TabellenZahl, map[string]uint64, error) {
-	rows, err := q.CH.Zeilen(ctx, "SELECT table, sum(rows), sum(bytes_on_disk) FROM system.parts WHERE database = currentDatabase() AND active GROUP BY table ORDER BY sum(rows) DESC")
+	rows, err := q.CH.Zeilen(ctx, abfrageLiveTabellen, "SELECT table, sum(rows), sum(bytes_on_disk) FROM system.parts WHERE database = currentDatabase() AND active GROUP BY table ORDER BY sum(rows) DESC")
 	if err != nil {
 		return nil, nil, fmt.Errorf("Tabellengrößen: %w", err)
 	}
@@ -36,7 +42,7 @@ func (q CHQuelle) Live(ctx context.Context) ([]TabellenZahl, map[string]uint64, 
 		tabellen = append(tabellen, t)
 	}
 	rows.Close()
-	rows, err = q.CH.Zeilen(ctx, "SELECT quelle, count() FROM echtzeit_aenderung WHERE start_datum = today() GROUP BY quelle")
+	rows, err = q.CH.Zeilen(ctx, abfrageLiveEchtzeit, "SELECT quelle, count() FROM echtzeit_aenderung WHERE start_datum = today() GROUP BY quelle")
 	if err != nil {
 		return nil, nil, fmt.Errorf("Echtzeit je Quelle: %w", err)
 	}

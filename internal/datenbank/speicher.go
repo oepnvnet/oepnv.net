@@ -47,7 +47,7 @@ func (s *Speicher) Stand(_ context.Context, quelle string) (time.Time, uint64, b
 	return st.tag, st.nr, ok, nil
 }
 
-func (s *Speicher) SetzeStand(_ context.Context, quelle string, tag time.Time, nr uint64) error {
+func (s *Speicher) SetzeStand(_ context.Context, quelle string, tag time.Time, nr uint64, _ time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stand[quelle] = struct {

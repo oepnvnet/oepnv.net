@@ -3,6 +3,7 @@ package rekonstruktion
 import (
 	"context"
 	"fmt"
+	"github.com/oepnvnet/server/internal/datenbank"
 	"log/slog"
 	"math"
 	"time"
@@ -145,12 +146,14 @@ func formatKomma(x float64) string {
 	return s
 }
 
+var abfrageJuengsteAenderungen = datenbank.Benenne("juengste_aenderungen")
+
 // JuengsteAenderungen liest die jüngste Ablage je Quelle aus Echtzeit, Aufzügen und IRIS (dort heißt die Quelle iris).
 func (q CHQuelle) JuengsteAenderungen(ctx context.Context, seit time.Time) (map[string]time.Time, error) {
 	s := seit.UTC()
 	// start_datum grenzt die Tabelle (sortiert nach Quelle und Betriebstag) auf die letzten Tage ein; eine Fahrt läuft
 	// höchstens einen Tag vor oder nach ihrem Betriebstag (ohne die Grenze las die Abfrage alle Tage: 191 Mio. Zeilen)
-	rows, err := q.CH.Zeilen(ctx, `SELECT toString(quelle) AS q, toInt64(toUnixTimestamp64Milli(max(abgerufen))) FROM echtzeit_aenderung WHERE start_datum >= toDate(?) - 2 AND abgerufen >= ? GROUP BY q
+	rows, err := q.CH.Zeilen(ctx, abfrageJuengsteAenderungen, `SELECT toString(quelle) AS q, toInt64(toUnixTimestamp64Milli(max(abgerufen))) FROM echtzeit_aenderung WHERE start_datum >= toDate(?) - 2 AND abgerufen >= ? GROUP BY q
 UNION ALL SELECT toString(quelle) AS q, toInt64(toUnixTimestamp64Milli(max(abgerufen))) FROM anlage_status WHERE abgerufen >= ? GROUP BY q
 UNION ALL SELECT 'iris' AS q, toInt64(toUnixTimestamp64Milli(max(abgerufen))) FROM iris_aenderung WHERE betriebstag >= toDate(?) - 1 AND abgerufen >= ? GROUP BY q`, s, s, s, s, s)
 	if err != nil {

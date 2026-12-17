@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Warnung ist eine Meldung des DWD (CAP) aus dwd_warnung.
@@ -106,9 +107,11 @@ func (l *Wetterlage) Bei(ags string, t int64) (schwere, ereignis string) {
 	return best.schwere, best.ereignis
 }
 
+var abfrageWetterwarnungen = datenbank.Benenne("wetterwarnungen")
+
 // Wetterwarnungen liest die Meldungen aus dwd_warnung, die zwischen von und bis gesendet wurden.
 func (q CHQuelle) Wetterwarnungen(ctx context.Context, quellen, dringlichkeit []string, von, bis time.Time) ([]Warnung, error) {
-	rows, err := q.CH.Zeilen(ctx, `SELECT kennung, gesendet, art, bezuege, ereignis, schwere, beginn, ende, warnzellen
+	rows, err := q.CH.Zeilen(ctx, abfrageWetterwarnungen, `SELECT kennung, gesendet, art, bezuege, ereignis, schwere, beginn, ende, warnzellen
 		FROM dwd_warnung FINAL
 		WHERE quelle IN (@quellen) AND status = 'Actual' AND dringlichkeit IN (@dringlichkeit) AND gesendet BETWEEN @von AND @bis`,
 		clickhouse.Named("quellen", quellen), clickhouse.Named("dringlichkeit", dringlichkeit),

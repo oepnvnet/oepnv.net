@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Leihräder und Roller aus GBFS (gbfs_fahrzeug). Die Tabelle hält Änderungen: eine Zeile, wenn ein Fahrzeug
@@ -94,6 +95,8 @@ func (d *Dienst) leihArt(system, typ string) (string, string) {
 	return d.e.LeihSonst, d.e.LeihSonst
 }
 
+var abfrageLeihBestand = datenbank.Benenne("leih_bestand")
+
 // leihBestand liest die freien Fahrzeuge im Rahmen zum Zeitpunkt; mit Umkreis nur die um den Punkt, mit Zelle
 // gerundet auf ein Raster dieser Größe in Grad.
 func (d *Dienst) leihBestand(ctx context.Context, zeit time.Time, rahmen [4]float64, lat, lon, umkreis, zelle float64) ([]leihZeile, error) {
@@ -115,7 +118,7 @@ func (d *Dienst) leihBestand(ctx context.Context, zeit time.Time, rahmen [4]floa
 		par = append(par, clickhouse.Named("lat", lat), clickhouse.Named("lon", lon), clickhouse.Named("umkreis", umkreis))
 	}
 	sql += " GROUP BY 1, 2, 3, 4"
-	rows, err := d.l.Zeilen(d.grenzen(ctx), sql, par...)
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageLeihBestand, sql, par...)
 	if err != nil {
 		return nil, uebersetze(err)
 	}

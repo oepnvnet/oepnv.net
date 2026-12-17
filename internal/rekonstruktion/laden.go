@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
-
 	"github.com/oepnvnet/server/internal/datenbank"
 )
 
@@ -33,8 +32,10 @@ type CHQuelle struct{ CH *datenbank.ClickHouse }
 
 const ohneZeit = math.MinInt32
 
+var abfrageNeuesteVersion = datenbank.Benenne("neueste_version")
+
 func (q CHQuelle) NeuesteVersion(ctx context.Context, quelle string) (string, error) {
-	rows, err := q.CH.Zeilen(ctx, "SELECT version FROM gtfs_version WHERE quelle = ? ORDER BY abgerufen DESC LIMIT 1", quelle)
+	rows, err := q.CH.Zeilen(ctx, abfrageNeuesteVersion, "SELECT version FROM gtfs_version WHERE quelle = ? ORDER BY abgerufen DESC LIMIT 1", quelle)
 	if err != nil {
 		return "", fmt.Errorf("GTFS-Versionen von %s lassen sich nicht lesen: %w", quelle, err)
 	}
@@ -46,6 +47,15 @@ func (q CHQuelle) NeuesteVersion(ctx context.Context, quelle string) (string, er
 	return v, rows.Scan(&v)
 }
 
+var (
+	abfrageFahrplanHaltestellen      = datenbank.Benenne("fahrplan_haltestellen")
+	abfrageFahrplanLinien            = datenbank.Benenne("fahrplan_linien")
+	abfrageFahrplanKalender          = datenbank.Benenne("fahrplan_kalender")
+	abfrageFahrplanKalenderAusnahmen = datenbank.Benenne("fahrplan_kalender_ausnahmen")
+	abfrageFahrplanFahrten           = datenbank.Benenne("fahrplan_fahrten")
+	abfrageFahrplanFahrtinhalte      = datenbank.Benenne("fahrplan_fahrtinhalte")
+)
+
 func (q CHQuelle) LadeFahrplan(ctx context.Context, quelle, version string, zone *time.Location) (*Fahrplan, error) {
 	fehler := func(was string, err error) error {
 		return fmt.Errorf("%s von %s (Version %s) lassen sich nicht laden: %w", was, quelle, version, err)
@@ -53,7 +63,7 @@ func (q CHQuelle) LadeFahrplan(ctx context.Context, quelle, version string, zone
 	p := &Fahrplan{Quelle: quelle, Version: version, Zone: zone}
 
 	// Halte
-	rows, err := q.CH.Zeilen(ctx, "SELECT stop_id, cityHash64(stop_id), name, lat, lon, parent_station FROM gtfs_haltestelle FINAL WHERE quelle = ? AND version = ?", quelle, version)
+	rows, err := q.CH.Zeilen(ctx, abfrageFahrplanHaltestellen, "SELECT stop_id, cityHash64(stop_id), name, lat, lon, parent_station FROM gtfs_haltestelle FINAL WHERE quelle = ? AND version = ?", quelle, version)
 	if err != nil {
 		return nil, fehler("Haltestellen", err)
 	}
@@ -84,7 +94,7 @@ func (q CHQuelle) LadeFahrplan(ctx context.Context, quelle, version string, zone
 	}
 
 	// Linien
-	rows, err = q.CH.Zeilen(ctx, `SELECT l.route_id, if(l.short_name != '', l.short_name, l.long_name), l.route_type, ifNull(b.name, '')
+	rows, err = q.CH.Zeilen(ctx, abfrageFahrplanLinien, `SELECT l.route_id, if(l.short_name != '', l.short_name, l.long_name), l.route_type, ifNull(b.name, '')
 FROM (SELECT route_id, short_name, long_name, route_type, agency_id FROM gtfs_linie FINAL WHERE quelle = ? AND version = ?) AS l
 LEFT JOIN (SELECT agency_id, any(name) AS name FROM gtfs_betreiber FINAL WHERE quelle = ? AND version = ? GROUP BY agency_id) AS b ON b.agency_id = l.agency_id`,
 		quelle, version, quelle, version)
@@ -118,7 +128,7 @@ LEFT JOIN (SELECT agency_id, any(name) AS name FROM gtfs_betreiber FINAL WHERE q
 		}
 		return k
 	}
-	rows, err = q.CH.Zeilen(ctx, "SELECT service_id, tage, von, bis FROM gtfs_kalender FINAL WHERE quelle = ? AND version = ?", quelle, version)
+	rows, err = q.CH.Zeilen(ctx, abfrageFahrplanKalender, "SELECT service_id, tage, von, bis FROM gtfs_kalender FINAL WHERE quelle = ? AND version = ?", quelle, version)
 	if err != nil {
 		return nil, fehler("Kalender", err)
 	}
@@ -134,7 +144,7 @@ LEFT JOIN (SELECT agency_id, any(name) AS name FROM gtfs_betreiber FINAL WHERE q
 		k.Tage, k.Von, k.Bis = tage, DatumAus(von), DatumAus(bis)
 	}
 	rows.Close()
-	rows, err = q.CH.Zeilen(ctx, "SELECT service_id, datum, art FROM gtfs_kalender_ausnahme FINAL WHERE quelle = ? AND version = ?", quelle, version)
+	rows, err = q.CH.Zeilen(ctx, abfrageFahrplanKalenderAusnahmen, "SELECT service_id, datum, art FROM gtfs_kalender_ausnahme FINAL WHERE quelle = ? AND version = ?", quelle, version)
 	if err != nil {
 		return nil, fehler("Kalenderausnahmen", err)
 	}
@@ -157,7 +167,7 @@ LEFT JOIN (SELECT agency_id, any(name) AS name FROM gtfs_betreiber FINAL WHERE q
 
 	// Fahrten, gruppiert nach ihrem Inhalt (gtfs_fahrtinhalt). Fahrten mit gleichen Halten und Zeiten
 	// teilen einen Inhalt; er wird einmal gelesen und geordnet.
-	rows, err = q.CH.Zeilen(ctx, "SELECT trip_id, cityHash64(trip_id), route_id, service_id, headsign, short_name, inhalt FROM gtfs_fahrt FINAL WHERE quelle = ? AND version = ?", quelle, version)
+	rows, err = q.CH.Zeilen(ctx, abfrageFahrplanFahrten, "SELECT trip_id, cityHash64(trip_id), route_id, service_id, headsign, short_name, inhalt FROM gtfs_fahrt FINAL WHERE quelle = ? AND version = ?", quelle, version)
 	if err != nil {
 		return nil, fehler("Fahrten", err)
 	}
@@ -188,7 +198,7 @@ LEFT JOIN (SELECT agency_id, any(name) AS name FROM gtfs_betreiber FINAL WHERE q
 
 	// Halte: gestreamt in der Reihenfolge des Primärschlüssels. groupArray je Fahrt belegte in
 	// ClickHouse ein Vielfaches (Reserve je Array bei über 100.000 Fahrten je Abfrage).
-	rows, err = q.CH.Zeilen(ctx, `SELECT inhalt, stop_sequence, cityHash64(stop_id),
+	rows, err = q.CH.Zeilen(ctx, abfrageFahrplanFahrtinhalte, `SELECT inhalt, stop_sequence, cityHash64(stop_id),
 		ifNull(an_sek, toInt32(-2147483648)), ifNull(ab_sek, toInt32(-2147483648))
 		FROM gtfs_fahrtinhalt WHERE quelle = ? AND inhalt IN (SELECT inhalt FROM gtfs_fahrt WHERE quelle = ? AND version = ?)
 		ORDER BY muster, inhalt, stop_sequence`, quelle, quelle, version)
@@ -294,6 +304,8 @@ func ordneFahrt(seq []uint32, stops []uint64, an, ab []int32, haltNach map[uint6
 	return h, s, a, b, true
 }
 
+var abfrageLadeEchtzeit = datenbank.Benenne("lade_echtzeit")
+
 // LadeEchtzeit lädt neue Echtzeit aller Quellen des Plans in die Zeitleiste: direkte Quellen über die
 // Trip-ID, fremde über die Zuordnung (zuordnung.go).
 func (q CHQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, plan Echtzeitplan) error {
@@ -313,7 +325,7 @@ func (q CHQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, 
 		}
 		quelle := eq.Name
 		ab := time.Unix(int64(z.Stand(quelle)), 0).UTC()
-		rows, err := q.CH.Zeilen(ctx, `SELECT cityHash64(trip_id), stop_sequence, toUInt32(toUnixTimestamp(abgerufen)),
+		rows, err := q.CH.Zeilen(ctx, abfrageLadeEchtzeit, `SELECT cityHash64(trip_id), stop_sequence, toUInt32(toUnixTimestamp(abgerufen)),
 			ifNull(toUnixTimestamp(an_zeit), toUInt32(0)), ifNull(toUnixTimestamp(ab_zeit), toUInt32(0)), halt_status, fahrt_status
 			FROM echtzeit_aenderung WHERE quelle = ? AND start_datum = ? AND abgerufen >= ? ORDER BY trip_id`,
 			quelle, z.Datum.Zeit(), ab)
@@ -363,6 +375,8 @@ func (q CHQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, 
 	return nil
 }
 
+var abfrageLadeFremd = datenbank.Benenne("lade_fremd")
+
 // ladeFremd lädt neue Echtzeit einer fremden Quelle und ordnet sie zu: erst die Fahrten mit neuen
 // Zeilen, dann je Stapel von zuordnung_stapel Fahrten deren Zeilen (ein ganzer Tag gtfs.de hat über
 // 40 Mio. Zeilen; jede Abfrage bleibt kurz, auch wenn die Zuordnung eines Stapels dauert).
@@ -370,7 +384,7 @@ func (q CHQuelle) ladeFremd(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq 
 	ab := time.Unix(int64(z.Stand(eq.Name)), 0).UTC()
 	var fahrten []string
 	var hoechste uint32
-	rows, err := q.CH.Zeilen(ctx, `SELECT trip_id, toUInt32(toUnixTimestamp(max(abgerufen))) FROM echtzeit_aenderung
+	rows, err := q.CH.Zeilen(ctx, abfrageLadeFremd, `SELECT trip_id, toUInt32(toUnixTimestamp(max(abgerufen))) FROM echtzeit_aenderung
 		WHERE quelle = ? AND start_datum = ? AND abgerufen >= ? GROUP BY trip_id ORDER BY trip_id`, eq.Name, z.Datum.Zeit(), ab)
 	if err != nil {
 		return fmt.Errorf("Echtzeit von %s für den %s lässt sich nicht laden: %w", eq.Name, z.Datum, err)
@@ -432,9 +446,11 @@ func (q CHQuelle) ladeFremd(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq 
 	return nil
 }
 
+var abfrageFremdeZeilen = datenbank.Benenne("fremde_zeilen")
+
 // fremdeZeilen lädt die neuen Zeilen einiger Fahrten einer fremden Quelle.
 func (q CHQuelle) fremdeZeilen(ctx context.Context, quelle string, tag Datum, ab time.Time, fahrten []string) (map[string][]fremdeZeile, error) {
-	rows, err := q.CH.Zeilen(ctx, `SELECT trip_id, route_id, stop_id, stop_sequence, toUInt32(toUnixTimestamp(abgerufen)),
+	rows, err := q.CH.Zeilen(ctx, abfrageFremdeZeilen, `SELECT trip_id, route_id, stop_id, stop_sequence, toUInt32(toUnixTimestamp(abgerufen)),
 		ifNull(toUnixTimestamp(an_zeit), toUInt32(0)), ifNull(toUnixTimestamp(ab_zeit), toUInt32(0)),
 		an_verspaetung, ab_verspaetung, halt_status, fahrt_status
 		FROM echtzeit_aenderung WHERE quelle = ? AND start_datum = ? AND abgerufen >= ? AND trip_id IN (?)`, quelle, tag.Zeit(), ab, fahrten)
@@ -478,13 +494,15 @@ func stichtagParam(t time.Time) any {
 	return clickhouse.Named("stichtag", t.UTC())
 }
 
+var abfrageFremdeHalte = datenbank.Benenne("fremde_halte")
+
 // FremdeHalte liefert Haltestellen einer GTFS-Quelle aus den Fassungen, die zum Stichtag galten (je ID eine Zeile,
 // bei mehreren Angaben stets dieselbe; Nullzeit: neueste Fassung).
 func (q CHQuelle) FremdeHalte(ctx context.Context, quelle string, ids []string, stichtag time.Time) ([]FremderHalt, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	rows, err := q.CH.Zeilen(ctx, `WITH `+fassungenSQL+`
+	rows, err := q.CH.Zeilen(ctx, abfrageFremdeHalte, `WITH `+fassungenSQL+`
 		SELECT stop_id, tupleElement(h, 1), tupleElement(h, 2), tupleElement(h, 3) FROM (SELECT stop_id, min((name, lat, lon)) AS h
 		FROM gtfs_haltestelle WHERE quelle = @quelle AND version IN versionen AND stop_id IN (@ids) GROUP BY stop_id)`,
 		clickhouse.Named("quelle", quelle), clickhouse.Named("strom", ""), stichtagParam(stichtag), clickhouse.Named("ids", ids))
@@ -503,6 +521,8 @@ func (q CHQuelle) FremdeHalte(ctx context.Context, quelle string, ids []string, 
 	return aus, rows.Err()
 }
 
+var abfrageFremdeLinien = datenbank.Benenne("fremde_linien")
+
 // FremdeLinien liefert Liniennamen (route_short_name) einer GTFS-Quelle aus der Fassung je Strom, die zum
 // Stichtag galt (Nullzeit: neueste).
 func (q CHQuelle) FremdeLinien(ctx context.Context, quelle, strom string, routeIDs []string, stichtag time.Time) (map[string]string, error) {
@@ -510,7 +530,7 @@ func (q CHQuelle) FremdeLinien(ctx context.Context, quelle, strom string, routeI
 	if len(routeIDs) == 0 {
 		return aus, nil
 	}
-	rows, err := q.CH.Zeilen(ctx, `WITH `+fassungenSQL+`
+	rows, err := q.CH.Zeilen(ctx, abfrageFremdeLinien, `WITH `+fassungenSQL+`
 		SELECT route_id, min(short_name) FROM gtfs_linie WHERE quelle = @quelle AND version IN versionen AND route_id IN (@routen) GROUP BY route_id`,
 		clickhouse.Named("quelle", quelle), clickhouse.Named("strom", strom), stichtagParam(stichtag), clickhouse.Named("routen", routeIDs))
 	if err != nil {
@@ -527,13 +547,15 @@ func (q CHQuelle) FremdeLinien(ctx context.Context, quelle, strom string, routeI
 	return aus, rows.Err()
 }
 
+var abfrageSollFahrten = datenbank.Benenne("soll_fahrten")
+
 // SollFahrten liefert die Sollfahrten einer GTFS-Quelle (neueste Version je Strom) zu Liniennamen, je Inhalt
 // und Linie einmal. behalte entscheidet je Fahrt, ob sie in das Ergebnis kommt; so bleibt der Speicher klein.
 func (q CHQuelle) SollFahrten(ctx context.Context, quelle string, linien []string, behalte func(*FremdeFahrt) bool) ([]*FremdeFahrt, error) {
 	if len(linien) == 0 {
 		return nil, nil
 	}
-	rows, err := q.CH.Zeilen(ctx, `WITH versionen AS (SELECT argMax(version, abgerufen) FROM gtfs_version WHERE quelle = @quelle GROUP BY strom),
+	rows, err := q.CH.Zeilen(ctx, abfrageSollFahrten, `WITH versionen AS (SELECT argMax(version, abgerufen) FROM gtfs_version WHERE quelle = @quelle GROUP BY strom),
 		l AS (SELECT version AS l_version, route_id AS l_route, any(short_name) AS l_name FROM gtfs_linie
 		      WHERE quelle = @quelle AND version IN versionen AND short_name IN (@linien) GROUP BY version, route_id),
 		f AS (SELECT DISTINCT g.inhalt AS f_inhalt, l.l_name AS f_linie FROM gtfs_fahrt AS g
@@ -576,6 +598,8 @@ func (q CHQuelle) SollFahrten(ctx context.Context, quelle string, linien []strin
 	return aus, rows.Err()
 }
 
+var abfrageFremdeFahrten = datenbank.Benenne("fremde_fahrten")
+
 // FremdeFahrten liefert Sollfahrten einer GTFS-Quelle aus der Fassung je Strom, die zum Stichtag galt (Nullzeit:
 // neueste); strom (leer: alle) wählt Ströme, deren Adresse ihn enthält. Steht eine Trip-ID in mehreren Fassungen,
 // gilt stets dieselbe (kleinste Fassung).
@@ -584,7 +608,7 @@ func (q CHQuelle) FremdeFahrten(ctx context.Context, quelle, strom string, tripI
 	if len(tripIDs) == 0 {
 		return aus, nil
 	}
-	rows, err := q.CH.Zeilen(ctx, `WITH `+fassungenSQL+`,
+	rows, err := q.CH.Zeilen(ctx, abfrageFremdeFahrten, `WITH `+fassungenSQL+`,
 		f AS (SELECT fahrt, tupleElement(m, 1) AS f_version, tupleElement(m, 2) AS f_inhalt, tupleElement(m, 3) AS f_linie
 		      FROM (SELECT trip_id AS fahrt, min((version, inhalt, route_id)) AS m FROM gtfs_fahrt
 		      WHERE quelle = @quelle AND version IN versionen AND trip_id IN (@trips) GROUP BY trip_id))
@@ -619,11 +643,13 @@ func (q CHQuelle) FremdeFahrten(ctx context.Context, quelle, strom string, tripI
 	return aus, rows.Err()
 }
 
+var abfrageMeldungen = datenbank.Benenne("meldungen")
+
 func (q CHQuelle) Meldungen(ctx context.Context, quellen, fahrten, linien []string, von, bis time.Time) ([]Meldung, error) {
 	if len(fahrten) == 0 && len(linien) == 0 {
 		return nil, nil
 	}
-	rows, err := q.CH.Zeilen(ctx, `SELECT meldung_id, beginn, ende, kopf, text, ursache, wirkung FROM meldung FINAL
+	rows, err := q.CH.Zeilen(ctx, abfrageMeldungen, `SELECT meldung_id, beginn, ende, kopf, text, ursache, wirkung FROM meldung FINAL
 		WHERE quelle IN (?) AND (hasAny(fahrten, ?) OR hasAny(linien, ?))
 		AND (beginn IS NULL OR beginn <= ?) AND (ende IS NULL OR ende >= ?) AND abgerufen <= ?
 		ORDER BY beginn LIMIT 50`, quellen, append(fahrten, ""), append(linien, ""), bis, von, bis)
