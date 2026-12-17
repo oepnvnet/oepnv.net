@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.27 (17.12.2026)
+
 - Der nächtliche Lauf des Sammlers packt ein Segment nur noch auf `rohspeicher.nachverdichten_stufe` neu, wenn eine
   Probe mindestens `rohspeicher.nachverdichten_mindestens_prozent` (Vorgabe 10) spart; sonst bleibt es, wie es
   aufgezeichnet wurde. Am 16.12.2026 hätte das iris (6 % für 71 min), gbfs_de (5 % für 9 min) und callabike
