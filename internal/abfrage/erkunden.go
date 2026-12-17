@@ -17,6 +17,7 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/zwischenspeicher"
 )
 
 // Erkundung ist eine Anfrage der Seite /erkunden: ein Ausschnitt (Zeitraum, Filter) und welche Teile
@@ -703,10 +704,14 @@ func (d *Dienst) ausSpeicher(schluessel string) any {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if s, ok := d.allgemein[schluessel]; ok && d.jetzt().Before(s.bis) {
+		speicherAbfrage.Zugriff(true)
 		return s.wert
 	}
+	speicherAbfrage.Zugriff(false)
 	return nil
 }
+
+var speicherAbfrage = zwischenspeicher.Neu("abfrage")
 
 // inSpeicher legt eine Antwort ab: editor.zwischenspeicher lang, editor.zwischenspeicher_fest lang, wenn tag (letzter
 // Tag der Antwort, JJJJ-MM-TT in Ortszeit) fest ist (siehe istFest), denn danach ändert sich die Antwort kaum noch.

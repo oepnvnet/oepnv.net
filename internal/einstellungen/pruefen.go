@@ -590,6 +590,9 @@ func (e Einstellungen) Pruefe() error {
 	p.zahl("auskunft.karte_rand_prozent", int64(a.KarteRandProzent), 0, 300)
 	p.dauer("auskunft.startseite_takt", a.StartseiteTakt, 10*time.Second, 24*time.Hour)
 	p.dauer("auskunft.live_takt", a.LiveTakt, time.Second, time.Minute)
+	if a.DatenstandTakt != 0 {
+		p.dauer("auskunft.datenstand_takt", a.DatenstandTakt, 10*time.Second, time.Hour)
+	}
 	p.dauer("auskunft.live_fenster", a.LiveFenster, 5*time.Second, 10*time.Minute)
 	if a.LiveFenster.D() < a.LiveTakt.D() {
 		p.melde("auskunft.live_fenster = %s ist kürzer als auskunft.live_takt = %s. Das Fenster muss mindestens so lang sein wie der Takt, sonst fehlt der Bezug der Rate.", a.LiveFenster.D(), a.LiveTakt.D())

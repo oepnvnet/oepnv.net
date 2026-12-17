@@ -336,6 +336,7 @@ func Vorgaben() Einstellungen {
 			TagDateienMaxAbweichend: 1000, // 11.10.2026: je Ladung desselben Fahrplans 4 von 2,9 Mio. Fahrten mit anderen Sollzeiten
 			StartseiteTakt:          Dauer(time.Minute),
 			LiveTakt:                Dauer(2 * time.Second),
+			DatenstandTakt:          Dauer(time.Minute),
 			LiveFenster:             Dauer(3 * time.Minute), // die Quellen liefern in Paketen (DELFI alle 2 Minuten): ein längeres Fenster glättet
 			StartseiteTage:          7,
 			StartseiteToleranz:      Dauer(5 * time.Minute),
