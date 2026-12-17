@@ -8,7 +8,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,7 +18,9 @@ import (
 
 	"github.com/oepnvnet/server/internal/abruf"
 	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/rohspeicher"
 	"github.com/oepnvnet/server/internal/werkzeuge"
+	dto "github.com/prometheus/client_model/go"
 )
 
 func TestSammlerZeichnetAuf(t *testing.T) {
@@ -155,5 +159,95 @@ func TestZustandWirdBeschnitten(t *testing.T) {
 	}
 	if _, da := z["plan/1/261010/05"]; da || z["plan/1/261014/23"].Inhalt != "frisch" || z[srv.URL+"/a"].LetzterVersuch.IsZero() {
 		t.Fatalf("Zustand nach dem Lauf: %v", z)
+	}
+}
+
+// Der nächtliche Lauf packt ein Segment nur neu, wenn die Probe genug spart, meldet je Quelle Ergebnis, Zeit und
+// gesparte Bytes und endet an rohspeicher.nachtlauf_hoechstens, ohne das Segment zu verändern.
+func TestNachtlauf(t *testing.T) {
+	baue := func(t *testing.T, mindestens int, hoechstens time.Duration) (*Sammler, string) {
+		dir := t.TempDir()
+		e := einstellungen.Vorgaben()
+		e.Rohspeicher.Pfad = filepath.Join(dir, "roh")
+		e.Rohspeicher.WoerterbuchPfad = filepath.Join(dir, "wb")
+		e.Rohspeicher.ZustandPfad = filepath.Join(dir, "zustand")
+		e.Rohspeicher.NachverdichtenMindestensProzent = mindestens
+		e.Rohspeicher.NachtlaufHoechstens = einstellungen.Dauer(hoechstens)
+		e.Status.Adresse = "127.0.0.1:0"
+		q := einstellungen.NeueQuelleVorlage()
+		q.URLs = []string{"http://127.0.0.1:1/feed"}
+		e.Quellen = map[string]einstellungen.Quelle{"test": q}
+		s, err := Baue(e, func(string) string { return "" }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		k, _ := rohspeicher.NeuerKompressor(1, nil)
+		w, err := rohspeicher.NeuerSchreiber(rohspeicher.SchreiberOptionen{Wurzel: e.Rohspeicher.Pfad, Quelle: "test", Zerlegung: "keiner", VollstandAbstand: time.Hour, Kompressor: k})
+		if err != nil {
+			t.Fatal(err)
+		}
+		gestern := time.Now().UTC().AddDate(0, 0, -1)
+		for i := range 200 {
+			inhalt := strings.Repeat(fmt.Sprintf("Fahrt %d Halt %d Gleis %d; ", i, i*7%31, i%9), 300)
+			if _, err := w.Schreibe(rohspeicher.Datensatz{Zeit: gestern.Add(time.Duration(i) * time.Second), Strom: fmt.Sprint("s", i%5), Art: rohspeicher.ArtAntwort, Status: 200, Inhalt: []byte(inhalt)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w.Schliesse()
+		return s, rohspeicher.SegmentPfad(e.Rohspeicher.Pfad, "test", gestern)
+	}
+	wert := func(s *Sammler, name string, labels ...string) float64 {
+		t.Helper()
+		mfs, _ := s.reg.Gather()
+		for _, mf := range mfs {
+			if mf.GetName() != name {
+				continue
+			}
+		metrik:
+			for _, m := range mf.GetMetric() {
+				for i := 0; i+1 < len(labels); i += 2 {
+					if !slices.ContainsFunc(m.GetLabel(), func(l *dto.LabelPair) bool { return l.GetName() == labels[i] && l.GetValue() == labels[i+1] }) {
+						continue metrik
+					}
+				}
+				if m.Counter != nil {
+					return m.Counter.GetValue()
+				}
+				return m.Gauge.GetValue()
+			}
+		}
+		return -1
+	}
+	kopf := func(pfad string) string {
+		b, _ := os.ReadFile(pfad)
+		return string(b[:8])
+	}
+
+	// mindestens 0: immer neu packen (Stufe 19 statt 1), gesparte Bytes je Quelle
+	s, pfad := baue(t, 0, time.Hour)
+	vorher, _ := os.Stat(pfad)
+	s.verdichteAlle(context.Background())
+	nachher, _ := os.Stat(pfad)
+	if kopf(pfad) != "FSRV0001" || nachher.Size() >= vorher.Size() || wert(s, "fahrtenschreiber_nachtlauf_segmente_gesamt", "quelle", "test", "ergebnis", "abgelegt") != 1 ||
+		wert(s, "fahrtenschreiber_nachtlauf_bytes_gespart_gesamt", "quelle", "test") != float64(vorher.Size()-nachher.Size()) ||
+		wert(s, "fahrtenschreiber_nachtlauf_abgebrochen") != 0 || wert(s, "fahrtenschreiber_nachtlauf_ende_sekunden") <= 0 {
+		t.Fatalf("mindestens 0: Kopf %s, %d → %d Byte", kopf(pfad), vorher.Size(), nachher.Size())
+	}
+
+	// mindestens 100: keine Probe spart so viel, das Segment bleibt wie aufgezeichnet und gilt als erledigt
+	s, pfad = baue(t, 100, time.Hour)
+	vorher, _ = os.Stat(pfad)
+	s.verdichteAlle(context.Background())
+	nachher, _ = os.Stat(pfad)
+	if kopf(pfad) != "FSRV0001" || nachher.Size() != vorher.Size() || wert(s, "fahrtenschreiber_nachtlauf_segmente_gesamt", "quelle", "test", "ergebnis", "belassen") != 1 {
+		t.Fatalf("mindestens 100: Kopf %s, %d → %d Byte", kopf(pfad), vorher.Size(), nachher.Size())
+	}
+
+	// Grenze erreicht: Lauf endet, Segment unverändert, Metrik zeigt den Abbruch
+	s, pfad = baue(t, 0, time.Nanosecond)
+	roh, _ := os.ReadFile(pfad)
+	s.verdichteAlle(context.Background())
+	if danach, _ := os.ReadFile(pfad); !bytes.Equal(roh, danach) || wert(s, "fahrtenschreiber_nachtlauf_abgebrochen") != 1 {
+		t.Fatalf("nach der Grenze: Segment verändert %v, abgebrochen %v", !bytes.Equal(roh, danach), wert(s, "fahrtenschreiber_nachtlauf_abgebrochen"))
 	}
 }

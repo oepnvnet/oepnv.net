@@ -148,11 +148,14 @@ func Vorgaben() Einstellungen {
 			VollstandAbstand: Dauer(time.Hour),
 			ZstdStufe:        3,
 
-			NachverdichtenStufe:   19,
-			NachverdichtenUhrzeit: "02:30",
-			GleicheInhalteEinmal:  true, // Fahrpläne ohne ETag kamen täglich vollständig neu (07.10.2026: 663 MB regional_gtfs)
-			ZustandPfad:           "/daten/zustand",
-			ZustandSichern:        Dauer(5 * time.Minute), // 154 MB bei 48 h Aufbewahrung: jede Minute wären 220 GB am Tag; ein Absturz verliert höchstens fünf Minuten Gedächtnis (Folge: doppelt abgelegte Antworten)
+			NachverdichtenStufe:             19,
+			NachverdichtenUhrzeit:           "02:30",
+			NachverdichtenMindestensProzent: 10,
+			NachverdichtenProbeMiB:          2,
+			NachtlaufHoechstens:             Dauer(90 * time.Minute),
+			GleicheInhalteEinmal:            true, // Fahrpläne ohne ETag kamen täglich vollständig neu (07.10.2026: 663 MB regional_gtfs)
+			ZustandPfad:                     "/daten/zustand",
+			ZustandSichern:                  Dauer(5 * time.Minute), // 154 MB bei 48 h Aufbewahrung: jede Minute wären 220 GB am Tag; ein Absturz verliert höchstens fünf Minuten Gedächtnis (Folge: doppelt abgelegte Antworten)
 			// IRIS legt je Bahnhof und Stunde einen Eintrag an (3,2 Mio. nach 8 Tagen, 648 MB, jede Minute vollständig geschrieben)
 			ZustandBehalten:     Dauer(48 * time.Hour),
 			InhaltNachTagen:     2,

@@ -3,6 +3,7 @@ package rohspeicher
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -14,8 +15,8 @@ var ErrSchonVerdichtet = errors.New("Segment ist bereits nachverdichtet")
 
 // Verdichte packt alle Datensätze eines abgeschlossenen Segments mit komp neu. Das Ergebnis
 // entsteht in <pfad>.neu, wird Datensatz für Datensatz gegen das Original geprüft und ersetzt
-// es erst danach. Bei jedem Fehler bleibt das Original unverändert.
-func Verdichte(pfad string, dek *Dekompressor, komp *Kompressor) (vorher, nachher int64, err error) {
+// es erst danach. Bei jedem Fehler und bei Ende von ctx bleibt das Original unverändert.
+func Verdichte(ctx context.Context, pfad string, dek *Dekompressor, komp *Kompressor) (vorher, nachher int64, err error) {
 	quelle, err := os.Open(pfad)
 	if err != nil {
 		return 0, 0, fmt.Errorf("Segment %s lässt sich nicht öffnen: %w", pfad, err)
@@ -44,6 +45,9 @@ func Verdichte(pfad string, dek *Dekompressor, komp *Kompressor) (vorher, nachhe
 		return abbruch(err)
 	}
 	for {
+		if ctx.Err() != nil {
+			return abbruch(ctx.Err())
+		}
 		rahmen, _, err := leseRahmen(r)
 		if errors.Is(err, io.EOF) {
 			break
@@ -121,4 +125,92 @@ func vergleiche(a, b string, dek *Dekompressor) error {
 			return fmt.Errorf("Datensatz %d weicht ab", i)
 		}
 	}
+}
+
+// SchaetzeErsparnis packt eine Probe aus etwa probe Byte des Segments mit komp neu und liefert den Anteil, den
+// Verdichte damit spart (0 bis 1, je Datensatz die kleinere Fassung wie dort). Die Probe besteht aus Datensätzen
+// an bis zu probenStellen gleich verteilten Stellen der Datei, so zählen Tag und Nacht gleichermaßen. Ein schon
+// nachverdichtetes Segment liefert ErrSchonVerdichtet.
+func SchaetzeErsparnis(ctx context.Context, pfad string, dek *Dekompressor, komp *Kompressor, probe int64) (float64, error) {
+	f, err := os.Open(pfad)
+	if err != nil {
+		return 0, fmt.Errorf("Segment %s lässt sich nicht öffnen: %w", pfad, err)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	r := bufio.NewReaderSize(f, 1<<20)
+	art, err := pruefeKopf(r, pfad)
+	if err != nil {
+		return 0, err
+	}
+	if art != kopfLive {
+		return 0, ErrSchonVerdichtet
+	}
+	// Stellen: höchstens probenStellen, bei großen Datensätzen so viele, wie die Probe fasst (nach dem ersten)
+	var abstand, jeStelle int64
+	pos := int64(len(segmentKopf))
+	var stelle, ausStelle, genommen, alt, neu int64
+	for genommen < probe {
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		rahmen, n, err := leseRahmen(r)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return 0, fmt.Errorf("Probe aus %s: %w", pfad, err)
+		}
+		beginn := pos
+		pos += n
+		if beginn < stelle*abstand {
+			continue // vor der nächsten Stelle
+		}
+		if abstand == 0 {
+			stellen := min(probenStellen, max(probe/n, 1))
+			abstand, jeStelle = max(info.Size()/stellen, 1), max(probe/stellen, 1)
+		}
+		roh, err := dek.Entpacke(rahmen)
+		if err != nil {
+			return 0, fmt.Errorf("Probe aus %s: %w", pfad, err)
+		}
+		alt += int64(len(rahmen))
+		neu += min(int64(len(komp.Packe(roh))), int64(len(rahmen)))
+		genommen += int64(len(rahmen))
+		if ausStelle += int64(len(rahmen)); ausStelle >= jeStelle {
+			stelle, ausStelle = beginn/abstand+1, 0
+		}
+	}
+	if alt == 0 {
+		return 0, nil
+	}
+	return float64(alt-neu) / float64(alt), nil
+}
+
+// probenStellen: an so vielen gleich verteilten Stellen eines Segments nimmt SchaetzeErsparnis Datensätze.
+const probenStellen = 64
+
+// BelasseSegment schließt ein Segment ohne Nachverdichten ab: es bekommt den Kopf eines nachverdichteten Segments
+// (gleiches Rahmenformat), die Rahmen bleiben, wie sie beim Aufzeichnen entstanden. Spätere Läufe prüfen es nicht
+// noch einmal.
+func BelasseSegment(pfad string) error {
+	f, err := os.OpenFile(pfad, os.O_RDWR, 0)
+	if err != nil {
+		return fmt.Errorf("Segment %s lässt sich nicht öffnen: %w", pfad, err)
+	}
+	defer f.Close()
+	art, err := pruefeKopf(f, pfad)
+	if err != nil {
+		return err
+	}
+	if art != kopfLive {
+		return ErrSchonVerdichtet
+	}
+	if _, err := f.WriteAt(verdichtetKopf, 0); err != nil {
+		return fmt.Errorf("Kopf von %s lässt sich nicht schreiben: %w", pfad, err)
+	}
+	return f.Sync()
 }
