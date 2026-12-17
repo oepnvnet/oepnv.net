@@ -17,7 +17,7 @@ ZWEIT_REPO="$ZWEIT_WURZEL/repo"
 # ZWEIT_START: nur diese Dienste starten und prüfen (Vorgabe alle), etwa beim ersten Aufbau "clickhouse"
 : "${ZWEIT_START:=clickhouse sammler verarbeiter auskunft}"
 ZWEIT_DIENSTE=$(printf '%s
-' $ZWEIT_START | grep -vx clickhouse | tr '
+' $ZWEIT_START | { grep -vx clickhouse || true; } | tr '
 ' ' ')
 
 fehler() { echo "FEHLER: $*" >&2; exit 1; }
