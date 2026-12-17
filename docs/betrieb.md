@@ -1149,10 +1149,10 @@ zuerst Dienste dieses Stapels). Alle Dienste laufen mit nur lesbarem Wurzeldatei
 
 | Dienst | CPU | Speicher | `GOMEMLIMIT` | Gemessen |
 |---|---|---|---|---|
-| clickhouse | 2 | 2 GiB (`max_server_memory_usage` 1,5 GiB, kleine Caches, 4 Hintergrundplätze) | | ZWEIT_CH |
+| clickhouse | 2 | 2 GiB (`max_server_memory_usage` 1,5 GiB, kleine Caches, 4 Hintergrundplätze) | | 0,5 bis 0,9 GiB; beim Aufholen bis 1,6 Kerne |
 | sammler | 0,5 | 1,5 GiB | 1200 MiB | rund 20 MiB, beim täglichen Abruf der NeTEx-Datei kurz 1,1 GiB |
-| verarbeiter | 2 | 3 GiB | 2400 MiB | ZWEIT_VER |
-| auskunft | 2 | 4 GiB | 3200 MiB | ZWEIT_AUS |
+| verarbeiter | 2 | 3 GiB | 2400 MiB | rund 1 GiB und unter 5 % CPU; beim Aufholen (4 GiB, 3 bis 4 Kerne) 3 bis 3,5 GiB |
+| auskunft | 2 | 4 GiB | 3200 MiB | 3,1 bis 3,4 GiB mit vier Tagen im Speicher; Fahrplan in 30 s geladen |
 
 Die Werte stehen als Vorgaben in `compose.yml` und lassen sich über die Umgebung ändern
 (`ZWEIT_<DIENST>_CPUS`, `_SPEICHER`, `_GOMEMLIMIT`). Gebaut wird in einem eigenen BuildKit (`oepnv-zweit-bau`) mit
@@ -1200,7 +1200,17 @@ beginnt dort. GTFS-Quellen müssen an dem Tag beginnen, an dem ihr Fahrplan zule
 legt nur einen Verweis ab):
 `SELECT quelle, strom, max(abgerufen) FROM gtfs_version FINAL GROUP BY quelle, strom` auf der laufenden ClickHouse.
 
-ZWEIT_GESCHICHTE
+Gemessen am 17.12.2026: 4,3 Tage Aufzeichnung (13.12. 00:00 bis 17.12. 06:42 UTC) in 1 h 40 min mit 3 bis 4 Kernen
+für den Verarbeiter, also rund 23 Minuten je Tag. Den Takt gibt `delfi_original_rt` vor: ein Strom, tagsüber rund eine
+Stunde Aufzeichnung je Minute; mehr Kerne helfen darüber hinaus kaum. Danach schreibt die Auskunft die Fakten, einen Tag
+je Runde in rund 3 Minuten. Die ganze Geschichte seit dem 06.10.2026 (rund 72 Tage, `regional_gtfs` muss dort beginnen,
+weil der Fahrplan der MVG seitdem unverändert ist) braucht damit rund 28 Stunden Verarbeitung und rund 4 Stunden Fakten.
+Für den Probebetrieb begann jede Quelle am 13.12.2026: dem Fahrplanwechsel und dem Tag des aktuellen DELFI-Fahrplans.
+
+Während des Aufholens stieg die Antwortzeit von `/health` der laufenden Auskunft im Median von 97 auf 100 bis 103 ms,
+im 95. Perzentil von 106 auf 104 bis 115 ms; `/start/zahlen` blieb bei 1 bis 2 ms, die Datenplatte war zu 1 bis 17 %
+beschäftigt, frei blieben mindestens 8,6 GiB. Mit 4 Kernen für den Verarbeiter stieg das 95. Perzentil auf 110 ms; der
+Neuaufbau läuft deshalb mit höchstens 3 Kernen.
 
 Was nur in der laufenden ClickHouse steht (Besucherzahlen `nutzung`, `reise_anfrage`, `reise_zeiten`), kommt beim
 Umschalten Tabelle für Tabelle mit `INSERT INTO … SELECT * FROM remote('clickhouse:9000', fahrtenschreiber.<tabelle>,
