@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.15 (17.12.2026)
+
 - Die Auskunft legt den vorbereiteten Fahrplan neben die Tagesdateien (`auskunft.tag_dateien`) und liest ihn nach einem
   Neustart von dort, solange ClickHouse dieselbe Version nennt: 2,2 s statt 17 bis 23 s, ohne die Abfrage über
   4,6 GiB. Fahrten findet die Auskunft über ihre trip_id jetzt in einer sortierten Liste statt einer Map (86 MiB

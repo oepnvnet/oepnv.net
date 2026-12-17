@@ -460,7 +460,7 @@ und rückblickend bestmöglich.
   12.10.2026, siehe „Fahrten ohne Sollzeiten“). Sind es mehr als `tag_dateien_max_abweichend` (1000), kommt der
   Tag aus ClickHouse. Dateien, die `tag_dateien_tage` (35) zurückliegen, löscht die Auskunft.
   **Nach einer Änderung am Laden der Echtzeit `auskunft.tag_dateien_stand` erhöhen.**
-- Fahrplandatei (seit Version @@VERSION@@): Neben den Tagesdateien liegt der fertig vorbereitete Fahrplan
+- Fahrplandatei (seit Version 0.3.15): Neben den Tagesdateien liegt der fertig vorbereitete Fahrplan
   (`fahrplan-<auskunft.fahrplan_quelle>.fsplan`, Sollzeiten ersetzt, Gattungen aus IRIS, Linien ohne Gleis als Bus).
   Beim Start fragt die Auskunft ClickHouse nur nach der neuesten Version; passt die Datei dazu, liest sie den
   Fahrplan von dort. Gemessen am 17.12.2026 mit dem DELFI-Fahrplan (3,64 Mio. Fahrten, 40 Mio. Halte): Datei 185 MB,
