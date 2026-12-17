@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.11.2 (17.12.2026)
+
 - Kartengrund für `/karte`: Vektorkacheln von Deutschland (Land, Wasser, Wald, Straßen, Gleise, Grenzen, Namen) aus
   der Protomaps-Basemap als eine PMTiles-Datei unter `/daten/oepnv/karte/kartengrund`, einmal im Monat neu geholt
   (`deploy/karte`, Timer `oepnv-kartengrund`). next.oepnv.net liefert sie unter `/kartengrund/` mit Range-Anfragen
