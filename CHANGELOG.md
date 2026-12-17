@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.2 (17.12.2026)
+
 - Das Repository liegt jetzt in der Organisation `oepnvnet` unter https://github.com/oepnvnet/server. Der Modulpfad
   lautet `github.com/oepnvnet/server`; Links, Vorgaben (`editor.quellcode_url`, Nutzeragent, `AKTUALISIEREN_QUELLE`)
   und Anleitungen zeigen auf die neue Adresse.
