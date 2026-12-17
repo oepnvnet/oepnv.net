@@ -3,6 +3,16 @@
 Fortlaufendes Protokoll der Entscheidungen des Maintainers, neueste oben. Jede
 Entscheidung nennt Datum, Frage, Wahl und Begründung.
 
+## 17.12.2026 · Strecke je Gattung
+
+Anlass: Linus zur Grafik „Wer oft fährt, fährt pünktlicher“: „Can we also plot this against distance driven“.
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E72 | Ort der Rechnung | Länge je Fahrt in der Auskunft, einmal je Fahrplanversion; die Zahlen holen die Fahrten des Tages aus `ankunft` und ergänzen die Länge über den Hash der trip_id | keine neue Spalte in `ankunft` und kein Umbau des Faktenschreibers (Schema aller Schreiber, Vergleich der Stapel); 3,1 s und 55 MiB je Fahrplan |
+| E73 | Quelle der Länge | Meter der Streckendateien von Gleisen und Straßen (OSM), sonst Luftlinie; je Gattung steht der gemessene Anteil in der Antwort | `shape_dist_traveled` wird nicht aufgezeichnet, DELFI-Verläufe der Züge folgen nur den Halten; die Luftlinie unterschätzt um 4 bis 11 % (Median) |
+| E74 | Ausfälle | geplante km zählen jede Fahrt, gefahrene km keine ganz ausgefallene, teilweise ausgefallene nach dem Anteil bedienter Halte | genau je Abschnitt bräuchte jede Zeile von `ankunft` statt je Fahrt eine; teilweise Ausfälle sind selten |
+
 ## 17.12.2026 · Umweltdaten aufzeichnen
 
 Anlass: Verspätungen sollen später mit Wetter, Wasser, Kalender, Ereignissen und Gesundheit verglichen werden. Auswahl

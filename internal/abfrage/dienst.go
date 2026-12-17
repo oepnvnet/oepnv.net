@@ -70,21 +70,24 @@ var ErrBelegt = &Fehler{Text: "Gerade laufen zu viele Abfragen. Kurz warten und 
 
 // Dienst beantwortet Fragen mit Grenzen je Abfrage und einem Zwischenspeicher.
 type Dienst struct {
-	v          *Verzeichnis
-	l          Leser
-	e          einstellungen.Editor
-	statistik  einstellungen.Statistik // Auswertung der Nutzung (MitStatistik)
-	jetzt      func() time.Time
-	platz      chan struct{}
-	teilBilder teilSpeicher // Vorschaubilder der Teilen-Links
-	mu         sync.Mutex
-	allgemein  map[string]gemerkt // Antworten von Frage, /erkunden und /muster
-	belegt     int                // Größe aller Antworten in allgemein als JSON
-	fertig     map[string]bool    // feste Tage (ankunft_lauf), siehe istFest
-	fertigBis  time.Time          // bis dahin gilt fertig, danach neu lesen
-	u          *Ursachen
-	gleis      *gleisWege // Wege auf den Gleisen für die Karte (MitGleisen), nil: ohne Streckendatei
-	strasse    *gleisWege // Wege der Busse auf Straßen (MitStrassen), nil: ohne Datei
+	v         *Verzeichnis
+	l         Leser
+	e         einstellungen.Editor
+	statistik einstellungen.Statistik // Auswertung der Nutzung (MitStatistik)
+	// Längen der Fahrten aus der Auskunft für die Zahlen (MitStrecken); nil: ohne
+	streckeBereit func() bool
+	fahrtLaenge   FahrtLaenge
+	jetzt         func() time.Time
+	platz         chan struct{}
+	teilBilder    teilSpeicher // Vorschaubilder der Teilen-Links
+	mu            sync.Mutex
+	allgemein     map[string]gemerkt // Antworten von Frage, /erkunden und /muster
+	belegt        int                // Größe aller Antworten in allgemein als JSON
+	fertig        map[string]bool    // feste Tage (ankunft_lauf), siehe istFest
+	fertigBis     time.Time          // bis dahin gilt fertig, danach neu lesen
+	u             *Ursachen
+	gleis         *gleisWege // Wege auf den Gleisen für die Karte (MitGleisen), nil: ohne Streckendatei
+	strasse       *gleisWege // Wege der Busse auf Straßen (MitStrassen), nil: ohne Datei
 }
 
 func NeuerDienst(v *Verzeichnis, l Leser, e einstellungen.Editor) *Dienst {

@@ -27,6 +27,7 @@ type ZahlenGattung struct {
 	Mittel         *float64 `json:"mittel"`
 	Verspaetet     uint64   `json:"verspaetet"`  // Halte mit Echtzeit über der Toleranz
 	Ausgefallen    uint64   `json:"ausgefallen"` // Fahrten mit mindestens einem ausgefallenen Halt
+	ZahlenStrecke
 }
 
 // ZahlenKlasse ist eine Stufe der Verspätung: Halte mit Echtzeit bis Bis Minuten (0: pünktlich; -1: offen nach oben).
@@ -113,6 +114,9 @@ type Zahlen struct {
 	Quellen        []ZahlenQuelle  `json:"quellen"` // Abdeckung je Echtzeitquelle (B1)
 	GattungOrdnung []string        `json:"gattung_ordnung"`
 	BereichOrdnung []string        `json:"bereich_ordnung"`
+	// Pünktlichkeit nach Länge der Fahrt (editor.zahlen_strecke_stufen_km), alle Gattungen; leer ohne Längen
+	LaengenStufen []ZahlenLaengenStufe `json:"laengen_stufen"`
+	Drittel       []ZahlenDrittel      `json:"drittel"` // Pünktlichkeit nach Lage des Halts in der Fahrt
 }
 
 // ZahlenSpitze ist die größte Verspätung des Tages: Gattung und Halt, ohne Linie und Zugnummer.
@@ -299,7 +303,14 @@ func (d *Dienst) Zahlen(ctx context.Context, tag string) (*Zahlen, error) {
 	if z.Anlagen, err = d.zahlenAnlagen(ctx); err != nil {
 		return nil, err
 	}
-	d.inSpeicher(schluessel, z, tag)
+	z.LaengenStufen = []ZahlenLaengenStufe{}
+	vollstaendig, err := d.zahlenStrecken(ctx, z, gattung.Ausdruck, par)
+	if err != nil {
+		return nil, err
+	}
+	if vollstaendig { // ohne die Längen (Auskunft rechnet noch) nicht merken, sonst fehlten sie einen Tag lang
+		d.inSpeicher(schluessel, z, tag)
+	}
 	return z, nil
 }
 

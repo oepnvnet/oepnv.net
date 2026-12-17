@@ -809,6 +809,7 @@ func Vorgaben() Einstellungen {
 			ZahlenFruehMin:          30,
 			ZahlenTage:              60,
 			ZahlenKlassenMin:        []int{15, 30, 60},
+			ZahlenStreckeStufenKm:   []int{5, 20, 50, 150},
 			ZahlenSpitzeMaxMin:      600, // 10 h; DELFI meldet vereinzelt Tage Verspätung
 			ZahlenDauerStunden:      []int{1, 6, 24, 72},
 			ZahlenBahnhoefe:         12,

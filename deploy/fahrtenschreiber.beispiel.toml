@@ -393,6 +393,7 @@ woche_min_halte = 500                      # Muster über die Woche: eine Stunde
 zahlen_frueh_min = 30                      # Abdeckung je Quelle: mehr als so viele Minuten zu früh gilt als Ausreißer (1 bis 1440)
 zahlen_tage = 60                           # Sicht „Zahlen“: Verlauf über so viele Tage bis zum gewählten (1 bis 3660)
 zahlen_klassen_min = [15, 30, 60]          # Stufen der Verspätung in Minuten über der Toleranz, aufsteigend
+zahlen_strecke_stufen_km = [5, 20, 50, 150] # Zahlen: Pünktlichkeit nach Länge der Fahrt, Grenzen in km, aufsteigend
 zahlen_spitze_max_min = 600                # größte Verspätung des Tages nur bis hierhin, darüber gelten Werte als Fehler der Quelle (1 bis 100000)
 zahlen_dauer_stunden = [1, 6, 24, 72]      # Stufen der Ausfalldauer von Aufzügen und Rolltreppen in Stunden, aufsteigend
 zahlen_bahnhoefe = 12                      # so viele Bahnhöfe mit den meisten Ausfällen nennt die Sicht (1 bis 200)

@@ -2093,6 +2093,42 @@ if((6370.04 * (1 + sin(radians(60))) / (1 + sin(radians(lat))) * cos(radians(lat
 
 `docker compose down` stoppt den Sammler. Die Rohdaten unter `FS_DATEN` bleiben vollständig erhalten.
 
+### Strecke je Gattung in der Sicht „Zahlen“
+
+`GET /muster/zahlen?tag=` nennt je Gattung (`gattungen[]`, dieselben Gattungen und derselbe Tag wie bisher) zusätzlich:
+
+| Feld | Bedeutung |
+|---|---|
+| `km_geplant` | Summe der geplanten Länge aller Fahrten des Tages, auch ausgefallener |
+| `km_gefahren` | ohne ganz ausgefallene Fahrten; teilweise ausgefallene nach dem Anteil ihrer bedienten Halte |
+| `fahrt_km_mittel`, `fahrt_km_median` | Länge einer Fahrt |
+| `halt_abstand_km` | mittlerer Abstand aufeinanderfolgender Halte (`km_geplant` / (Halte − Fahrten)) |
+| `tempo_kmh` | Reisegeschwindigkeit laut Plan: `km_geplant` / Fahrzeit laut Plan (erste Abfahrt bis letzte Ankunft) |
+| `km_weg_anteil` | Prozent der Kilometer, die entlang Gleis oder Straße gemessen sind; der Rest ist Luftlinie |
+| `fahrten_mit_strecke` | Fahrten, deren Länge bekannt ist (der aktuelle Fahrplan kennt die trip_id); nur sie zählen in den km-Feldern |
+
+Dazu `laengen_stufen` (alle Gattungen, Grenzen `editor.zahlen_strecke_stufen_km`, Vorgabe 5, 20, 50, 150 km; eine Grenze
+gehört zur Stufe darüber): `von_km`, `bis_km` (null: offen), `fahrten`, `halte`, `mit_echtzeit`, `puenktlichkeit`
+(Halte mit Echtzeit höchstens Toleranz spät, wie bei den Gattungen). Und `drittel` (anfang, mitte, ende nach der
+Position des Halts gegen die Zahl der Halte der Fahrt): `mit_echtzeit`, `puenktlichkeit`, `mittel` (Minuten).
+
+- Länge einer Fahrt: je Paar aufeinanderfolgender Stationen die Meter aus der Streckendatei der Gleise
+  (`auskunft.karte_strecken_datei`), sonst aus der der Straßen (`karte_strassen_datei`), sonst die Luftlinie zwischen den
+  Halten. Die Auskunft rechnet das einmal je Fahrplanversion im Hintergrund nach dem Laden (Log „Längen der Fahrten
+  gerechnet“): 3,6 Mio. Fahrten mit 72,7 Mio. Paaren in 3,1 s auf 16 Threads, 55 MiB mehr Heap; der Fahrplan ist
+  vorher bereit. Bis dahin fehlen die km-Felder (`null`, `laengen_stufen` leer) und die Antwort wird nicht gemerkt.
+- shapes.txt und `shape_dist_traveled` zeichnet der Verarbeiter nicht auf (`gtfs_verlaufpunkt` hält nur Punkte, für
+  Quellen mit `verlaeufe = true`); die DELFI-Verläufe folgen bei Zügen ohnehin nur den Halten.
+- Abdeckung auf der Aufnahme (Fahrplan vom Dezember 2026): 98,5 % der Paare haben einen Weg; nach Kilometern Zug 98,1 %,
+  S-Bahn 99,4 %, Straßenbahn 99,0 %, U-Bahn 96,3 %, Bus 86,5 %, Fernbus 38 %, Fähre 0 %. Fehler der Luftlinie, wo beides
+  bekannt ist (Weg / Luftlinie über dieselben Halte, Median, 10 bis 90 %): Zug 1,091 (1,030 bis 1,191), S-Bahn 1,047,
+  Straßenbahn 1,042, U-Bahn 1,041, Bus 1,118 (1,055 bis 1,233); die Luftlinie unterschätzt also um 4 bis 11 %.
+- Probe: ICE 25 Hamburg Dammtor → München Hbf 778,9 km auf den Gleisen (bekannt rund 780 km), Luftlinie über die Halte
+  682,0 km, direkt 612,7 km.
+- Kosten der Antwort für einen Tag (zweiter Stapel, 15./16.12.2026, zwei Threads): Fahrten des Tages 1,1 s in ClickHouse
+  (819.000 Zeilen), Rechnung in Go 0,7 s, Drittel 1,6 s. Abgeschlossene Tage bleiben wie bisher einen Tag im Speicher.
+  Der Faktenschreiber und die nächtlichen Läufe ändern sich nicht.
+
 ### Sicht „Zahlen“ und Zusammenhänge aus verdichteten Tabellen (seit 19.11.2026)
 
 Anlass: Die Sicht „Zahlen“ zeigte „Das Laden dauert gerade etwas“, „Zahlen des Tages“ endete mit Fehler. Der Verlauf über
