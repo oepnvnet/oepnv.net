@@ -191,7 +191,7 @@ func TestWerteMitBedingungenUndZusatz(t *testing.T) {
 		t.Fatalf("Werte: %+v", w)
 	}
 	alle := strings.Join(l.sqls, " | ")
-	for _, teil := range []string{"tag BETWEEN @von AND @bis", "IN (@f0)", "positionCaseInsensitiveUTF8", "AS z", "IN (@gezeigt)"} {
+	for _, teil := range []string{"tag BETWEEN @von AND @bis", "IN (@f0)", "multiSearchFirstPositionCaseInsensitiveUTF8(w, @formen_0)", "AS z", "IN (@gezeigt)"} {
 		if !strings.Contains(alle, teil) {
 			t.Fatalf("fehlt %q in %s", teil, alle)
 		}
@@ -265,7 +265,7 @@ func TestWerteSucheUeberHalte(t *testing.T) {
 	if len(w) != 2 || w[0].Treffer != "Kassel Hbf, Kassel-Wilhelmshöhe" || w[1].Treffer != "" {
 		t.Fatalf("Werte: %+v", w)
 	}
-	for _, teil := range []string{"@suche_0", "@suche_1", "@ort_1", "w IN (SELECT DISTINCT", "station_name", "gemeinde", "HAVING", "countIf(match(toString(gemeinde), @ort_1))", "DESC, n DESC"} {
+	for _, teil := range []string{"@formen_0", "@formen_1", "@ort_1", "w IN (SELECT DISTINCT", "station_name", "gemeinde", "HAVING", "countIf(match(toString(gemeinde), @ort_1))", "DESC, n DESC"} {
 		if !strings.Contains(l.sqls[0], teil) {
 			t.Fatalf("fehlt %q in %s", teil, l.sqls[0])
 		}

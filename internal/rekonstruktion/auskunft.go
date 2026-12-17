@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/oepnvnet/server/internal/einstellungen"
@@ -69,6 +70,9 @@ type Auskunft struct {
 	planAbdruck      uint64         // Abdruck des Echtzeitplans für die Tagesdateien
 	tagDateienMu     sync.Mutex     // je ein Schreiben einer Tagesdatei zugleich
 	tagDateienLaufen sync.WaitGroup // laufende Schreiben (Tests warten darauf)
+
+	// gemeinden nennt die Gemeinde einer Stelle für die Namenssuche (MitGemeinden), nil bis die Grenzen geladen sind
+	gemeinden atomic.Pointer[func(lat, lon float64) string]
 }
 
 func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger) (*Auskunft, error) {
@@ -93,6 +97,19 @@ func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger
 		reisen: zwischenspeicher.NeuerSpeicher[reiseSchluessel, *Antwort](speicherReiseEinzeln, int64(e.ReiseEinzelnSpeicherMB)<<20),
 		karte:  kartenSpeicher{lagen: zwischenspeicher.NeuerSpeicher[kartenSchluessel, *Kartenlage](speicherKarte, int64(e.KarteZwischenspeicherMB)<<20)},
 		nina:   NeueNina(e.NinaURL, e.NinaQuellen, e.NinaAbstand.D(), e.NinaMax, nutzeragent, e.GeoZeitlimit.D())}, nil
+}
+
+// MitGemeinden gibt der Namenssuche die Gemeinden (BKG VG250): Ein Halt passt dann auch, wenn die Stadt nur in
+// seiner Gemeinde steht („Stuttgart Hbf“ für den Halt „Hauptbahnhof“ des VVS). Ohne sie sucht die Auskunft nur im
+// Namen.
+func (a *Auskunft) MitGemeinden(g func(lat, lon float64) string) { a.gemeinden.Store(&g) }
+
+func (a *Auskunft) gemeindeAn(lat, lon float64) (string, bool) {
+	g := a.gemeinden.Load()
+	if g == nil {
+		return "", false
+	}
+	return (*g)(lat, lon), true
 }
 
 // Lauf lädt den Fahrplan und hält ihn und die Echtzeit der geladenen Tage aktuell, bis ctx endet.
@@ -146,6 +163,7 @@ func (a *Auskunft) Aktualisiere(ctx context.Context) error {
 		indexFertig := make(chan struct{})
 		go func() { p.index(); close(indexFertig) }()
 		n := NeuesNetz(p, a.e)
+		n.gemeinde = a.gemeindeAn
 		<-indexFertig
 		if a.e.SpeicherZurueckgeben {
 			defer debug.FreeOSMemory() // nach dem Tausch: der alte Fahrplan ist dann frei
