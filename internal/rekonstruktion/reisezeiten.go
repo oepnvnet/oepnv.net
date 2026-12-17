@@ -21,10 +21,28 @@ type ReiseFahrt struct {
 	ZugAb    string `json:"zug_ab,omitempty"` // erste Abfahrt eines Verkehrsmittels laut Plan (HH:MM)
 	Linie    string `json:"linie,omitempty"`  // erstes Verkehrsmittel laut Plan
 	SollMin  *int   `json:"soll_min"`         // Dauer laut Plan ab der Abfahrtszeit; nil: keine Verbindung im Plan
-	IstMin   *int   `json:"ist_min"`          // Dauer in Wirklichkeit; nil: nicht angekommen
+	IstMin   *int   `json:"ist_min"`          // Dauer in Wirklichkeit; nil: nicht angekommen oder ohne Echtzeit unbekannt
 	Umstiege int    `json:"umstiege"`
 	Gerissen bool   `json:"gerissen"`        // der Plan hielt nicht, es ging mit einer anderen Verbindung weiter
 	Grund    string `json:"grund,omitempty"` // was den Plan reißen ließ
+	// OhneEchtzeit: mindestens ein gefahrenes Verkehrsmittel hatte keine Echtzeit. Wie die Reise ausging, ist dann
+	// unbekannt (IstMin nil); sie zählt weder als pünktlich noch als nicht angekommen.
+	OhneEchtzeit bool             `json:"ohne_echtzeit,omitempty"`
+	Abschnitte   []ReiseAbschnitt `json:"abschnitte,omitempty"` // Fahrten des Plans in Reihenfolge, ohne Fußwege
+	Riss         string           `json:"riss,omitempty"`       // mit Gerissen: Halt, an dem der Plan riss (Ausstieg des Abschnitts davor)
+}
+
+// ReiseAbschnitt ist eine Fahrt des Plans mit dem, was sie am Ende des Tages tat. Die Ist-Zeiten fehlen ohne Echtzeit;
+// sie stehen auch für Abschnitte nach einem Riss, die der Reisende nicht mehr fuhr.
+type ReiseAbschnitt struct {
+	Linie   string  `json:"linie"`
+	Von     string  `json:"von"`
+	Nach    string  `json:"nach"`
+	SollAb  string  `json:"soll_ab"` // HH:MM
+	SollAn  string  `json:"soll_an"`
+	IstAb   *string `json:"ist_ab"`
+	IstAn   *string `json:"ist_an"`
+	Ausfall bool    `json:"ausfall"` // die Fahrt fiel aus oder hielt an Ein- oder Ausstieg nicht
 }
 
 // ReiseAbfahrt ist eine Abfahrtszeit mit ihren Fahrten über die Tage.
@@ -360,19 +378,19 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 			}
 			sollMin := int((plan.Ankunft - t) / 60)
 			f.SollMin, f.Umstiege = &sollMin, plan.Umstiege()
-			for _, ab := range plan.Abschnitte {
-				if !ab.Fuss {
-					f.ZugAb, f.Linie = uhrMin(p, ab.Ab), p.Linien[p.Fahrten[ab.Fahrt].Linie].Name
-					break
-				}
+			f.Abschnitte = rs.abschnitteDesPlans(plan)
+			if len(f.Abschnitte) > 0 {
+				f.ZugAb, f.Linie = f.Abschnitte[0].SollAb, f.Abschnitte[0].Linie
 			}
 			var v Verlauf
 			fertig, weiter, jetzt, _ := rs.fahre(&v, plan, t, map[FahrtAmTag]bool{})
+			gefahren := v.Abschnitte
 			if fertig {
 				m := int((jetzt - t) / 60)
 				f.IstMin = &m
 			} else {
 				f.Gerissen = true
+				f.Riss = rs.riss(plan, v.Abschnitte)
 				if len(v.Ereignisse) > 0 {
 					f.Grund = v.Ereignisse[len(v.Ereignisse)-1].Text
 				}
@@ -385,7 +403,11 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 				if w := r.SucheIn(ist, Suche{Ab: jetzt, Start: weiter, Ziel: abgang, Direkt: -1, Bis: Ist, Tage: tage}); w.Gefunden {
 					m := int((w.Ankunft - t) / 60)
 					f.IstMin = &m
+					gefahren = append(gefahren, w.Abschnitte...)
 				}
+			}
+			if !rs.mitEchtzeit(gefahren) {
+				f.OhneEchtzeit, f.IstMin = true, nil
 			}
 			ergebnis[k] = f
 			gerechnet++
@@ -394,6 +416,80 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 		i = j
 	}
 	return ergebnis, nil
+}
+
+// abschnitteDesPlans liefert die Fahrten eines Plans mit Soll und dem Endstand der Echtzeit.
+func (rs *Reisender) abschnitteDesPlans(plan Weg) []ReiseAbschnitt {
+	p := rs.r.p
+	var aus []ReiseAbschnitt
+	var l Lage
+	for _, a := range plan.Abschnitte {
+		if a.Fuss {
+			continue
+		}
+		basis := a.Datum.Basis(p.Zone)
+		s := p.Start[a.Fahrt]
+		x := ReiseAbschnitt{
+			Linie: rs.linie(a.Fahrt), Von: stationsname(p, a.Von), Nach: stationsname(p, a.Nach),
+			SollAb: uhrMin(p, basis+int64(p.Ab[s+int32(a.PosVon)])), SollAn: uhrMin(p, basis+int64(p.An[s+int32(a.PosNach)])),
+		}
+		rs.zeitleiste(a.Datum).Lage(p, a.Fahrt, basis, Ist, &l)
+		if l.Echtzeit {
+			x.Ausfall = l.Ausgefallen || !l.Bedient[a.PosVon] || !l.Bedient[a.PosNach]
+			if !x.Ausfall {
+				ab, an := uhrMin(p, l.Ab[a.PosVon]), uhrMin(p, l.An[a.PosNach])
+				x.IstAb, x.IstAn = &ab, &an
+			}
+		}
+		aus = append(aus, x)
+	}
+	return aus
+}
+
+// riss nennt den Halt, an dem ein Plan riss: den geplanten Ausstieg der zuletzt gefahrenen Fahrt (dort riss der
+// Umstieg, auch wenn die Fahrt ihn ausließ), ohne gefahrene Fahrt den Einstieg der ersten.
+// gefahren sind die Abschnitte, die der Reisende nach dem Plan tatsächlich fuhr.
+func (rs *Reisender) riss(plan Weg, gefahren []Abschnitt) string {
+	p := rs.r.p
+	var geplant, fuhr []Abschnitt
+	for _, a := range plan.Abschnitte {
+		if !a.Fuss {
+			geplant = append(geplant, a)
+		}
+	}
+	for _, a := range gefahren {
+		if !a.Fuss {
+			fuhr = append(fuhr, a)
+		}
+	}
+	if len(geplant) == 0 {
+		return ""
+	}
+	if n := min(len(fuhr), len(geplant)); n > 0 {
+		return stationsname(p, geplant[n-1].Nach)
+	}
+	return stationsname(p, geplant[0].Von)
+}
+
+// mitEchtzeit meldet, ob jede gefahrene Fahrt Echtzeit hatte. Ohne sie stünde dort nur das Soll.
+func (rs *Reisender) mitEchtzeit(gefahren []Abschnitt) bool {
+	for _, a := range gefahren {
+		if !a.Fuss && !rs.zeitleiste(a.Datum).HatEchtzeit(a.Fahrt) {
+			return false
+		}
+	}
+	return true
+}
+
+// stationsname nennt einen Halt mit dem Namen seiner Station (Bahnsteige und Masten eines Bahnhofs heißen gleich).
+func stationsname(p *Fahrplan, h int32) string {
+	if h < 0 {
+		return ""
+	}
+	if s := p.Halte[h].Station; s >= 0 {
+		return p.Halte[s].Name
+	}
+	return p.Halte[h].Name
 }
 
 // kuerze nimmt den ersten Satz eines Ereignistexts für die Ladeanzeige.

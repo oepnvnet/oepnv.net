@@ -383,3 +383,41 @@ func BenchmarkAufnahmeKartenlageRahmen(b *testing.B) {
 		})
 	}
 }
+
+// TestAufnahmeReisezeiten rechnet die Sicht „Reise“ für einige Paare (7 bis 9 Uhr, alle Tage der Aufnahme) und
+// zählt Fahrten mit Plan, pünktliche (höchstens 5 Minuten später), nicht angekommene und solche ohne Echtzeit.
+//
+//	FS_AUFNAHME=C:/aufnahme FS_AUFNAHME_JETZT="2026-12-16 12:00" go test -run TestAufnahmeReisezeiten -v ./internal/rekonstruktion
+func TestAufnahmeReisezeiten(t *testing.T) {
+	a := aufnahmeAuskunft(t)
+	paare := [][2]string{{"Kassel Hbf", "Göttingen"}, {"Stuttgart Hbf", "Ulm Hbf"}, {"Berlin Hbf", "Potsdam Hbf"},
+		{"Köln Hbf", "Frankfurt (Main) Hbf"}, {"Hannover Hbf", "Bremen Hbf"}, {"Leipzig Hbf", "Dresden Hbf"}}
+	for _, p := range paare {
+		start := time.Now()
+		z, err := a.reisezeiten(context.Background(), p[0], p[1], 7, 9, "alle", nil, false)
+		if err != nil {
+			t.Fatalf("%s → %s: %v", p[0], p[1], err)
+		}
+		dauer := time.Since(start)
+		var plan, puenktlich, nie, ohne int
+		for _, ab := range z.Abfahrten {
+			for _, f := range ab.Fahrten {
+				if f.SollMin == nil {
+					continue
+				}
+				plan++
+				b, _ := json.Marshal(f)
+				switch {
+				case strings.Contains(string(b), `"ohne_echtzeit":true`):
+					ohne++
+				case f.IstMin == nil:
+					nie++
+				case *f.IstMin-*f.SollMin <= 5:
+					puenktlich++
+				}
+			}
+		}
+		t.Logf("%s → %s: %d Tage, %d Fahrten mit Plan, %d pünktlich, %d nicht angekommen, %d ohne Echtzeit, %v",
+			p[0], p[1], len(z.Tage), plan, puenktlich, nie, ohne, dauer.Round(time.Millisecond))
+	}
+}
