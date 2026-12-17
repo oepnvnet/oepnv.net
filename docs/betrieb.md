@@ -1158,6 +1158,23 @@ ganzer 06.10.2026: 112 s, Speicher bis 4,6 GiB; VBB 62.807 von 63.891 Fahrten zu
 Tag kommen ihre Fahrten dazu. Fahrten mit Sollfahrt ohne eindeutigen Treffer geben ihre Zeilen frei
 (`abgelegt`), damit `zuordnung_max_offen` für Fahrten ohne Sollfahrt bleibt.
 
+**Angaben eines anderen Laufs (seit Dezember 2026).** Manche Feeds melden unter einer trip_id nach dem Ende der Fahrt
+die Zeiten des nächsten Laufs: DELFI für SWU Ulm (Linie 4 am 15.12.2026, Fahrt 10:04: bis 10:32 Halte 12 bis 14
+pünktlich, ab 11:01 Halte 0 bis 22 mit +19 bis +26 Minuten), die S-Bahn Berlin für die Ringbahn (S41/S42, die nächste
+Runde unter derselben Fahrt) und spät nachgeschickte Abrufe nach dem Ende einer Fahrt. `Zeitleiste.Lage` liest die
+Abrufe einer Fahrt der Reihe nach. Meldet ein Abruf einen Halt vor dem zuletzt passierten mehr als 5 Minuten nach
+dessen Zeit, gehören er und alle späteren Abrufe dieser Fahrt zu einem anderen Lauf und zählen nicht. Als passiert
+gilt ein Halt, wenn seine gemeldete Zeit beim Abruf mindestens 5 Minuten zurücklag; die S-Bahn Berlin meldet
+Prognosen, die bis zu vier Minuten zurückliegen, während der Zug noch fährt (Grenzen `vorbeiNach`, `fremdAb` in
+`zeitleiste.go`). Das gilt für Fakten, Tafel, Karte und Reise, auch für Tage aus den Tagesdateien.
+
+Gemessen auf der Aufnahme (alle Fahrten mit Echtzeit, Ankunft höchstens 5 Minuten nach Soll): SWU Ulm am 14.12.
+37,2 → 78,7 %, am 13.12. 34,7 → 88,0 %; ganz Deutschland 91,1 → 91,8 % bzw. 95,6 → 96,1 %; S-Bahn Berlin 89,0 →
+93,9 % (vor allem Ringbahn-Runden und nachgeschickte Abrufe). Ein Fall unter 234 geänderten S-Bahn-Fahrten blieb
+unklar (S8 am 14.12., 22:47: der Feed nannte erst Halt 15 pünktlich, dann Halt 14 elf Minuten später). Tafel und
+Kartenlage brauchen gleich lang wie vorher. Fakten schon geschriebener Tage ändern sich erst mit `fakten-neu` (siehe
+„Erkunden“); auf dem zweiten Stapel entsteht die Geschichte beim Neuaufbau ohnehin neu.
+
 **IRIS als letzte Quelle (seit 09.10.2026).** Die Quelle `auskunft.iris_echtzeit` (Vorgabe `iris`) steht
 zuletzt in `echtzeit_vorrang` und füllt Fahrten ohne GTFS-RT, vor allem den Fernverkehr der DB: Ist-Zeiten und
 ausfallende Halte aus `iris_aenderung`, Zugnummer und Soll aus `iris_plan` (Gattungen

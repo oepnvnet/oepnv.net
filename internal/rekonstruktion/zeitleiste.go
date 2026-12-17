@@ -35,6 +35,51 @@ func (x aenderung) pos() uint16       { return x.ps & posMaske }
 func (x aenderung) haltStatus() uint8 { return uint8(x.ps>>12) & 3 }
 func (x aenderung) ausgefallen() bool { return x.ps&ausgefallenPs != 0 }
 
+// Grenzen der Erkennung eines anderen Laufs (Lage): Ein Halt gilt als passiert, wenn seine gemeldete Zeit mindestens
+// vorbeiNach vor dem Abruf lag; die S-Bahn Berlin meldet Prognosen, die bis zu vier Minuten in der Vergangenheit
+// liegen, während der Zug noch fährt. Ein früherer Halt widerspricht erst, wenn er mehr als fremdAb nach dem passierten
+// liegt. Gemessen auf der Aufnahme vom 14.12.2026 mit S-Bahn Berlin, Stadtwerke Bonn und SWU Ulm (Takt 10 bis 30 min).
+const (
+	vorbeiNach = 5 * 60
+	fremdAb    = 5 * 60
+)
+
+// fremderLauf prüft einen Abruf einer Fahrt (Änderungen mit gleicher Abrufzeit): true, wenn er einen Halt vor dem
+// letzten schon passierten später als dessen Zeit meldet. Sonst rückt er vorbeiPos und vorbeiZeit auf die Halte vor,
+// die laut ihm zum Abruf schon passiert waren. a ist der Beginn der Fahrt in den Positionen, n ihre Zahl der Halte.
+func (z *Zeitleiste) fremderLauf(p *Fahrplan, abruf []aenderung, a int32, n int, basis int64, vorbeiPos *int, vorbeiZeit *int64) bool {
+	pos, zeitpunkt := *vorbeiPos, *vorbeiZeit
+	for _, x := range abruf {
+		k := int(x.pos())
+		if k >= n {
+			continue
+		}
+		zeit, ok := x.zeitAm(basis, p.An[a+int32(k)], p.Ab[a+int32(k)])
+		if !ok {
+			continue
+		}
+		if k < *vorbeiPos && zeit > *vorbeiZeit+fremdAb {
+			return true
+		}
+		if k >= pos && zeit+vorbeiNach <= int64(z.zeit(x.t)) { // derselbe Halt erneut: die jüngste Zeit gilt
+			pos, zeitpunkt = k, zeit
+		}
+	}
+	*vorbeiPos, *vorbeiZeit = pos, zeitpunkt
+	return false
+}
+
+// zeitAm liefert die gemeldete Zeit am Halt (Ankunft, sonst Abfahrt) als Unix-Sekunden; false ohne Zeit.
+func (x aenderung) zeitAm(basis int64, sollAn, sollAb int32) (int64, bool) {
+	switch {
+	case x.an != keinWert:
+		return basis + int64(sollAn) + int64(x.an), true
+	case x.ab != keinWert:
+		return basis + int64(sollAb) + int64(x.ab), true
+	}
+	return 0, false
+}
+
 // VorgabeAbrufRaster: so viele Sekunden je Schritt der Abrufzeit, wenn die Einstellung fehlt (Tests).
 const VorgabeAbrufRaster = 3
 
@@ -359,9 +404,18 @@ func vergroessere[T any](s []T, n int) []T {
 	return s[:n]
 }
 
+// fremdeLaeufeErlaubt schaltet das Verwerfen von Angaben eines anderen Laufs ab (nur für Vergleiche in Tests).
+var fremdeLaeufeErlaubt bool
+
 // Lage berechnet die Fahrt f mit allem, was bis zur Abrufzeit bis bekannt war (Soll, Ist oder ein
 // Zeitpunkt). Halte ohne eigene Angabe übernehmen die Verspätung des vorigen Halts, vor der ersten
 // Angabe gilt das Soll. Eine Zeitleiste nil liefert das Soll.
+//
+// Angaben eines anderen Laufs fallen weg: War die Fahrt laut einem Abruf schon an einem Halt vorbei, kann ein späterer
+// Abruf keinen früheren Halt nach dieser Zeit melden. Ein solcher Abruf und alle danach gehören zu einem anderen Lauf.
+// Der DELFI-Feed meldet für SWU Ulm nach dem Ende einer Fahrt die Zeiten des nächsten Laufs unter derselben trip_id
+// (Linie 4 am 15.12.2026, Fahrt 10:04: bis 10:32 Halte 12 bis 14 pünktlich, ab 11:01 Halte 0 bis 22 mit +19 bis
+// +26 Minuten); ohne diese Regel erschien fast jede Fahrt um einen Takt verspätet.
 func (z *Zeitleiste) Lage(p *Fahrplan, f int32, basis int64, bis uint32, l *Lage) {
 	a, e := p.Positionen(f)
 	n := int(e - a)
@@ -374,13 +428,25 @@ func (z *Zeitleiste) Lage(p *Fahrplan, f int32, basis int64, bis uint32, l *Lage
 	if z != nil && bis > Soll {
 		z.mu.RLock()
 		grenze := z.bisSchritt(bis)
-		for _, x := range z.aenderungen(f) {
+		alle := z.aenderungen(f)
+		vorbeiPos, vorbeiZeit := -1, int64(0) // höchster Halt, an dem die Fahrt laut einem Abruf schon war
+		abrufEnde := 0                        // Ende des laufenden Abrufs (Änderungen mit gleicher Abrufzeit) in alle
+		for i, x := range alle {
 			if x.t > grenze {
 				break
 			}
+			if i >= abrufEnde && !fremdeLaeufeErlaubt {
+				abrufEnde = i + 1
+				for abrufEnde < len(alle) && alle[abrufEnde].t == x.t {
+					abrufEnde++
+				}
+				if z.fremderLauf(p, alle[i:abrufEnde], a, n, basis, &vorbeiPos, &vorbeiZeit) {
+					break // dieser Abruf und alle späteren gehören zu einem anderen Lauf
+				}
+			}
+			k := x.pos()
 			l.Echtzeit = true
 			l.Ausgefallen = x.ausgefallen()
-			k := x.pos()
 			if int(k) >= n {
 				continue
 			}

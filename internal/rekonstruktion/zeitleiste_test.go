@@ -67,3 +67,30 @@ func TestZeitleisteStandUndIst(t *testing.T) {
 		t.Fatal("ohne Zeitleiste gilt das Soll")
 	}
 }
+
+// Meldet der Feed nach dem Ende einer Fahrt die Zeiten des nächsten Laufs unter derselben Fahrt, zählen sie nicht:
+// Die Fahrt war am Halt C schon vorbei, Anfang und Bahnhof können nicht später liegen (SWU Ulm, Dezember 2026).
+// Auch spätere Abrufe gehören dann zum anderen Lauf. Eine wachsende Verspätung auf dem Weg bleibt.
+func TestLageOhneFremdenLauf(t *testing.T) {
+	p := testPlan(t)
+	basis := testTag.Basis(p.Zone)
+	z := NeueZeitleiste(testTag)
+	// F1: A 8:00, B1 8:10, C 8:30. Um 8:06 A +5, um 8:20 B1 +10 (Prognose für jetzt), um 8:47 C +11 (vorbei)
+	z.Fuege(p, "rt", 0, []uint32{1}, []uint32{uint32(zeit(p, 8, 6))}, []int64{0}, []int64{zeit(p, 8, 5)}, []uint8{0}, []uint8{0})
+	z.Fuege(p, "rt", 0, []uint32{2}, []uint32{uint32(zeit(p, 8, 20))}, []int64{zeit(p, 8, 20)}, []int64{zeit(p, 8, 20)}, []uint8{0}, []uint8{0})
+	z.Fuege(p, "rt", 0, []uint32{3}, []uint32{uint32(zeit(p, 8, 47))}, []int64{zeit(p, 8, 41)}, []int64{0}, []uint8{0}, []uint8{0})
+	// um 9:15 der nächste Lauf: A 9:00, B1 9:10; um 9:35 dessen Ankunft in C (ein späterer Halt, für sich unauffällig)
+	z.Fuege(p, "rt", 0, []uint32{1, 2}, []uint32{uint32(zeit(p, 9, 15)), uint32(zeit(p, 9, 15))}, []int64{0, zeit(p, 9, 10)}, []int64{zeit(p, 9, 0), zeit(p, 9, 10)}, []uint8{0, 0}, []uint8{0, 0})
+	z.Fuege(p, "rt", 0, []uint32{3}, []uint32{uint32(zeit(p, 9, 35))}, []int64{zeit(p, 9, 30)}, []int64{0}, []uint8{0}, []uint8{0})
+	var l Lage
+	z.Lage(p, 0, basis, Ist, &l)
+	if l.Ab[0] != zeit(p, 8, 5) || l.An[1] != zeit(p, 8, 20) || l.An[2] != zeit(p, 8, 41) {
+		t.Fatalf("Ist: A ab %s, B an %s, C an %s", um(p, l.Ab[0]), um(p, l.An[1]), um(p, l.An[2]))
+	}
+	fremdeLaeufeErlaubt = true
+	defer func() { fremdeLaeufeErlaubt = false }()
+	z.Lage(p, 0, basis, Ist, &l)
+	if l.An[2] == zeit(p, 8, 41) {
+		t.Fatal("Gegenprobe: ohne die Regel müsste der fremde Lauf C verschieben")
+	}
+}

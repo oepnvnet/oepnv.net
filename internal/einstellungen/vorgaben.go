@@ -291,7 +291,7 @@ func Vorgaben() Einstellungen {
 			ReiseZeitenMaxTage:      28,
 			ReiseZeitenMinTage:      10,
 			ReiseZeitenGleichzeitig: 2, // zwei Tage zugleich: je Tag rund 0,5 GB Verbindungen (Lübeck → München, 10.10.2026)
-			ReiseZeitenStand:        3, // 17.12.2026: 3 = Abschnitte, Riss und ohne_echtzeit je Fahrt; 2 = Halte und Fahrten fremder Quellen aus der Fassung des Tages
+			ReiseZeitenStand:        4, // 17.12.2026: 4 = ohne Angaben eines anderen Laufs (Zeitleiste.Lage); 3 = Abschnitte, Riss und ohne_echtzeit je Fahrt
 			ReiseZeitenAufbewahrung: Dauer(90 * 24 * time.Hour),
 			ReiseZeitenNachtStunde:  5, // nach dem Abschluss des Vortags und dem nächtlichen Antwort-Abgleich
 			ReiseZeitenSpeicher:     2000,
