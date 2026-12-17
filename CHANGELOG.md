@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.3.28 (17.12.2026)
+
 - `/karte/anschluesse`: `haeufig` und `wacklig` stehen bei gleicher Anfrage in gleicher Reihenfolge; Gleichstände
   ordnet das Paar (Von, Herkunft, Nach, Ziel). Vorher hing die Reihenfolge an einer Map (#27).
 
