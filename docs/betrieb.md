@@ -673,6 +673,18 @@ mit Anmeldung über authentik, grafana/prometheus/status als Platzhalter, Bluesk
   NDJSON (Schritte, zuletzt `ergebnis` oder `fehler`). Je Abfahrtszeit im Raster (`auskunft.reise_zeiten_raster_min`)
   und abgeschlossenem Tag: Plan suchen, ihn mit `Reisender.fahre` in Wirklichkeit fahren, bei einem Riss die
   nächstbeste Verbindung nach Ist-Zeiten.
+- Jede Fahrt (`ergebnis.abfahrten[].fahrten[]`) nennt die Fahrten ihres Plans als `abschnitte`
+  (`linie`, `von`, `nach` mit dem Namen der Station, `soll_ab`, `soll_an`, `ist_ab`, `ist_an` als `HH:MM`, `ausfall`),
+  ohne Fußwege. `ist_*` sind `null` ohne Echtzeit oder bei Ausfall; sie stehen auch für Abschnitte nach einem Riss,
+  die der Reisende nicht mehr fuhr, damit die Seite je Abschnitt zählen kann, wie oft er zu spät kam. Mit
+  `gerissen` nennt `riss` den Halt, an dem der Plan riss: den geplanten Ausstieg der zuletzt gefahrenen Fahrt
+  (gleich `abschnitte[k].nach`), ohne gefahrene Fahrt den Einstieg der ersten.
+- Fuhr der Reisende (nach Plan oder nach dem Riss) mit einem Verkehrsmittel ohne Echtzeit, ist der Ausgang
+  unbekannt: `ohne_echtzeit: true` und `ist_min: null`. Vorher stand dort das Soll dieser Fahrt, und die Reise zählte
+  als pünktlich. `ist_min: null` ohne `ohne_echtzeit` heißt weiter: nicht angekommen. Gemessen auf der Aufnahme
+  13.11. bis 15.12.2026 (7 bis 9 Uhr, 18 Tage): Kassel Hbf → Göttingen 129 von 144 Fahrten ohne Echtzeit (RE98 und
+  RT5 bis Wilhelmshöhe; Tage vor dem Fahrplanwechsel am 13.12. haben kaum passende Echtzeit, Issue #19), Berlin Hbf →
+  Potsdam Hbf 13 von 144.
 - Jede Rechnung läuft als Auftrag unabhängig von der Verbindung (höchstens `auskunft.reise_zeiten_auftraege`
   zugleich, längstens `auskunft.reise_zeiten_frist`); gleiche Anfragen teilen sich einen. Mit `fortschritt=1`
   antwortet die Auskunft in Abschnitten von `auskunft.reise_zeiten_abschnitt` (Vorgabe 2 s) und schließt mit

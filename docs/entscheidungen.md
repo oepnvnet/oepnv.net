@@ -3,6 +3,16 @@
 Fortlaufendes Protokoll der Entscheidungen des Maintainers, neueste oben. Jede
 Entscheidung nennt Datum, Frage, Wahl und Begründung.
 
+## 17.12.2026 · Reise: Abschnitte und unbekannter Ausgang
+
+Anlass: Fahrten ohne Echtzeit zählten in `/reise/zeiten` als pünktlich, weil der Reisende dort das Soll erlebt. Auf
+der Aufnahme (13.11. bis 15.12.2026, 7 bis 9 Uhr) traf das Kassel Hbf → Göttingen bei 129 von 144 Fahrten.
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E48 | Ohne Echtzeit | eine Reise, in der ein gefahrenes Verkehrsmittel keine Echtzeit hatte, hat keinen Ausgang (`ist_min` null) und trägt `ohne_echtzeit`; sie zählt weder als pünktlich noch als nicht angekommen | ein Soll ist keine Beobachtung; eine Teilschätzung („mindestens so spät“) wäre für die Seite nicht von einer Messung zu unterscheiden |
+| E49 | Abschnitte | Fahrten des Plans mit Soll und Endstand der Echtzeit, auch nach einem Riss; Halte mit dem Namen der Station; `riss` ist der geplante Ausstieg der zuletzt gefahrenen Fahrt | die Seite zählt je Abschnitt und Umstieg über die Tage, dafür muss jede Fahrt dieselbe Kette zeigen, egal wo sie riss |
+
 ## 17.12.2026 · Nächtlicher Lauf des Sammlers nach Gewinn
 
 Anlass: Baseline vom 17.12.2026. Der nächtliche Lauf hielt jede Nacht ab 02:30 UTC 1,5 bis 2,5 Stunden einen Kern voll;
