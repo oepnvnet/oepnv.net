@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image/png"
 	"io"
 	"net/http"
@@ -226,6 +227,23 @@ func TestTeilenSeiteUndBild(t *testing.T) {
 	}
 	if r, b = hole("/vorschau.png"); r.StatusCode != 200 || len(b) < 1000 {
 		t.Fatalf("Vorschau der Startseite: %d, %d Byte", r.StatusCode, len(b))
+	}
+}
+
+// Mit zwei Plätzen für Abfragen (editor.gleichzeitig) entsteht das Vorschaubild trotzdem: Frage und Orte belegen
+// ihre Plätze selbst, ohne dass ein äußerer Platz einen davon hält (#45).
+func TestVorschauMitZweiPlaetzen(t *testing.T) {
+	e := einstellungen.Vorgaben().Editor
+	e.SeoAdresse, e.Gleichzeitig = "https://fahrtenschreiber.test", 2
+	d, _ := teilDienst(t, e)
+	mux := frische.NeuerMux(frische.Lebensdauern{})
+	d.teilenRouten(mux)
+	for i := range 20 {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", fmt.Sprintf("/vorschau.png?tag=2026-10-0%d", 1+i%5), nil))
+		if w.Code != 200 {
+			t.Fatalf("Versuch %d: %d %s", i, w.Code, w.Body.String())
+		}
 	}
 }
 
