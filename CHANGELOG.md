@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Fahrzeugkarte: Busse fahren auf getrennten Fahrbahnen auf ihrer eigenen und halten Einbahnstraßen ein. Der Dienst
+  `strassen` legt jede Richtung eines Paars für sich (Bahnsteige dieser Richtung, `oneway`, Kreisverkehre, Autobahnen)
+  und speichert den Rückweg, wo er abweicht. Streckendateien haben `fassung` 4; das Straßennetz hat Fassung 3 und wird
+  einmal neu aus dem Auszug gebaut (das Gleisnetz bleibt). Die Auskunft nimmt je Richtung den eigenen Verlauf.
+
 ## 0.13.0 (18.12.2026)
 
 - Fahrzeugkarte: Fahrzeuge bleiben bis Zoom 17 auf der gezeichneten Straße und dem Gleis, auch in Kurven und
