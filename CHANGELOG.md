@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.12.0 (18.12.2026)
+
 - Fahrzeugkarte: Jeder Verlauf in `/karte/fahrzeuge` und `/karte/fahrzeug` nennt unter `tempo` die erlaubte
   Geschwindigkeit entlang des Wegs (Meter und km/h im Wechsel). Die Seite fährt damit langsam durch Tempo-30-Zonen und
   schnell auf freier Strecke, mit Anfahren und Bremsen je Fahrzeugart.
