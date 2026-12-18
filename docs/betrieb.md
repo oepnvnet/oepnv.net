@@ -1383,13 +1383,29 @@ Stand drei Sekunden vor seiner Zeit; ohne Besucher rechnet sie nichts. Nichts da
   nach dem Stand, je mit `von`, `nach` (Schlüssel in `halte`), `ab_soll`, `ab`, `an_soll`, `an` (Unix-Sekunden) und
   `weg` (Schlüssel in `wege`). Ausgefallene Fahrten fehlen; ausgelassene Halte überspringt der Abschnitt.
 - **Verläufe:** `wege[k].punkte` ist eine Polyline (Google, Genauigkeit 1e-5, Breite zuerst) in Fahrtrichtung, je Stufe
-  vereinfacht: Bahnen aus der Streckendatei des Dienstes gleise (10, 100, 500 m), Busse aus der des Dienstes strassen
-  (5, 30 m); feinste Stufe in der obersten Kartenstufe. `art`: `gleis`, `strasse`, `luftlinie` (kein Verlauf bekannt,
-  Großkreis mit einem Punkt je 20 km) oder `gemischt`. Die Auskunft liest beide Dateien bei der ersten Anfrage nach
-  einem neuen Fahrplan (rund 4 s) und hält die Verläufe kodiert am Stück (82 MB, davon 8 MB Tempo).
-- **Tempo:** `wege[k].tempo` nennt die erlaubte Geschwindigkeit entlang des Verlaufs in Fahrtrichtung: Meter und km/h im
-  Wechsel, etwa `[372,30,415,50]` (372 m Tempo 30, dann 415 m Tempo 50). Es kommt aus den Streckendateien (siehe
-  „Gleise und Strecken“, Feld `tempo`); fehlt es für ein Stück (Luftlinie, Datei ohne Tempo), fehlt das Feld.
+  vereinfacht: Bahnen aus der Streckendatei des Dienstes gleise (1, 100, 500 m), Busse aus der des Dienstes strassen
+  (1, 30 m); feinste Stufe in der obersten Kartenstufe, also ab Zoom 11 für alle Fahrzeuge. `art`: `gleis`, `strasse`,
+  `luftlinie` (kein Verlauf bekannt, Großkreis mit einem Punkt je 20 km) oder `gemischt`. Die Auskunft liest beide
+  Dateien bei der ersten Anfrage nach einem neuen Fahrplan (rund 7 s) und hält die Verläufe kodiert am Stück (127 MB).
+- **Lage auf der Straße:** Die feinste Stufe weicht höchstens 1,5 m vom Weg in OpenStreetMap ab (Vereinfachung 1 m und
+  Rundung der Polyline auf 1e-5 Grad); der Kartengrund zeichnet die Straßen bis auf 0,3 m genau dort (95 %). So bleibt
+  ein Fahrzeug bis Zoom 17 auf der gezeichneten Straße, auch in Kurven und Kreisverkehren. Gemessen am 18.12.2026 an
+  Punkten alle 2 m entlang der Verläufe gegen das Netz aus OpenStreetMap:
+
+  | | Stufe 5 m bzw. 10 m (bis 0.12) | Stufe 1 m |
+  |---|---|---|
+  | Bus, Hamburg | Median 0,76 m, 95 % 3,3 m, höchstens 5,3 m | 0,23 m, 0,73 m, 1,5 m |
+  | U-Bahn und S-Bahn, Hamburg | 1,2 m, 6,1 m, 9,8 m | 0,24 m, 0,77 m, 1,4 m |
+  | Straßenbahn, Bremen | 1,0 m, 5,2 m, 10,1 m | 0,26 m, 0,76 m, 1,4 m |
+  | Lage in der Seite, Bus 218 Hamburg (je Sekunde) | 0,47 m, 3,5 m, 4,4 m | 0,40 m, 0,66 m, 1,1 m |
+
+- **Tempo:** `wege[k].tempo` nennt die Geschwindigkeit entlang des Verlaufs in Fahrtrichtung: Meter und km/h im
+  Wechsel, etwa `[372,30,24,14,391,50]` (372 m Tempo 30, 24 m Kurve mit 14 km/h, dann 391 m Tempo 50). Es kommt aus
+  den Streckendateien (siehe „Gleise und Strecken“, Feld `tempo`) und enthält die Kurven; fehlt es für ein Stück
+  (Luftlinie, Datei ohne Tempo), fehlt das Feld.
+- **Übergang am Halt:** Der Dienst legt jedes Paar von Halten für sich auf die Straße, am selben Halt enden und
+  beginnen zwei Wege darum oft einige Meter auseinander (Bus: 10 % über 3 m, 3 % über 10 m; Bahn: 14 % über 3 m). Das
+  Fahrzeug steht am Ende des vorigen Wegs und gleitet auf den ersten 40 m in den neuen, statt am Halt zu springen.
 - **Bewegen (Seite):** Zur Zeit t gilt der erste Abschnitt mit `an > t`. Vor `ab` steht das Fahrzeug am Anfang seiner
   Linie (Halt am Bahnhof, Warten am ersten Halt), danach fährt es die Linie entlang. Mit `tempo` rechnet die Seite je
   Verlauf und Klasse einmal eine Fahrt: in Schritten von max(10 m, Länge/500) so schnell, wie Tempo und Anfahren
@@ -1432,6 +1448,10 @@ mit Streckendateien ohne und mit Tempo; vier Kacheln z10 um Hamburg, 815 bis 897
 Die Seite hält bei 5.000 Fahrzeugen 59,6 bis 59,9 Bilder je Sekunde (ohne Tempo 59,9), bei 40.000 59,5 bis 59,7
 (ohne 59,5), gemessen mit `OEPNV_KARTE=beispiel` und `OEPNV_KARTE_ALLE=1`. Die Tabelle eines Verlaufs kostet 3 bis 9 µs;
 sie entsteht erst, wenn ein Fahrzeug den Abschnitt fährt, nicht alle beim Eintreffen eines Stands.
+
+Feinste Stufe 1 m und Kurven (Streckendateien Fassung 3, ganz Deutschland), dieselben Kacheln: 686 statt 628 KB roh,
+164 statt 134 KB gzip (je Fahrzeug 188 statt 153 B gzip); eine Fahrt 9,5 statt 8,6 KB roh; Verläufe im Speicher 127
+statt 81 MB.
 
 ## Kartengrund
 
@@ -1488,10 +1508,10 @@ Gleise; fehlt ein Verlauf, folgen sie wie bisher den Bahnhöfen.
 | Auszüge | `gleise.osm_urls` (Geofabrik: Deutschland und zehn Nachbarländer, zusammen rund 19 GB) nach `/daten/gleise/<Name>.osm.pbf`, je Auszug neu wenn älter als `gleise.osm_alter` (7 Tage), bedingt mit `If-Modified-Since`; Wege an Grenzen zählen einmal |
 | Gleisnetz | zwei Durchgänge über den Auszug: Wege mit `railway` in `gleise.arten`, ohne `service` aus `gleise.ohne_service`, dann die Koordinaten ihrer Punkte; Kanten zwischen Weichen |
 | Abschnitte | Paare aufeinanderfolgender Halte aus der neuesten Version von `auskunft.fahrplan_quelle`, je Paar von Stationen das Bahnsteigpaar mit den meisten Fahrten |
-| Anlegen | Gleise im Umkreis `gleise.fang` um die Bahnsteige (bis `gleise.kandidaten`), kürzester Weg (A*), höchstens `gleise.umweg` Prozent der Luftlinie; Vereinfachung je `gleise.toleranzen` (10, 100, 500 m) |
+| Anlegen | Gleise im Umkreis `gleise.fang` um die Bahnsteige (bis `gleise.kandidaten`), kürzester Weg (A*), höchstens `gleise.umweg` Prozent der Luftlinie; Vereinfachung je `gleise.toleranzen` (1, 100, 500 m) |
 | Ergebnis | `/daten/gleise/strecken.json.gz`; die Auskunft liest es als `/gleise/strecken.json.gz` (`auskunft.karte_strecken_datei`) und prüft je `karte_gleise_pruefen`, ob es neu ist |
-| Stufe | je Zoomstufe der Karte (`karte_gleise_ab_zoom`: 10 m ab Zoom 12, 100 m ab Zoom 9, darunter 500 m) |
-| Tempo | je Kante die erlaubte Geschwindigkeit (siehe unten); je Strecke als `tempo` (Meter und km/h im Wechsel in Richtung `von` → `nach`), gleiche Geschwindigkeiten zusammengefasst, Stücke unter 50 m im längeren Nachbarn aufgegangen |
+| Stufe | je Zoomstufe der Karte (`karte_gleise_ab_zoom`: 1 m ab Zoom 12, 100 m ab Zoom 9, darunter 500 m) |
+| Tempo | je Kante die erlaubte Geschwindigkeit (siehe unten); je Strecke als `tempo` (Meter und km/h im Wechsel in Richtung `von` → `nach`), gleiche Geschwindigkeiten zusammengefasst, Stücke unter 50 m im längeren Nachbarn aufgegangen; darüber die Kurven als eigene, kürzere Läufe (siehe unten) |
 | Takt | `gleise.takt` (6 h): neue Runde nur bei neuem Fahrplan oder Auszug; Strecken mit gleichem OSM-Stand werden übernommen |
 
 - Einrichten: Verzeichnis anlegen, bevor die Auskunft startet (sonst legt Docker es für root an):
@@ -1533,9 +1553,26 @@ Eine Runde von Hand: `docker compose run --rm --no-deps strassen gleise -netz st
 - Danach die Grenzen der Fahrzeuge: auf Straßen (nur Busse) höchstens 80, auf der Autobahn 100; auf
   Straßenbahngleisen höchstens 70. Über 255 km/h zählt als 255.
 
-Das gespeicherte Netz trägt eine Fassung (`gleise.Fassung`, 2 seit dem Tempo). Ein älteres Netz ohne Tempo liest der
-Dienst nicht: Er holt die Auszüge neu und baut das Netz; ebenso legt er Strecken aus einer Datei ohne `fassung` neu
-statt sie zu übernehmen.
+**Kurven.** In engen Kurven fährt ein Fahrzeug langsamer, als die Straße erlaubt: v = √(a_quer · r). Den Halbmesser r
+liest der Dienst beim Legen aus dem vollen Verlauf von OpenStreetMap, nicht aus einer vereinfachten Stufe; so fährt ein
+Fahrzeug in jeder Zoomstufe gleich. Er tastet den Verlauf alle 2 m ab und legt an jeder Stelle einen Kreis durch die
+Punkte 20 m davor und danach, für kurze Bögen auch 10 m. Richtungswechsel unter 6° (auf 20 m) und 12° (auf 10 m)
+zählen nicht, so machen unruhige Punkte keine Kurve; Bögen über rund 190 m sieht er nicht, dort gilt `maxspeed`.
+
+| | a_quer | kleinster Halbmesser | Beispiele |
+|---|---|---|---|
+| Straßen (Busse) | 1,2 m/s² | 14 m | Abbiegen an einer Kreuzung 15 km/h, Kreisverkehr mit 15 bis 20 m 15 bis 18 km/h, Bogen mit 200 m 55 km/h |
+| Gleise (Bahnen aller Art) | 0,8 m/s² | 18 m | Tramkurve mit 25 m 16 km/h, Weichenstraße mit 100 m 32 km/h |
+
+Busse 1,2 statt 1,0 m/s²: Mit 1,0 biegen sie an Kreuzungen mit 13 km/h ab. Eine Datei dient Straßenbahnen (angenehm 0,8
+bis 1,0) und Zügen (0,65 bis 0,85); 0,8 liegt in beiden Bereichen. Eine Ecke in OpenStreetMap ist ein einzelner Punkt;
+der kleinste Halbmesser steht für den Bogen, den das Fahrzeug dort wirklich fährt. Jede Kurve geht mit ihrem
+kleinsten Wert als eigener Lauf in `tempo` (der Teil, in dem die Grenze höchstens 30 % darüber liegt); Reste unter 6 m
+zwischen zwei Läufen gehen im langsameren auf. Die Seite bremst davor und fährt danach wieder an.
+
+Das gespeicherte Netz trägt eine Fassung (`gleise.NetzFassung`, 2 seit dem Tempo der Kanten). Ein älteres Netz liest
+der Dienst nicht: Er holt die Auszüge neu und baut das Netz. Die Streckendatei trägt `fassung` (`gleise.Fassung`, 3
+seit den Kurven); Strecken einer älteren Datei legt er neu statt sie zu übernehmen. Das Netz der Fassung 2 bleibt gültig.
 
 **Abseits des Servers.** `gleise -fahrplan <Datei>.fsplan` nimmt die Abschnitte aus der Fahrplandatei der Auskunft
 statt aus ClickHouse; die Linien ohne Gleis kommen dann aus der bisherigen Streckendatei am Ziel (die Fahrplandatei
@@ -1545,8 +1582,9 @@ Fahrplan vom 15.12.:
 
 | | Netz lesen | Strecken legen | Spitze | Datei |
 |---|---|---|---|---|
-| `strassen`, Deutschland (4,9 GB) | 111 s, 7,4 Mio. Knoten, 8,7 Mio. Kanten | 72 s, 766.895 von 775.311 Paaren | 9,2 GB | 45 MB (ohne Tempo 39 MB) |
-| `gleise`, nur Deutschland | 98 s, 187.638 Kanten | 7 s, 27.126 von 32.059 Paaren | 1,7 GB | 2,3 MB |
+| `strassen`, Deutschland (4,9 GB) | 111 s, 7,4 Mio. Knoten, 8,7 Mio. Kanten | 108 s, 766.895 von 775.311 Paaren | 9,2 GB | 73 MB (Fassung 2: 45 MB, ohne Tempo 39 MB) |
+| `strassen`, Deutschland, mit gespeichertem Netz | gelesen statt gebaut | 108 s (Runde zusammen 150 s) | 8,8 GB | 73 MB |
+| `gleise`, nur Deutschland | 98 s, 187.638 Kanten | 19 s, 27.126 von 32.059 Paaren | 2,2 GB | 3,9 MB (Fassung 2: 2,3 MB) |
 | `strassen`, Hamburg (54 MB) | unter 1 s | 2 s, 7.280 Paare | 1,6 GB (davon der Fahrplan) | 0,3 MB |
 
 Mit allen zehn Nachbarländern (19 GB) ist das Gleisnetz nicht gemessen; das Laden der Auszüge kommt dazu (Deutschland
