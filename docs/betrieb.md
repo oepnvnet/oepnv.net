@@ -1386,12 +1386,19 @@ Stand drei Sekunden vor seiner Zeit; ohne Besucher rechnet sie nichts. Nichts da
   vereinfacht: Bahnen aus der Streckendatei des Dienstes gleise (10, 100, 500 m), Busse aus der des Dienstes strassen
   (5, 30 m); feinste Stufe in der obersten Kartenstufe. `art`: `gleis`, `strasse`, `luftlinie` (kein Verlauf bekannt,
   Großkreis mit einem Punkt je 20 km) oder `gemischt`. Die Auskunft liest beide Dateien bei der ersten Anfrage nach
-  einem neuen Fahrplan (rund 3 s) und hält die Verläufe kodiert am Stück (74 MB, davon 69 MB Straßen).
+  einem neuen Fahrplan (rund 4 s) und hält die Verläufe kodiert am Stück (82 MB, davon 8 MB Tempo).
+- **Tempo:** `wege[k].tempo` nennt die erlaubte Geschwindigkeit entlang des Verlaufs in Fahrtrichtung: Meter und km/h im
+  Wechsel, etwa `[372,30,415,50]` (372 m Tempo 30, dann 415 m Tempo 50). Es kommt aus den Streckendateien (siehe
+  „Gleise und Strecken“, Feld `tempo`); fehlt es für ein Stück (Luftlinie, Datei ohne Tempo), fehlt das Feld.
 - **Bewegen (Seite):** Zur Zeit t gilt der erste Abschnitt mit `an > t`. Vor `ab` steht das Fahrzeug am Anfang seiner
-  Linie (Halt am Bahnhof, Warten am ersten Halt), danach liegt es beim Anteil (t − `ab`) / (`an` − `ab`) der Länge
-  der Linie, gemessen entlang der Linie (Abstände wie die Auskunft: Breite und Länge mal Kosinus der Breite).
-  Kein Abschnitt mit `an > t`: es steht am Ende des letzten; mit `ende` verschwindet es dann. Ohne Echtzeit sind die
-  erwarteten Zeiten die geplanten.
+  Linie (Halt am Bahnhof, Warten am ersten Halt), danach fährt es die Linie entlang. Mit `tempo` rechnet die Seite je
+  Verlauf und Klasse einmal eine Fahrt: in Schritten von max(10 m, Länge/500) so schnell, wie Tempo und Anfahren
+  erlauben (Bus 1,0 m/s², Tram und U-Bahn 1,2, S-Bahn 0,9, Zug 0,45), rückwärts so, dass es vor langsameren Stücken
+  und am Halt ebenso bremst. Diese Fahrzeit streckt oder staucht sie gleichmäßig auf `ab` bis `an`; das Fahrzeug ist
+  dann in einer Tempo-30-Zone überall langsamer als auf der Hauptstraße, im Verhältnis 30 zu 50. Ohne `tempo` fährt es
+  gleichmäßig mit festem Anfahren und Bremsen (je 18 % der Zeit). Gemessen wird entlang der Linie (Abstände wie die
+  Auskunft: Breite und Länge mal Kosinus der Breite). Kein Abschnitt mit `an > t`: es steht am Ende des letzten; mit
+  `ende` verschwindet es dann. Ohne Echtzeit sind die erwarteten Zeiten die geplanten.
 - **Eine Fahrt:** `/karte/fahrzeug?id=…&zoom=…` liefert alle Halte (`an`/`ab` erwartet, `null` bei `entfällt`) und je
   Abschnitt den Verlauf in der Stufe zum Zoom; nur für Fahrten der Tage, die der Stand berührt (sonst 404).
 - **Vergangenheit:** `zeit=` (wie bei `/karte/lage`) rechnet den Stand zu diesem Zeitpunkt mit allem, was je bekannt
@@ -1411,6 +1418,20 @@ dem Server (Probe neben dem zweiten Stapel, 19:20 Ortszeit):
 
 Speicher der Auskunft dazu: 96 MB lebender Heap auf dem Server (Verläufe 74 MB, Stände 12 MB, Kacheln 11 MB), höchstens
 `karte_fahrzeuge_mb` mehr für vergangene Stände und Kacheln.
+
+Was das Tempo kostet, gemessen am 18.12.2026 lokal mit `GOMAXPROCS=2` und der Aufnahme vom 15.12. (dieselben Stände
+mit Streckendateien ohne und mit Tempo; vier Kacheln z10 um Hamburg, 815 bis 897 Fahrzeuge):
+
+| | ohne Tempo | mit Tempo |
+|---|---|---|
+| vier Kacheln, 08:00:30 | 604 KB roh, 127 KB gzip | 628 KB roh, 134 KB gzip |
+| je Fahrzeug, 08:00 bis 17:30 | 584 bis 690 B roh, 126 bis 145 B gzip | 605 bis 717 B roh, 132 bis 153 B gzip |
+| eine Fahrt (Bus, `/karte/fahrzeug`, Zoom 12) | 6,5 bis 8,0 KB roh, 1,9 bis 2,1 KB gzip | 7,0 bis 8,6 KB roh, 2,0 bis 2,3 KB gzip |
+| Verläufe im Speicher | 73 MB | 81 MB |
+
+Die Seite hält bei 5.000 Fahrzeugen 59,6 bis 59,9 Bilder je Sekunde (ohne Tempo 59,9), bei 40.000 59,5 bis 59,7
+(ohne 59,5), gemessen mit `OEPNV_KARTE=beispiel` und `OEPNV_KARTE_ALLE=1`. Die Tabelle eines Verlaufs kostet 3 bis 9 µs;
+sie entsteht erst, wenn ein Fahrzeug den Abschnitt fährt, nicht alle beim Eintreffen eines Stands.
 
 ## Kartengrund
 
@@ -1470,6 +1491,7 @@ Gleise; fehlt ein Verlauf, folgen sie wie bisher den Bahnhöfen.
 | Anlegen | Gleise im Umkreis `gleise.fang` um die Bahnsteige (bis `gleise.kandidaten`), kürzester Weg (A*), höchstens `gleise.umweg` Prozent der Luftlinie; Vereinfachung je `gleise.toleranzen` (10, 100, 500 m) |
 | Ergebnis | `/daten/gleise/strecken.json.gz`; die Auskunft liest es als `/gleise/strecken.json.gz` (`auskunft.karte_strecken_datei`) und prüft je `karte_gleise_pruefen`, ob es neu ist |
 | Stufe | je Zoomstufe der Karte (`karte_gleise_ab_zoom`: 10 m ab Zoom 12, 100 m ab Zoom 9, darunter 500 m) |
+| Tempo | je Kante die erlaubte Geschwindigkeit (siehe unten); je Strecke als `tempo` (Meter und km/h im Wechsel in Richtung `von` → `nach`), gleiche Geschwindigkeiten zusammengefasst, Stücke unter 50 m im längeren Nachbarn aufgegangen |
 | Takt | `gleise.takt` (6 h): neue Runde nur bei neuem Fahrplan oder Auszug; Strecken mit gleichem OSM-Stand werden übernommen |
 
 - Einrichten: Verzeichnis anlegen, bevor die Auskunft startet (sonst legt Docker es für root an):
@@ -1497,6 +1519,38 @@ Auskunft liest `/gleise/strassen/strassen.json.gz` (`auskunft.karte_strassen_dat
 Die Karte im Überblick nimmt für ein Stück zwischen zwei Halten zuerst den Gleisweg, dann den Weg über
 durchfahrene Bahnhöfe, dann den Verlauf laut Fahrplan, wenn er vom geraden Weg abweicht, dann die Straße.
 Eine Runde von Hand: `docker compose run --rm --no-deps strassen gleise -netz strassen -konfig /konfig/fahrtenschreiber.toml -einmal`.
+
+**Tempo der Wege.** Beim Lesen des Netzes bekommt jede Kante eine Geschwindigkeit in km/h (ein Byte):
+
+- `maxspeed`, sonst das kleinere aus `maxspeed:forward` und `maxspeed:backward`, sonst `maxspeed:type`, `zone:maxspeed`,
+  `zone:traffic` oder `source:maxspeed`. Werte: Zahl (km/h), `30 mph`, `walk` (7), `none` (130), `DE:urban` (50),
+  `DE:rural` (100), `DE:motorway` (130), `DE:zone30` oder `DE:zone:30`, `DE:living_street` (10), mehrere mit `;`:
+  der kleinste. `signals` und `variable` zählen nicht.
+- Ohne Angabe gilt die Vorgabe in Deutschland: Wohnstraße 50, verkehrsberuhigter Bereich 10, `service` 20, Autobahn
+  130, Auffahrten 80; Haupt-, Land- und Kreisstraßen 50 mit Gehweg (`sidewalk`) oder Beleuchtung (`lit=yes`), sonst 100.
+  Gleise: `rail` 100, mit `service` (Abstell-, Verbindungsgleis) 40, `light_rail` 80, `subway` 70, `tram` 50,
+  `narrow_gauge` 50, `funicular` 20.
+- Danach die Grenzen der Fahrzeuge: auf Straßen (nur Busse) höchstens 80, auf der Autobahn 100; auf
+  Straßenbahngleisen höchstens 70. Über 255 km/h zählt als 255.
+
+Das gespeicherte Netz trägt eine Fassung (`gleise.Fassung`, 2 seit dem Tempo). Ein älteres Netz ohne Tempo liest der
+Dienst nicht: Er holt die Auszüge neu und baut das Netz; ebenso legt er Strecken aus einer Datei ohne `fassung` neu
+statt sie zu übernehmen.
+
+**Abseits des Servers.** `gleise -fahrplan <Datei>.fsplan` nimmt die Abschnitte aus der Fahrplandatei der Auskunft
+statt aus ClickHouse; die Linien ohne Gleis kommen dann aus der bisherigen Streckendatei am Ziel (die Fahrplandatei
+führt sie schon mit neuem Typ). So rechnet ein anderer Rechner die Dateien, und Netz und Streckendatei gehen fertig auf
+den Server. Gemessen am 18.12.2026 auf einem PC (16 Threads, `gleise.kerne` wie auf dem Server, `GOMEMLIMIT=9GiB`),
+Fahrplan vom 15.12.:
+
+| | Netz lesen | Strecken legen | Spitze | Datei |
+|---|---|---|---|---|
+| `strassen`, Deutschland (4,9 GB) | 111 s, 7,4 Mio. Knoten, 8,7 Mio. Kanten | 72 s, 766.895 von 775.311 Paaren | 9,2 GB | 45 MB (ohne Tempo 39 MB) |
+| `gleise`, nur Deutschland | 98 s, 187.638 Kanten | 7 s, 27.126 von 32.059 Paaren | 1,7 GB | 2,3 MB |
+| `strassen`, Hamburg (54 MB) | unter 1 s | 2 s, 7.280 Paare | 1,6 GB (davon der Fahrplan) | 0,3 MB |
+
+Mit allen zehn Nachbarländern (19 GB) ist das Gleisnetz nicht gemessen; das Laden der Auszüge kommt dazu (Deutschland
+202 s).
 - **Ausland:** Seit 07.10.2026 mit den Auszügen von Österreich, Schweiz, Tschechien, Polen, Niederlande,
   Belgien, Luxemburg, Dänemark, Frankreich und Italien. Die Prüfung der Linien ohne Gleis zählt weiter nur
   Halte in Deutschland.
