@@ -30,10 +30,11 @@ type netzDatei struct {
 }
 
 type netzKante struct {
-	A, B   int32
-	Art    uint8
-	Tempo  uint8
-	Punkte [][2]float32
+	A, B     int32
+	Art      uint8
+	Tempo    uint8
+	Richtung uint8
+	Punkte   [][2]float32
 }
 
 // SchreibeNetz speichert das Gleisnetz zstd-gepackt; so braucht ein neuer Fahrplan die OSM-Auszüge nicht.
@@ -48,7 +49,7 @@ func schreibeNetz(pfad string, n *Netz, f Filter, quellen []NetzQuelle, fassung 
 		d.Knoten[i] = [2]float32{float32(p[0]), float32(p[1])}
 	}
 	for i, k := range n.Kanten {
-		nk := netzKante{A: k.A, B: k.B, Art: k.Art, Tempo: k.Tempo, Punkte: make([][2]float32, len(k.Punkte))}
+		nk := netzKante{A: k.A, B: k.B, Art: k.Art, Tempo: k.Tempo, Richtung: k.Richtung, Punkte: make([][2]float32, len(k.Punkte))}
 		for j, p := range k.Punkte {
 			nk.Punkte[j] = [2]float32{float32(p[0]), float32(p[1])}
 		}
@@ -99,8 +100,8 @@ func LiesNetz(pfad string, f Filter, zelleMeter float64) (*Netz, []NetzQuelle, e
 	if err := gob.NewDecoder(z).Decode(&d); err != nil {
 		return nil, nil, fmt.Errorf("Das gespeicherte Gleisnetz %s ist nicht lesbar: %w", pfad, err)
 	}
-	if d.Fassung != NetzFassung {
-		return nil, nil, fmt.Errorf("Das gespeicherte Netz %s hat Fassung %d statt %d (ohne Tempo der Wege); es wird neu aus den Auszügen gelesen", pfad, d.Fassung, NetzFassung)
+	if d.Fassung < netzFassungFuer(f) {
+		return nil, nil, fmt.Errorf("Das gespeicherte Netz %s hat Fassung %d statt %d (ohne Tempo oder Einbahnstraßen); es wird neu aus den Auszügen gelesen", pfad, d.Fassung, netzFassungFuer(f))
 	}
 	if !slices.Equal(d.Arten, f.Arten) || !slices.Equal(d.OhneService, f.OhneService) || (Filter{Schluessel: d.Schluessel}).schluessel() != f.schluessel() {
 		return nil, nil, fmt.Errorf("Das gespeicherte Netz passt nicht zu schluessel, arten und ohne_service")
@@ -114,7 +115,9 @@ func LiesNetz(pfad string, f Filter, zelleMeter float64) (*Netz, []NetzQuelle, e
 		for j, p := range k.Punkte {
 			punkte[j] = Punkt{float64(p[0]), float64(p[1])}
 		}
-		n.fuegeKante(k.A, k.B, punkte, k.Art, k.Tempo)
+		if n.fuegeKante(k.A, k.B, punkte, k.Art, k.Tempo) {
+			n.Kanten[len(n.Kanten)-1].Richtung = k.Richtung
+		}
 	}
 	n.baueRaster(zelleMeter)
 	return n, d.Quellen, nil

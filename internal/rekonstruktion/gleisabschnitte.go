@@ -44,7 +44,9 @@ func LiesFahrplanDateiVon(pfad string, zone *time.Location) (*Fahrplan, error) {
 
 // GleisAbschnitte liefert die Paare aufeinanderfolgender Halte der Fahrten in den Verkehrsklassen, je Paar von
 // Stationen das Paar von Bahnsteigen mit den meisten Fahrten, wie die Abfrage des Dienstes gleise in ClickHouse.
-func (p *Fahrplan) GleisAbschnitte(klassen []string) []gleise.Abschnitt {
+// jeRichtung: je Richtung ein Abschnitt mit den Bahnsteigen dieser Richtung (Straßen: Einbahnstraßen, getrennte
+// Fahrbahnen, Halte auf beiden Seiten); sonst einer je Paar von Stationen.
+func (p *Fahrplan) GleisAbschnitte(klassen []string, jeRichtung bool) []gleise.Abschnitt {
 	type paar struct{ a, b int32 }
 	type bester struct {
 		a    gleise.Abschnitt
@@ -78,6 +80,9 @@ func (p *Fahrplan) GleisAbschnitte(klassen []string) []gleise.Abschnitt {
 			continue
 		}
 		s := paar{min(sa, sb), max(sa, sb)}
+		if jeRichtung {
+			s = paar{sa, sb}
+		}
 		x := je[s]
 		if x == nil || n > x.zahl || (n == x.zahl && (k.a < x.k.a || (k.a == x.k.a && k.b < x.k.b))) {
 			ha, hb := p.Halte[k.a], p.Halte[k.b]

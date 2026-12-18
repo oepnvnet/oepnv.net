@@ -163,6 +163,13 @@ func (h *schrittHeap) Pop() any {
 // länger als grenze Meter gelten als nicht gefunden. Liefert den Verlauf, die Länge auf dem Gleis und die Läufe gleicher
 // Geschwindigkeit in Fahrtrichtung (ungefasst, je Kante einer).
 func (n *Netz) Weg(start, ziel []Fang, grenze, fangGewicht float64) ([]Punkt, float64, []Lauf, bool) {
+	return n.weg(start, ziel, grenze, fangGewicht, true)
+}
+
+// weg sucht wie Weg; achten = false übergeht die Richtung der Kanten (Einbahnstraßen).
+func (n *Netz) weg(start, ziel []Fang, grenze, fangGewicht float64, achten bool) ([]Punkt, float64, []Lauf, bool) {
+	vor_ := func(k *Kante) bool { return !achten || k.vorwaerts() }
+	rueck := func(k *Kante) bool { return !achten || k.rueckwaerts() }
 	type vor struct {
 		kante int32
 		von   int32 // Knoten, von dem die Kante betreten wurde; -1: Start auf dieser Kante
@@ -178,7 +185,7 @@ func (n *Netz) Weg(start, ziel []Fang, grenze, fangGewicht float64) ([]Punkt, fl
 	// gleiche Kante: direkt entlang
 	for _, s := range start {
 		for zi, z := range ziel {
-			if s.Kante == z.Kante {
+			if k := &n.Kanten[s.Kante]; s.Kante == z.Kante && ((z.Pos >= s.Pos && vor_(k)) || (z.Pos < s.Pos && rueck(k))) {
 				l := math.Abs(z.Pos - s.Pos)
 				if c := l + fangGewicht*(s.Abstand+z.Abstand); c < besteKosten && l <= grenze {
 					besteKosten, besteZiel, besteLaenge = c, zi, l
@@ -209,7 +216,11 @@ func (n *Netz) Weg(start, ziel []Fang, grenze, fangGewicht float64) ([]Punkt, fl
 		for _, e := range [2]struct {
 			knoten int32
 			d      float64
-		}{{k.A, s.Pos}, {k.B, k.Meter - s.Pos}} {
+			darf   bool
+		}{{k.A, s.Pos, rueck(k)}, {k.B, k.Meter - s.Pos, vor_(k)}} {
+			if !e.darf {
+				continue
+			}
 			c := e.d + fangGewicht*s.Abstand
 			if alt, ok := dist[e.knoten]; !ok || c < alt {
 				dist[e.knoten], pred[e.knoten] = c, vor{s.Kante, -1, si}
@@ -225,8 +236,12 @@ func (n *Netz) Weg(start, ziel []Fang, grenze, fangGewicht float64) ([]Punkt, fl
 	zielAn := map[int32][]zielEnde{}
 	for zi, z := range ziel {
 		k := &n.Kanten[z.Kante]
-		zielAn[k.A] = append(zielAn[k.A], zielEnde{zi, z.Pos})
-		zielAn[k.B] = append(zielAn[k.B], zielEnde{zi, k.Meter - z.Pos})
+		if vor_(k) { // von A her vorwärts bis zur Stelle
+			zielAn[k.A] = append(zielAn[k.A], zielEnde{zi, z.Pos})
+		}
+		if rueck(k) {
+			zielAn[k.B] = append(zielAn[k.B], zielEnde{zi, k.Meter - z.Pos})
+		}
 	}
 	var besteKnoten int32 = -1
 	for h.Len() > 0 {
@@ -250,6 +265,9 @@ func (n *Netz) Weg(start, ziel []Fang, grenze, fangGewicht float64) ([]Punkt, fl
 			anders := k.B
 			if anders == x.knoten {
 				anders = k.A
+			}
+			if k.A != k.B && ((x.knoten == k.A && !vor_(k)) || (x.knoten == k.B && !rueck(k))) {
+				continue // Einbahnstraße in der anderen Richtung
 			}
 			c := g + k.Meter
 			if c > obergrenze {

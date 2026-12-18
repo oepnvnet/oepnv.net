@@ -28,7 +28,6 @@ import (
 // 770.000 Paare, als einzelne Zeichenketten kosteten sie 104 statt 73 MB.
 type wegNetz struct {
 	schluessel []uint64 // min<<32 | max der Stationen
-	vorwaerts  []bool   // true: die Datei führt das Paar von der kleineren zur größeren Station
 	daten      []byte
 	grenzen    []uint32 // len(schluessel)*anzahl + 1
 	anzahl     int      // Stufen je Paar (fehlende Stufen wiederholen die gröbste vorhandene)
@@ -37,8 +36,20 @@ type wegNetz struct {
 	tempoGrenzen []uint32 // len(schluessel) + 1
 }
 
-func paarSchluessel(x, y int32) uint64 {
-	return uint64(uint32(min(x, y)))<<32 | uint64(uint32(max(x, y)))
+// paarSchluessel: von<<32 | nach, in der Richtung der Datei. Ein Paar steht einmal (gilt für beide Richtungen) oder, wo
+// die Rückrichtung einen eigenen Verlauf hat (Einbahnstraßen, getrennte Fahrbahnen), je Richtung einmal.
+func paarSchluessel(x, y int32) uint64 { return uint64(uint32(x))<<32 | uint64(uint32(y)) }
+
+// suche liefert den Eintrag für x nach y und ob er umgedreht werden muss: zuerst der eigene der Richtung, sonst der
+// der Gegenrichtung.
+func (n *wegNetz) suche(x, y int32) (int, bool, bool) {
+	if i, ok := slices.BinarySearch(n.schluessel, paarSchluessel(x, y)); ok {
+		return i, false, true
+	}
+	if i, ok := slices.BinarySearch(n.schluessel, paarSchluessel(y, x)); ok {
+		return i, true, true
+	}
+	return 0, false, false
 }
 
 // liesStrecken ruft f für jede Strecke der Datei auf, ohne die ganze Datei im Speicher zu halten, und liefert die
@@ -104,7 +115,6 @@ func neuesWegNetz(p *Fahrplan, pfad string, log func(msg string, args ...any)) *
 	}
 	type eintrag struct {
 		k      uint64
-		vorne  bool
 		stufen []uint32  // Anfang je Stufe in roh, dazu das Ende
 		tempo  [2]uint32 // Anfang und Ende in tempoRoh
 	}
@@ -120,7 +130,7 @@ func neuesWegNetz(p *Fahrplan, pfad string, log func(msg string, args ...any)) *
 		if x == y {
 			return
 		}
-		e := eintrag{k: paarSchluessel(x, y), vorne: x < y}
+		e := eintrag{k: paarSchluessel(x, y)}
 		for _, st := range s.Stufen {
 			e.stufen = append(e.stufen, uint32(len(roh)))
 			roh = append(roh, st...)
@@ -137,7 +147,7 @@ func neuesWegNetz(p *Fahrplan, pfad string, log func(msg string, args ...any)) *
 	}
 	slices.SortStableFunc(l, func(a, b eintrag) int { return cmp.Compare(a.k, b.k) })
 	l = slices.CompactFunc(l, func(a, b eintrag) bool { return a.k == b.k }) // ein Paar zweimal: das erste gilt
-	n := &wegNetz{schluessel: make([]uint64, len(l)), vorwaerts: make([]bool, len(l)), anzahl: max(1, len(toleranzen))}
+	n := &wegNetz{schluessel: make([]uint64, len(l)), anzahl: max(1, len(toleranzen))}
 	for _, e := range l {
 		n.anzahl = max(n.anzahl, len(e.stufen)-1)
 	}
@@ -146,7 +156,7 @@ func neuesWegNetz(p *Fahrplan, pfad string, log func(msg string, args ...any)) *
 	n.tempoGrenzen = make([]uint32, 0, len(l)+1)
 	n.tempo = make([]byte, 0, len(tempoRoh))
 	for i, e := range l {
-		n.schluessel[i], n.vorwaerts[i] = e.k, e.vorne
+		n.schluessel[i] = e.k
 		n.tempoGrenzen = append(n.tempoGrenzen, uint32(len(n.tempo)))
 		n.tempo = append(n.tempo, tempoRoh[e.tempo[0]:e.tempo[1]]...)
 		for k := range n.anzahl {
@@ -165,7 +175,7 @@ func (n *wegNetz) punkte(x, y int32, stufe int) ([]gleise.Punkt, bool) {
 	if n == nil {
 		return nil, false
 	}
-	i, ok := slices.BinarySearch(n.schluessel, paarSchluessel(x, y))
+	i, umdrehen, ok := n.suche(x, y)
 	if !ok {
 		return nil, false
 	}
@@ -174,7 +184,7 @@ func (n *wegNetz) punkte(x, y int32, stufe int) ([]gleise.Punkt, bool) {
 	if err != nil || len(pk) < 2 {
 		return nil, false
 	}
-	if n.vorwaerts[i] != (x < y) {
+	if umdrehen {
 		slices.Reverse(pk)
 	}
 	return pk, true
@@ -203,7 +213,7 @@ func (n *wegNetz) laeufe(x, y int32, aus []gleise.Lauf) ([]gleise.Lauf, bool) {
 	if n == nil || len(n.tempoGrenzen) == 0 {
 		return aus, false
 	}
-	i, ok := slices.BinarySearch(n.schluessel, paarSchluessel(x, y))
+	i, umdrehen, ok := n.suche(x, y)
 	if !ok {
 		return aus, false
 	}
@@ -220,7 +230,7 @@ func (n *wegNetz) laeufe(x, y int32, aus []gleise.Lauf) ([]gleise.Lauf, bool) {
 		aus = append(aus, gleise.Lauf{Meter: float64(m), Kmh: b[k]})
 		b = b[k+1:]
 	}
-	if n.vorwaerts[i] != (x < y) {
+	if umdrehen {
 		slices.Reverse(aus[anfang:])
 	}
 	return aus, true

@@ -156,7 +156,7 @@ func gleiseRunde(ctx context.Context, e einstellungen.Einstellungen, g einstellu
 		if alt != nil {
 			ohneGleis = alt.LinienOhneGleis
 		}
-		ab = plan.GleisAbschnitte(g.Klassen)
+		ab = plan.GleisAbschnitte(g.Klassen, jeRichtung(filter))
 		log.Info("Abschnitte aus der Fahrplandatei", "datei", fahrplanDatei, "fahrplan", fahrplan, "abschnitte", len(ab), "linien_ohne_gleis", len(ohneGleis))
 	} else {
 		// Halte außerhalb Deutschlands zählen nicht: der Auszug enthält dort keine Gleise
@@ -172,7 +172,7 @@ func gleiseRunde(ctx context.Context, e einstellungen.Einstellungen, g einstellu
 		for _, l := range ohneGleis {
 			ohne = append(ohne, l.RouteID)
 		}
-		if ab, err = abschnitte(ctx, ch, quelle, g.Klassen, ohne); err != nil {
+		if ab, err = abschnitte(ctx, ch, quelle, g.Klassen, ohne, jeRichtung(filter)); err != nil {
 			return err
 		}
 	}
@@ -197,6 +197,7 @@ func gleiseRunde(ctx context.Context, e einstellungen.Einstellungen, g einstellu
 		return err
 	}
 	log.Info("Strecken geschrieben", "datei", ziel, "linien_ohne_gleis", len(ohneGleis), "abschnitte", b.Abschnitte, "gelegt", b.Gelegt, "ohne_gleis", b.OhneGleis, "ohne_weg", b.OhneWeg,
+		"je_richtung", b.Gegenrichtung, "rueckweg_gleich", b.Gleich, "gegen_einbahn", b.OhneRichtung,
 		"uebernommen", len(fertig), "sekunden", int(time.Since(beginn).Seconds()))
 	return nil
 }
@@ -260,7 +261,7 @@ var (
 
 // abschnitte liest die Paare aufeinanderfolgender Halte der Fahrten in den Verkehrsklassen aus der neuesten
 // Version des Fahrplans, je Paar von Stationen das Paar von Bahnsteigen mit den meisten Fahrten.
-func abschnitte(ctx context.Context, ch *datenbank.ClickHouse, quelle string, klassen, ohneRouten []string) ([]gleise.Abschnitt, error) {
+func abschnitte(ctx context.Context, ch *datenbank.ClickHouse, quelle string, klassen, ohneRouten []string, jeRichtung bool) ([]gleise.Abschnitt, error) {
 	var typen []uint16
 	for t := range uint16(1800) {
 		if slices.Contains(klassen, rekonstruktion.Verkehrsklasse(t)) {
@@ -330,6 +331,9 @@ func abschnitte(ctx context.Context, ch *datenbank.ClickHouse, quelle string, kl
 			continue
 		}
 		k := [2]string{min(sa, sb), max(sa, sb)}
+		if jeRichtung {
+			k = [2]string{sa, sb}
+		}
 		x := je[k]
 		if x == nil || n > x.zahl {
 			alt := x
@@ -467,6 +471,9 @@ func netzAktuell(quellen []gleise.NetzQuelle, g einstellungen.Gleise) bool {
 	}
 	return true
 }
+
+// jeRichtung: Straßen legen jede Richtung eines Paars für sich (Einbahnstraßen, getrennte Fahrbahnen); Gleise eine.
+func jeRichtung(f gleise.Filter) bool { return f.Schluessel == "highway" }
 
 // kurvenRegel wählt, wie das Netz Kurven liest: Straßen für Busse, sonst Gleise.
 func kurvenRegel(f gleise.Filter) gleise.KurvenRegel {
