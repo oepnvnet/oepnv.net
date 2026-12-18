@@ -12,11 +12,20 @@ import (
 // gilt die Vorgabe in Deutschland nach Art des Wegs (innerorts 50, außerorts 100). Die Fahrzeugkarte bewegt die
 // Fahrzeuge damit: langsam in der Tempo-30-Zone, schnell auf freier Strecke.
 
-// Fassung der gespeicherten Netze: 2, seit Kanten das Tempo tragen; ältere Netze werden neu aus den Auszügen gelesen.
-const NetzFassung = 2
+// Fassung der gespeicherten Netze: 2, seit Kanten das Tempo tragen, 3 seit sie Einbahnstraßen kennen; ältere Netze
+// werden neu aus den Auszügen gelesen. Gleise brauchen nur 2 (ihre Kanten haben keine Richtung).
+const NetzFassung = 3
 
-// Fassung der Streckendateien: 2 mit Tempo, 3 mit Kurven im Tempo; Strecken älterer Dateien werden neu gelegt.
-const Fassung = 3
+func netzFassungFuer(f Filter) int {
+	if f.schluessel() == "highway" {
+		return NetzFassung
+	}
+	return 2
+}
+
+// Fassung der Streckendateien: 2 mit Tempo, 3 mit Kurven im Tempo, 4 mit eigenem Verlauf je Richtung, wo er abweicht;
+// Strecken älterer Dateien werden neu gelegt.
+const Fassung = 4
 
 // Höchstgeschwindigkeit der Fahrzeuge: Busse außerorts 80, auf der Autobahn 100 (Tempo-100-Zulassung); Straßenbahnen
 // auf Straßenbahngleisen 70.

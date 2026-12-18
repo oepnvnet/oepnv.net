@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 )
@@ -104,6 +105,9 @@ type Regeln struct {
 // Bericht zählt das Ergebnis.
 type Bericht struct {
 	Abschnitte, Gelegt, OhneGleis, OhneWeg int
+	// Gegenrichtung: Paare mit eigenem Verlauf je Richtung; Gleich: Rückrichtungen, die dem umgedrehten Verlauf der
+	// Hinrichtung folgen und darum nicht gespeichert werden; Ohne Richtung: nur gegen eine Einbahnstraße gefunden
+	Gegenrichtung, Gleich, OhneRichtung int
 }
 
 // Lege legt die Abschnitte auf die Gleise. alt (Schlüssel Von|Nach) übernimmt fertige Strecken unverändert,
@@ -141,7 +145,15 @@ func (n *Netz) Lege(ab []Abschnitt, r Regeln, alt map[string]Strecke) ([]Strecke
 					mu.Unlock()
 					continue
 				}
-				weg, laenge, laeufe, ok := n.Weg(start, ziel, r.Umweg*Meter(a.VonP, a.NachP)+2*r.Fang, r.FangGewicht)
+				grenze := r.Umweg*Meter(a.VonP, a.NachP) + 2*r.Fang
+				weg, laenge, laeufe, ok := n.weg(start, ziel, grenze, r.FangGewicht, true)
+				if !ok { // Fehler im Netz (Einbahnstraße falsch erfasst): lieber gegen die Richtung als gar nicht
+					if weg, laenge, laeufe, ok = n.weg(start, ziel, grenze, r.FangGewicht, false); ok {
+						mu.Lock()
+						b.OhneRichtung++
+						mu.Unlock()
+					}
+				}
 				if !ok {
 					f := Fehlschlag{Abschnitt: a, Grund: "ohne_weg", GleisVon: start[0].Abstand, GleisNach: ziel[0].Abstand, Luftlinie: Meter(a.VonP, a.NachP)}
 					mu.Lock()
@@ -169,8 +181,49 @@ func (n *Netz) Lege(ab []Abschnitt, r Regeln, alt map[string]Strecke) ([]Strecke
 			liste = append(liste, *s)
 		}
 	}
+	liste, b.Gegenrichtung, b.Gleich = nurAbweichendeRueckwege(liste)
 	b.Gelegt = len(liste)
 	return liste, b, fehl
+}
+
+// nurAbweichendeRueckwege behält von zwei Strecken desselben Paars in beiden Richtungen die Rückrichtung nur, wenn sie
+// mehr als richtungAbweichung Meter vom umgedrehten Verlauf der Hinrichtung abweicht (Einbahnstraßen, getrennte
+// Fahrbahnen, Halte auf verschiedenen Seiten). Sonst nimmt die Auskunft für sie die Hinrichtung umgedreht. Hinrichtung
+// ist die mit der kleineren Kennung vorn. Liefert die Liste, die Zahl der behaltenen und der weggelassenen Rückwege.
+func nurAbweichendeRueckwege(l []Strecke) ([]Strecke, int, int) {
+	index := make(map[[2]string]int, len(l))
+	for i, s := range l {
+		index[[2]string{s.Von, s.Nach}] = i
+	}
+	weg := make([]bool, len(l))
+	behalten, gleich := 0, 0
+	for _, s := range l {
+		if s.Von > s.Nach {
+			continue
+		}
+		j, ok := index[[2]string{s.Nach, s.Von}]
+		if !ok || len(s.Stufen) == 0 || len(l[j].Stufen) == 0 {
+			continue
+		}
+		hin, err1 := Dekodiere(s.Stufen[0])
+		rueck, err2 := Dekodiere(l[j].Stufen[0])
+		if err1 == nil && err2 == nil {
+			slices.Reverse(rueck)
+			if !WeichtAb(hin, rueck, richtungAbweichung) {
+				weg[j] = true
+				gleich++
+				continue
+			}
+		}
+		behalten++
+	}
+	aus := l[:0]
+	for i, s := range l {
+		if !weg[i] {
+			aus = append(aus, s)
+		}
+	}
+	return aus, behalten, gleich
 }
 
 // Schreibe speichert die Datei gzip-gepackt; erst unter einem vorläufigen Namen, dann umbenannt.

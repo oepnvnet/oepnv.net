@@ -1386,7 +1386,8 @@ Stand drei Sekunden vor seiner Zeit; ohne Besucher rechnet sie nichts. Nichts da
   vereinfacht: Bahnen aus der Streckendatei des Dienstes gleise (1, 100, 500 m), Busse aus der des Dienstes strassen
   (1, 30 m); feinste Stufe in der obersten Kartenstufe, also ab Zoom 11 für alle Fahrzeuge. `art`: `gleis`, `strasse`,
   `luftlinie` (kein Verlauf bekannt, Großkreis mit einem Punkt je 20 km) oder `gemischt`. Die Auskunft liest beide
-  Dateien bei der ersten Anfrage nach einem neuen Fahrplan (rund 7 s) und hält die Verläufe kodiert am Stück (127 MB).
+  Dateien bei der ersten Anfrage nach einem neuen Fahrplan (rund 7 s) und hält die Verläufe kodiert am Stück (133 MB). Hat eine Richtung einen eigenen Verlauf, gilt er, sonst der
+  der Gegenrichtung umgedreht.
 - **Lage auf der Straße:** Die feinste Stufe weicht höchstens 1,5 m vom Weg in OpenStreetMap ab (Vereinfachung 1 m und
   Rundung der Polyline auf 1e-5 Grad); der Kartengrund zeichnet die Straßen bis auf 0,3 m genau dort (95 %). So bleibt
   ein Fahrzeug bis Zoom 17 auf der gezeichneten Straße, auch in Kurven und Kreisverkehren. Gemessen am 18.12.2026 an
@@ -1408,10 +1409,13 @@ Stand drei Sekunden vor seiner Zeit; ohne Besucher rechnet sie nichts. Nichts da
   Fahrzeug steht am Ende des vorigen Wegs und gleitet auf den ersten 40 m in den neuen, statt am Halt zu springen.
 - **Bewegen (Seite):** Zur Zeit t gilt der erste Abschnitt mit `an > t`. Vor `ab` steht das Fahrzeug am Anfang seiner
   Linie (Halt am Bahnhof, Warten am ersten Halt), danach fährt es die Linie entlang. Mit `tempo` rechnet die Seite je
-  Verlauf und Klasse einmal eine Fahrt: in Schritten von max(10 m, Länge/500) so schnell, wie Tempo und Anfahren
+  Verlauf, Klasse und Fahrzeit einmal eine Fahrt: in Schritten von max(10 m, Länge/500) so schnell, wie Tempo und Anfahren
   erlauben (Bus 1,0 m/s², Tram und U-Bahn 1,2, S-Bahn 0,9, Zug 0,45), rückwärts so, dass es vor langsameren Stücken
-  und am Halt ebenso bremst. Diese Fahrzeit streckt oder staucht sie gleichmäßig auf `ab` bis `an`; das Fahrzeug ist
-  dann in einer Tempo-30-Zone überall langsamer als auf der Hauptstraße, im Verhältnis 30 zu 50. Ohne `tempo` fährt es
+  und am Halt ebenso bremst. Gibt der Fahrplan mehr Zeit (`ab` bis `an`), sinkt eine gemeinsame Höchstgeschwindigkeit,
+  bis die Fahrt die Zeit füllt: Das Fahrzeug fährt auf den schnellen Stücken langsamer; Kurven, Anfahren und Bremsen
+  bleiben, bis die Höchstgeschwindigkeit unter ihr Tempo fällt. Bus 218 U Fuhlsbüttel → Preetzer Straße (787 m in 3 min)
+  fährt so 16 km/h auf der Geraden und biegt mit 14 km/h ab. Gibt der Fahrplan weniger Zeit, als die Fahrt braucht,
+  fährt es überall im selben Verhältnis schneller. Ohne `tempo` fährt es
   gleichmäßig mit festem Anfahren und Bremsen (je 18 % der Zeit). Gemessen wird entlang der Linie (Abstände wie die
   Auskunft: Breite und Länge mal Kosinus der Breite). Kein Abschnitt mit `an > t`: es steht am Ende des letzten; mit
   `ende` verschwindet es dann. Ohne Echtzeit sind die erwarteten Zeiten die geplanten.
@@ -1507,7 +1511,7 @@ Gleise; fehlt ein Verlauf, folgen sie wie bisher den Bahnhöfen.
 |---|---|
 | Auszüge | `gleise.osm_urls` (Geofabrik: Deutschland und zehn Nachbarländer, zusammen rund 19 GB) nach `/daten/gleise/<Name>.osm.pbf`, je Auszug neu wenn älter als `gleise.osm_alter` (7 Tage), bedingt mit `If-Modified-Since`; Wege an Grenzen zählen einmal |
 | Gleisnetz | zwei Durchgänge über den Auszug: Wege mit `railway` in `gleise.arten`, ohne `service` aus `gleise.ohne_service`, dann die Koordinaten ihrer Punkte; Kanten zwischen Weichen |
-| Abschnitte | Paare aufeinanderfolgender Halte aus der neuesten Version von `auskunft.fahrplan_quelle`, je Paar von Stationen das Bahnsteigpaar mit den meisten Fahrten |
+| Abschnitte | Paare aufeinanderfolgender Halte aus der neuesten Version von `auskunft.fahrplan_quelle`, je Paar von Stationen das Bahnsteigpaar mit den meisten Fahrten; auf Straßen je Richtung (siehe unten, Richtungen) |
 | Anlegen | Gleise im Umkreis `gleise.fang` um die Bahnsteige (bis `gleise.kandidaten`), kürzester Weg (A*), höchstens `gleise.umweg` Prozent der Luftlinie; Vereinfachung je `gleise.toleranzen` (1, 100, 500 m) |
 | Ergebnis | `/daten/gleise/strecken.json.gz`; die Auskunft liest es als `/gleise/strecken.json.gz` (`auskunft.karte_strecken_datei`) und prüft je `karte_gleise_pruefen`, ob es neu ist |
 | Stufe | je Zoomstufe der Karte (`karte_gleise_ab_zoom`: 1 m ab Zoom 12, 100 m ab Zoom 9, darunter 500 m) |
@@ -1570,9 +1574,20 @@ der kleinste Halbmesser steht für den Bogen, den das Fahrzeug dort wirklich fä
 kleinsten Wert als eigener Lauf in `tempo` (der Teil, in dem die Grenze höchstens 30 % darüber liegt); Reste unter 6 m
 zwischen zwei Läufen gehen im langsameren auf. Die Seite bremst davor und fährt danach wieder an.
 
-Das gespeicherte Netz trägt eine Fassung (`gleise.NetzFassung`, 2 seit dem Tempo der Kanten). Ein älteres Netz liest
-der Dienst nicht: Er holt die Auszüge neu und baut das Netz. Die Streckendatei trägt `fassung` (`gleise.Fassung`, 3
-seit den Kurven); Strecken einer älteren Datei legt er neu statt sie zu übernehmen. Das Netz der Fassung 2 bleibt gültig.
+**Richtungen.** Auf Straßen legt der Dienst jede Richtung eines Paars für sich, gefangen an den Bahnsteigen dieser
+Richtung, und hält Einbahnstraßen ein: `oneway` (`yes`, `1`, `-1`), Kreisverkehre und Autobahnen; `oneway:bus=no` oder
+`oneway:psv=no` erlauben Bussen beide Richtungen. So fährt ein Bus auf getrennten Fahrbahnen auf seiner eigenen. Findet
+sich in Fahrtrichtung kein Weg (Fehler im Netz), legt er ihn ohne Richtung, statt das Paar auf die Luftlinie zu setzen
+(Log `gegen_einbahn`). Den Rückweg speichert er nur, wenn er mehr als 3 m vom umgedrehten Hinweg abweicht
+(`je_richtung`, sonst `rueckweg_gleich`); die Auskunft nimmt für eine Richtung zuerst ihren eigenen Verlauf, sonst den
+der Gegenrichtung umgedreht. Gleise legen ein Paar wie bisher einmal. Deutschland, Fahrplan vom 15.12.: 827.297
+Abschnitte statt 775.311, 14.354 Paare mit eigenem Rückweg, 35.202 Rückwege gleich, 647 gegen eine Einbahnstraße;
+Straßendatei 75,8 statt 73,1 MB, Verläufe in der Auskunft 133 statt 127 MB.
+
+Das gespeicherte Netz trägt eine Fassung (`gleise.NetzFassung`): Straßen 3 seit den Einbahnstraßen, Gleise 2 seit dem
+Tempo der Kanten. Ein älteres Netz liest der Dienst nicht: Er holt die Auszüge neu und baut das Netz. Die
+Streckendatei trägt `fassung` (`gleise.Fassung`, 4 seit den Richtungen); Strecken einer älteren Datei legt er neu statt
+sie zu übernehmen.
 
 **Abseits des Servers.** `gleise -fahrplan <Datei>.fsplan` nimmt die Abschnitte aus der Fahrplandatei der Auskunft
 statt aus ClickHouse; die Linien ohne Gleis kommen dann aus der bisherigen Streckendatei am Ziel (die Fahrplandatei
@@ -1582,8 +1597,7 @@ Fahrplan vom 15.12.:
 
 | | Netz lesen | Strecken legen | Spitze | Datei |
 |---|---|---|---|---|
-| `strassen`, Deutschland (4,9 GB) | 111 s, 7,4 Mio. Knoten, 8,7 Mio. Kanten | 108 s, 766.895 von 775.311 Paaren | 9,2 GB | 73 MB (Fassung 2: 45 MB, ohne Tempo 39 MB) |
-| `strassen`, Deutschland, mit gespeichertem Netz | gelesen statt gebaut | 108 s (Runde zusammen 150 s) | 8,8 GB | 73 MB |
+| `strassen`, Deutschland (4,9 GB) | 114 s, 7,4 Mio. Knoten, 8,7 Mio. Kanten | 185 s, 781.257 von 827.297 Abschnitten | 9,2 GB | 76 MB (Fassung 3: 73 MB, 2: 45 MB, ohne Tempo 39 MB) |
 | `gleise`, nur Deutschland | 98 s, 187.638 Kanten | 19 s, 27.126 von 32.059 Paaren | 2,2 GB | 3,9 MB (Fassung 2: 2,3 MB) |
 | `strassen`, Hamburg (54 MB) | unter 1 s | 2 s, 7.280 Paare | 1,6 GB (davon der Fahrplan) | 0,3 MB |
 

@@ -21,12 +21,14 @@ type Punkt [2]float64
 
 // Kante ist ein Gleisstück zwischen zwei Knoten (Weiche, Kreuzung oder Ende) mit seinem Verlauf.
 type Kante struct {
-	A, B   int32
-	Art    uint8 // Index in Netz.Arten (Wert von railway)
-	Tempo  uint8 // km/h, siehe TempoVon
-	Meter  float64
-	Punkte []Punkt // von A nach B, beide eingeschlossen
-	kum    []float64
+	A, B  int32
+	Art   uint8 // Index in Netz.Arten (Wert von railway)
+	Tempo uint8 // km/h, siehe TempoVon
+	// Richtung: 0 in beide Richtungen befahrbar, 1 nur von A nach B, 2 nur von B nach A (Einbahnstraße, siehe RichtungVon)
+	Richtung uint8
+	Meter    float64
+	Punkte   []Punkt // von A nach B, beide eingeschlossen
+	kum      []float64
 }
 
 // Netz ist das Gleisnetz: Knoten, Kanten und ein Raster der Teilstücke für die Suche in der Nähe.
@@ -74,9 +76,10 @@ func LiesDatei(ctx context.Context, pfad string, f Filter, procs int, zelleMeter
 // zelleMeter bestimmt das Raster für die Suche (etwa der Fangradius). Stand ist der älteste Auszug.
 func LiesDateien(ctx context.Context, pfade []string, f Filter, procs int, zelleMeter float64) (*Netz, error) {
 	type weg struct {
-		knoten []osm.NodeID
-		art    uint8
-		tempo  uint8
+		knoten   []osm.NodeID
+		art      uint8
+		tempo    uint8
+		richtung uint8
 	}
 	var wege []weg
 	var alle, enden []osm.NodeID
@@ -101,7 +104,7 @@ func LiesDateien(ctx context.Context, pfade []string, f Filter, procs int, zelle
 			}
 			alle = append(alle, ids...)
 			enden = append(enden, ids[0], ids[len(ids)-1])
-			wege = append(wege, weg{ids, uint8(slices.Index(f.Arten, w.Tags.Find(f.schluessel()))), TempoVon(f.schluessel(), w.Tags)})
+			wege = append(wege, weg{ids, uint8(slices.Index(f.Arten, w.Tags.Find(f.schluessel()))), TempoVon(f.schluessel(), w.Tags), RichtungVon(f.schluessel(), w.Tags)})
 		})
 		if err != nil {
 			return nil, err
@@ -180,7 +183,9 @@ func LiesDateien(ctx context.Context, pfade []string, f Filter, procs int, zelle
 			}
 			punkte = append(punkte, p)
 			if nutzung[i] >= 2 {
-				n.fuegeKante(knoten(start), knoten(i), punkte, w.art, w.tempo)
+				if n.fuegeKante(knoten(start), knoten(i), punkte, w.art, w.tempo) {
+					n.Kanten[len(n.Kanten)-1].Richtung = w.richtung
+				}
 				start, punkte = i, []Punkt{p}
 			}
 		}
@@ -214,9 +219,10 @@ func durchlaufe(ctx context.Context, pfad string, procs int, setze func(*osmpbf.
 	return nil
 }
 
-func (n *Netz) fuegeKante(a, b int32, punkte []Punkt, art, tempo uint8) {
+// fuegeKante legt eine Kante an; false, wenn sie wegfällt (Schleife aus zwei Punkten).
+func (n *Netz) fuegeKante(a, b int32, punkte []Punkt, art, tempo uint8) bool {
 	if a == b && len(punkte) < 3 {
-		return
+		return false
 	}
 	k := Kante{A: a, B: b, Art: art, Tempo: tempo, Punkte: punkte, kum: make([]float64, len(punkte))}
 	for i := 1; i < len(punkte); i++ {
@@ -229,6 +235,7 @@ func (n *Netz) fuegeKante(a, b int32, punkte []Punkt, art, tempo uint8) {
 	if b != a {
 		n.nach[b] = append(n.nach[b], i)
 	}
+	return true
 }
 
 // Meter liefert die Entfernung zweier Punkte (Haversine).

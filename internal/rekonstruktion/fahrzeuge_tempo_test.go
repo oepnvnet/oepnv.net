@@ -52,7 +52,7 @@ func TestFahrzeugTempoInKachelUndFahrt(t *testing.T) {
 }
 
 func TestPackeTempo(t *testing.T) {
-	n := &wegNetz{schluessel: []uint64{paarSchluessel(1, 2), paarSchluessel(3, 4)}, vorwaerts: []bool{true, false}}
+	n := &wegNetz{schluessel: []uint64{paarSchluessel(1, 2), paarSchluessel(4, 3)}}
 	n.tempoGrenzen = []uint32{0}
 	n.tempo = packeTempo(nil, []int{40, 30, 300, 50, 100000, 100})
 	n.tempoGrenzen = append(n.tempoGrenzen, uint32(len(n.tempo)))
@@ -75,7 +75,7 @@ func TestPackeTempo(t *testing.T) {
 // Abschnitte aus dem Fahrplan wie aus ClickHouse: je Paar von Stationen einmal, mit den Bahnsteigen der meisten Fahrten.
 func TestGleisAbschnitte(t *testing.T) {
 	p := testPlan(t)
-	ab := p.GleisAbschnitte([]string{"zug"})
+	ab := p.GleisAbschnitte([]string{"zug"}, false)
 	var paare []string
 	for _, a := range ab {
 		paare = append(paare, a.Von+"-"+a.Nach)
@@ -87,7 +87,43 @@ func TestGleisAbschnitte(t *testing.T) {
 	if bc := ab[2]; bc.VonP != (gleise.Punkt{52.1, 13.0}) || !slices.Equal(bc.Typen, []uint16{2}) {
 		t.Fatalf("B–C ab Bahnsteig B1 (gleich viele Fahrten, kleinerer Index): %+v", bc)
 	}
-	if len(p.GleisAbschnitte([]string{"bus"})) != 1 {
+	// je Richtung: C → B (F7) bekommt einen eigenen Abschnitt
+	var richtung []string
+	for _, a := range p.GleisAbschnitte([]string{"zug"}, true) {
+		richtung = append(richtung, a.Von+"-"+a.Nach)
+	}
+	if !slices.Equal(richtung, []string{"A-B", "A-C", "B-C", "B-D", "C-B"}) {
+		t.Fatalf("je Richtung: %v", richtung)
+	}
+	if len(p.GleisAbschnitte([]string{"bus"}, false)) != 1 {
 		t.Fatal("Busse: nur E–D")
+	}
+}
+
+// Hat die Gegenrichtung einen eigenen Verlauf (Einbahnstraße, andere Fahrbahn), nimmt die Karte ihn statt des
+// umgedrehten der Hinrichtung.
+func TestFahrzeugEigenerRueckweg(t *testing.T) {
+	pfad := filepath.Join(t.TempDir(), "strecken.json.gz")
+	hin := gleise.Kodiere([]gleise.Punkt{{52.1, 13.0}, {52.15, 13.05}, {52.2, 13.0}})
+	rueck := gleise.Kodiere([]gleise.Punkt{{52.2, 13.0}, {52.15, 12.95}, {52.1, 13.0}})
+	if err := gleise.Schreibe(pfad, &gleise.Datei{Fassung: gleise.Fassung, Toleranzen: []float64{10, 100, 500}, Strecken: []gleise.Strecke{
+		{Von: "B", Nach: "C", Meter: 13000, Stufen: []string{hin, hin, hin}, Tempo: []int{3000, 50, 10000, 100}},
+		{Von: "C", Nach: "B", Meter: 13100, Stufen: []string{rueck, rueck, rueck}, Tempo: []int{100, 30, 13000, 80}}}}); err != nil {
+		t.Fatal(err)
+	}
+	a := fahrzeugAuskunft(t, pfad, 8, 20)
+	if f := findeFahrzeug(stand(t, a, 8, 20, 0), 0); f == nil || !nahe(f.lon, 13.05) { // RE1 B → C über Osten
+		t.Fatalf("RE1 B→C auf dem Hinweg (Knick bei 13,05) erwartet: %+v", f)
+	}
+	if g := findeFahrzeug(stand(t, a, 8, 40, 0), 6); g == nil || !nahe(g.lon, 12.95) { // RB7 C → B2 über Westen
+		t.Fatalf("RB7 C→B auf dem eigenen Rückweg (Knick bei 12,95) erwartet: %+v", g)
+	}
+	var k fzKachelAus
+	x, y := kachelXY(10, 52.15, 12.95)
+	frage(t, a, fmt.Sprintf("/karte/fahrzeuge/10/%d/%d?zeit=%s", x, y, url.QueryEscape(time.Unix(zeit(a.p, 8, 40), 0).Format(time.RFC3339))), &k)
+	for _, f := range k.Fahrzeuge {
+		if f.Linie == "RB7" && !slices.Equal(k.Wege[f.Beine[0].Weg].Tempo, []int{100, 30, 13000, 80}) {
+			t.Fatalf("RB7: Tempo des eigenen Rückwegs erwartet, %v", k.Wege[f.Beine[0].Weg].Tempo)
+		}
 	}
 }
