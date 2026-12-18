@@ -5,6 +5,14 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Fahrzeugkarte: Fahrzeuge bleiben bis Zoom 17 auf der gezeichneten Straße und dem Gleis, auch in Kurven und
+  Kreisverkehren. Die feinste Stufe der Verläufe ist auf 1 m statt 5 m (Straßen) und 10 m (Gleise) vereinfacht
+  (`strassen.toleranzen` und `gleise.toleranzen`, Vorgabe `[1, 30]` und `[1, 100, 500]`).
+- `tempo` enthält die engen Kurven: Busse biegen mit rund 15 km/h ab und fahren mit 15 bis 18 km/h durch einen
+  Kreisverkehr, Straßenbahnen nehmen eine Kurve mit 25 m mit 16 km/h. Die Dienste `gleise` und `strassen` lesen die
+  Kurven aus dem vollen Verlauf; Streckendateien haben jetzt `fassung` 3, ältere legen sie einmal neu. Das gespeicherte
+  Netz bleibt gültig.
+
 ## 0.12.0 (18.12.2026)
 
 - Fahrzeugkarte: Jeder Verlauf in `/karte/fahrzeuge` und `/karte/fahrzeug` nennt unter `tempo` die erlaubte

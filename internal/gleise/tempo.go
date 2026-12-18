@@ -12,9 +12,11 @@ import (
 // gilt die Vorgabe in Deutschland nach Art des Wegs (innerorts 50, außerorts 100). Die Fahrzeugkarte bewegt die
 // Fahrzeuge damit: langsam in der Tempo-30-Zone, schnell auf freier Strecke.
 
-// Fassung der gespeicherten Netze und Streckendateien. 2: Kanten und Strecken tragen das Tempo; ältere Netze müssen
-// neu aus den Auszügen gelesen, ältere Strecken neu gelegt werden.
-const Fassung = 2
+// Fassung der gespeicherten Netze: 2, seit Kanten das Tempo tragen; ältere Netze werden neu aus den Auszügen gelesen.
+const NetzFassung = 2
+
+// Fassung der Streckendateien: 2 mit Tempo, 3 mit Kurven im Tempo; Strecken älterer Dateien werden neu gelegt.
+const Fassung = 3
 
 // Höchstgeschwindigkeit der Fahrzeuge: Busse außerorts 80, auf der Autobahn 100 (Tempo-100-Zulassung); Straßenbahnen
 // auf Straßenbahngleisen 70.

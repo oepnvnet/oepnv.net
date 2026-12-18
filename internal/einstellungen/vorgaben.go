@@ -596,7 +596,7 @@ func Vorgaben() Einstellungen {
 			Kandidaten:  6,
 			Umweg:       150,
 			FangGewicht: 2,
-			Toleranzen:  []int{10, 100, 500},
+			Toleranzen:  []int{1, 100, 500}, // feinste Stufe 1 m: Fahrzeuge bleiben bis Zoom 17 auf dem Gleis
 			Kerne:       2,
 			Bericht:     "ohne_strecke.csv",
 			// Straßenbahnlinien prüfen: DELFI führt etwa Busse der VLP Ludwigslust-Parchim auch als Straßenbahn
@@ -629,7 +629,7 @@ func Vorgaben() Einstellungen {
 			Kandidaten:  4,
 			Umweg:       300,
 			FangGewicht: 2,
-			Toleranzen:  []int{5, 30},
+			Toleranzen:  []int{1, 30}, // feinste Stufe 1 m: Busse bleiben bis Zoom 17 auf der Straße
 			Kerne:       4,
 			Bericht:     "ohne_strecke.csv",
 		},
