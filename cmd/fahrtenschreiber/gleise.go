@@ -184,7 +184,7 @@ func gleiseRunde(ctx context.Context, e einstellungen.Einstellungen, g einstellu
 	}
 	beginn := time.Now()
 	strecken, b, fehl := netz.Lege(ab, gleise.Regeln{Fang: float64(g.Fang), Kandidaten: g.Kandidaten, Umweg: float64(g.Umweg) / 100,
-		FangGewicht: float64(g.FangGewicht), Toleranzen: toleranzen, Kerne: g.Kerne, Suche: float64(g.BerichtSuche)}, fertig)
+		FangGewicht: float64(g.FangGewicht), Toleranzen: toleranzen, Kerne: g.Kerne, Suche: float64(g.BerichtSuche), Kurven: kurvenRegel(filter)}, fertig)
 	if g.Bericht != "" {
 		if err := schreibeBericht(filepath.Join(g.Pfad, g.Bericht), fehl); err != nil {
 			log.Warn("Bericht der Abschnitte ohne Strecke nicht geschrieben", "fehler", err)
@@ -466,4 +466,12 @@ func netzAktuell(quellen []gleise.NetzQuelle, g einstellungen.Gleise) bool {
 		}
 	}
 	return true
+}
+
+// kurvenRegel wählt, wie das Netz Kurven liest: Straßen für Busse, sonst Gleise.
+func kurvenRegel(f gleise.Filter) gleise.KurvenRegel {
+	if f.Schluessel == "highway" {
+		return gleise.KurvenStrasse
+	}
+	return gleise.KurvenGleis
 }

@@ -292,7 +292,7 @@ fang = 250                                  # Meter um den Bahnsteig, in denen e
 kandidaten = 6                              # so viele nächste Gleise je Bahnsteig (1 bis 50)
 umweg = 150                                 # Weg auf dem Gleis höchstens so viel Prozent der Luftlinie (100 bis 400)
 fang_gewicht = 2                            # Abstand Bahnsteig–Gleis zählt so viel mal wie Weg auf dem Gleis (0 bis 100)
-toleranzen = [10, 100, 500]                 # Meter je Stufe der Vereinfachung, fein zuerst (aufsteigend)
+toleranzen = [1, 100, 500]                  # Meter je Stufe der Vereinfachung, fein zuerst (aufsteigend)
 kerne = 2                                   # Kerne zum Lesen und Legen (1 bis 64)
 bericht = "ohne_strecke.csv"                # CSV der Abschnitte ohne Strecke im Verzeichnis (nur auf dem Server; leer: keiner)
 pruefe_typen = [0, 900, 901, 902, 903, 904, 905, 906] # route_type, deren Linien auf Gleisen fahren müssen (Straßenbahn); leer: keine Prüfung
@@ -322,7 +322,7 @@ fang = 60                                   # Meter um die Haltestelle, in denen
 kandidaten = 4
 umweg = 300                                 # Weg auf der Straße höchstens so viel Prozent der Luftlinie (100 bis 400)
 fang_gewicht = 2
-toleranzen = [5, 30]
+toleranzen = [1, 30]
 kerne = 4
 bericht = "ohne_strecke.csv"
 [editor]                                    # Abfrage-Editor (Teilprojekt 3) und Faktentabelle ankunft

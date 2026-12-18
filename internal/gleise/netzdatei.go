@@ -38,7 +38,7 @@ type netzKante struct {
 
 // SchreibeNetz speichert das Gleisnetz zstd-gepackt; so braucht ein neuer Fahrplan die OSM-Auszüge nicht.
 func SchreibeNetz(pfad string, n *Netz, f Filter, quellen []NetzQuelle) error {
-	return schreibeNetz(pfad, n, f, quellen, Fassung)
+	return schreibeNetz(pfad, n, f, quellen, NetzFassung)
 }
 
 func schreibeNetz(pfad string, n *Netz, f Filter, quellen []NetzQuelle, fassung int) error {
@@ -99,8 +99,8 @@ func LiesNetz(pfad string, f Filter, zelleMeter float64) (*Netz, []NetzQuelle, e
 	if err := gob.NewDecoder(z).Decode(&d); err != nil {
 		return nil, nil, fmt.Errorf("Das gespeicherte Gleisnetz %s ist nicht lesbar: %w", pfad, err)
 	}
-	if d.Fassung != Fassung {
-		return nil, nil, fmt.Errorf("Das gespeicherte Netz %s hat Fassung %d statt %d (ohne Tempo der Wege); es wird neu aus den Auszügen gelesen", pfad, d.Fassung, Fassung)
+	if d.Fassung != NetzFassung {
+		return nil, nil, fmt.Errorf("Das gespeicherte Netz %s hat Fassung %d statt %d (ohne Tempo der Wege); es wird neu aus den Auszügen gelesen", pfad, d.Fassung, NetzFassung)
 	}
 	if !slices.Equal(d.Arten, f.Arten) || !slices.Equal(d.OhneService, f.OhneService) || (Filter{Schluessel: d.Schluessel}).schluessel() != f.schluessel() {
 		return nil, nil, fmt.Errorf("Das gespeicherte Netz passt nicht zu schluessel, arten und ohne_service")

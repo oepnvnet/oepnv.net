@@ -97,7 +97,8 @@ type Regeln struct {
 	FangGewicht float64   // Abstand Bahnsteig–Gleis zählt so viel mal wie Weg auf dem Gleis
 	Toleranzen  []float64 // Meter je Stufe, fein zuerst
 	Kerne       int
-	Suche       float64 // Meter: so weit sucht der Bericht der Fehlschläge das nächste Gleis
+	Suche       float64     // Meter: so weit sucht der Bericht der Fehlschläge das nächste Gleis
+	Kurven      KurvenRegel // engere Kurven begrenzen das Tempo (leer: keine)
 }
 
 // Bericht zählt das Ergebnis.
@@ -149,7 +150,7 @@ func (n *Netz) Lege(ab []Abschnitt, r Regeln, alt map[string]Strecke) ([]Strecke
 					mu.Unlock()
 					continue
 				}
-				s := Strecke{Von: a.Von, Nach: a.Nach, Meter: int(laenge), Tempo: TempoListe(FasseLaeufe(laeufe, mindestLauf))}
+				s := Strecke{Von: a.Von, Nach: a.Nach, Meter: int(laenge), Tempo: TempoListe(Ueberlagere(FasseLaeufe(laeufe, mindestLauf), r.Kurven.Kurven(weg)))}
 				for _, t := range r.Toleranzen {
 					s.Stufen = append(s.Stufen, Kodiere(Vereinfache(weg, t)))
 				}
