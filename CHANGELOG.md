@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.13.0 (18.12.2026)
+
 - Fahrzeugkarte: Fahrzeuge bleiben bis Zoom 17 auf der gezeichneten Straße und dem Gleis, auch in Kurven und
   Kreisverkehren. Die feinste Stufe der Verläufe ist auf 1 m statt 5 m (Straßen) und 10 m (Gleise) vereinfacht
   (`strassen.toleranzen` und `gleise.toleranzen`, Vorgabe `[1, 30]` und `[1, 100, 500]`).
