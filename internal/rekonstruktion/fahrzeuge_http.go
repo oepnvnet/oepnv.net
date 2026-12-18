@@ -26,6 +26,8 @@ type fzHaltAus struct {
 type fzWegAus struct {
 	Punkte string `json:"punkte"` // Polyline (Google, Genauigkeit 1e-5, Breite zuerst), in Fahrtrichtung
 	Art    string `json:"art"`    // gleis, strasse, luftlinie, gemischt
+	// Tempo in Fahrtrichtung: Meter und km/h im Wechsel; fehlt, wenn ein Stück keines hat (Luftlinie, alte Datei)
+	Tempo []int `json:"tempo,omitempty"`
 }
 
 type fzBeinAus struct {
@@ -102,7 +104,7 @@ func (a *Auskunft) fahrzeugAus(x *fahrzeugStand, f *fahrzeug, stufe int, halte m
 		}
 		v, art, name := x.verlaufPunkte(f, b, stufe)
 		if _, ok := wege[name]; !ok {
-			wege[name] = fzWegAus{gleise.Kodiere(v), art}
+			wege[name] = fzWegAus{gleise.Kodiere(v), art, x.wege.tempo(kette(p, f.fahrt, b.von, b.nach), einstellungen.FahrzeugKlassen[f.klasse])}
 		}
 		aus.Beine = append(aus.Beine, fzBeinAus{Von: p.Halte[von].ID, Nach: p.Halte[nach].ID, AbSoll: b.abSoll, Ab: b.ab, AnSoll: b.anSoll, An: b.an, Weg: name})
 	}
@@ -321,8 +323,9 @@ func (a *Auskunft) FahrzeugDetail(ctx context.Context, x *fahrzeugStand, id stri
 	}
 	stufe := gleiseStufe(stufeZumZoom(x.stufen, zoom), len(x.stufen))
 	for i := int32(1); i < e-s; i++ {
-		v, art := x.wege.verlauf(p, kette(p, f, i-1, i), klasse, stufe)
-		d.Wege = append(d.Wege, fzWegAus{gleise.Kodiere(v), art})
+		k := kette(p, f, i-1, i)
+		v, art := x.wege.verlauf(p, k, klasse, stufe)
+		d.Wege = append(d.Wege, fzWegAus{gleise.Kodiere(v), art, x.wege.tempo(k, klasse)})
 	}
 	if fz, ok := baueFahrzeug(p, x.wege, f, basis, &l, x.stand, x.takt, klassenIndex(klasse), nil); ok && fz.echtzeit {
 		v := fz.verspaetung

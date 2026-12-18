@@ -5,6 +5,15 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Fahrzeugkarte: Jeder Verlauf in `/karte/fahrzeuge` und `/karte/fahrzeug` nennt unter `tempo` die erlaubte
+  Geschwindigkeit entlang des Wegs (Meter und km/h im Wechsel). Die Seite fährt damit langsam durch Tempo-30-Zonen und
+  schnell auf freier Strecke, mit Anfahren und Bremsen je Fahrzeugart.
+- Dienste `gleise` und `strassen`: Jede Kante trägt die Geschwindigkeit aus `maxspeed` von OpenStreetMap (sonst die
+  Vorgabe in Deutschland; Busse höchstens 80, auf der Autobahn 100, Straßenbahngleise höchstens 70), jede Strecke ein
+  Feld `tempo`. Gespeicherte Netze ohne Tempo werden einmal neu aus den Auszügen gelesen, alle Strecken neu gelegt.
+- `gleise -fahrplan <Datei>.fsplan` nimmt die Abschnitte aus der Fahrplandatei statt aus ClickHouse, damit die Dateien
+  auch abseits des Servers entstehen können.
+
 ## 0.11.2 (17.12.2026)
 
 - Kartengrund für `/karte`: Vektorkacheln von Deutschland (Land, Wasser, Wald, Straßen, Gleise, Grenzen, Namen) aus

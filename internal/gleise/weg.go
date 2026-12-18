@@ -160,8 +160,9 @@ func (h *schrittHeap) Pop() any {
 
 // Weg sucht den kürzesten Weg auf den Gleisen von einer der Stellen start zu einer der Stellen ziel.
 // Kosten sind die Länge auf dem Gleis plus fangGewicht mal den Abständen der Bahnhöfe zum Gleis; Wege
-// länger als grenze Meter gelten als nicht gefunden. Liefert den Verlauf und die Länge auf dem Gleis.
-func (n *Netz) Weg(start, ziel []Fang, grenze, fangGewicht float64) ([]Punkt, float64, bool) {
+// länger als grenze Meter gelten als nicht gefunden. Liefert den Verlauf, die Länge auf dem Gleis und die Läufe gleicher
+// Geschwindigkeit in Fahrtrichtung (ungefasst, je Kante einer).
+func (n *Netz) Weg(start, ziel []Fang, grenze, fangGewicht float64) ([]Punkt, float64, []Lauf, bool) {
 	type vor struct {
 		kante int32
 		von   int32 // Knoten, von dem die Kante betreten wurde; -1: Start auf dieser Kante
@@ -173,6 +174,7 @@ func (n *Netz) Weg(start, ziel []Fang, grenze, fangGewicht float64) ([]Punkt, fl
 	besteKosten, besteZiel := math.Inf(1), -1
 	var besteWeg []Punkt
 	var besteLaenge float64
+	var besteTempo uint8
 	// gleiche Kante: direkt entlang
 	for _, s := range start {
 		for zi, z := range ziel {
@@ -181,6 +183,7 @@ func (n *Netz) Weg(start, ziel []Fang, grenze, fangGewicht float64) ([]Punkt, fl
 				if c := l + fangGewicht*(s.Abstand+z.Abstand); c < besteKosten && l <= grenze {
 					besteKosten, besteZiel, besteLaenge = c, zi, l
 					besteWeg = n.Kanten[s.Kante].teil(s.Pos, z.Pos)
+					besteTempo = n.Kanten[s.Kante].Tempo
 				}
 			}
 		}
@@ -259,10 +262,10 @@ func (n *Netz) Weg(start, ziel []Fang, grenze, fangGewicht float64) ([]Punkt, fl
 		}
 	}
 	if besteZiel < 0 {
-		return nil, 0, false
+		return nil, 0, nil, false
 	}
 	if besteKnoten < 0 { // Start und Ziel auf derselben Kante
-		return besteWeg, besteLaenge, true
+		return besteWeg, besteLaenge, []Lauf{{besteLaenge, besteTempo}}, true
 	}
 	// Verlauf rückwärts zusammensetzen: Ziel-Stück, Kanten bis zum Start-Stück
 	z := ziel[besteZiel]
@@ -273,6 +276,7 @@ func (n *Netz) Weg(start, ziel []Fang, grenze, fangGewicht float64) ([]Punkt, fl
 	}
 	stuecke := [][]Punkt{zk.teil(endePos, z.Pos)}
 	laenge := math.Abs(z.Pos - endePos)
+	laeufe := []Lauf{{laenge, zk.Tempo}}
 	for x := besteKnoten; ; {
 		v := pred[x]
 		k := &n.Kanten[v.kante]
@@ -284,6 +288,7 @@ func (n *Netz) Weg(start, ziel []Fang, grenze, fangGewicht float64) ([]Punkt, fl
 			}
 			stuecke = append(stuecke, k.teil(s.Pos, pos))
 			laenge += math.Abs(pos - s.Pos)
+			laeufe = append(laeufe, Lauf{math.Abs(pos - s.Pos), k.Tempo})
 			break
 		}
 		if x == k.B {
@@ -292,9 +297,11 @@ func (n *Netz) Weg(start, ziel []Fang, grenze, fangGewicht float64) ([]Punkt, fl
 			stuecke = append(stuecke, k.teil(k.Meter, 0))
 		}
 		laenge += k.Meter
+		laeufe = append(laeufe, Lauf{k.Meter, k.Tempo})
 		x = v.von
 	}
 	slices.Reverse(stuecke)
+	slices.Reverse(laeufe)
 	var weg []Punkt
 	for _, s := range stuecke {
 		if len(weg) > 0 && len(s) > 0 && weg[len(weg)-1] == s[0] {
@@ -303,9 +310,9 @@ func (n *Netz) Weg(start, ziel []Fang, grenze, fangGewicht float64) ([]Punkt, fl
 		weg = append(weg, s...)
 	}
 	if laenge > grenze {
-		return nil, 0, false
+		return nil, 0, nil, false
 	}
-	return weg, laenge, true
+	return weg, laenge, laeufe, true
 }
 
 // Vereinfache dünnt einen Verlauf aus (Douglas-Peucker): kein Punkt weicht mehr als toleranz Meter ab.

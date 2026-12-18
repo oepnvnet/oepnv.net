@@ -1,0 +1,93 @@
+package rekonstruktion
+
+import (
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/oepnvnet/server/internal/gleise"
+)
+
+// Kacheln und eine Fahrt nennen je Verlauf das Tempo aus der Streckendatei, in Fahrtrichtung; ein Verlauf ohne Tempo
+// (Luftlinie) hat keines.
+func TestFahrzeugTempoInKachelUndFahrt(t *testing.T) {
+	pfad := filepath.Join(t.TempDir(), "strecken.json.gz")
+	knick := gleise.Kodiere([]gleise.Punkt{{52.1, 13.0}, {52.15, 13.05}, {52.2, 13.0}})
+	if err := gleise.Schreibe(pfad, &gleise.Datei{Fassung: gleise.Fassung, Toleranzen: []float64{10, 100, 500}, Strecken: []gleise.Strecke{
+		{Von: "B", Nach: "C", Meter: 13000, Stufen: []string{knick, knick, knick}, Tempo: []int{3000, 50, 10000, 100}}}}); err != nil {
+		t.Fatal(err)
+	}
+	a := fahrzeugAuskunft(t, pfad, 8, 20)
+	kachel := func(h, m int, lat, lon float64) fzKachelAus {
+		var k fzKachelAus
+		x, y := kachelXY(10, lat, lon)
+		frage(t, a, fmt.Sprintf("/karte/fahrzeuge/10/%d/%d?zeit=%s", x, y, url.QueryEscape(time.Unix(zeit(a.p, h, m), 0).Format(time.RFC3339))), &k)
+		return k
+	}
+	weg := func(k fzKachelAus, linie string) fzWegAus {
+		for _, f := range k.Fahrzeuge {
+			if f.Linie == linie {
+				return k.Wege[f.Beine[0].Weg]
+			}
+		}
+		t.Fatalf("%s fehlt in der Kachel", linie)
+		return fzWegAus{}
+	}
+	if w := weg(kachel(8, 20, 52.15, 13.05), "RE1"); !slices.Equal(w.Tempo, []int{3000, 50, 10000, 100}) {
+		t.Fatalf("RE1 B→C: Tempo wie in der Datei erwartet, %v", w.Tempo)
+	}
+	// F7 fährt C → B2: dieselbe Strecke rückwärts
+	k := kachel(8, 40, 52.15, 13.05)
+	if w := weg(k, "RB7"); !slices.Equal(w.Tempo, []int{10000, 100, 3000, 50}) {
+		t.Fatalf("Gegenrichtung C→B: Tempo umgedreht erwartet, %v", w.Tempo)
+	}
+	var d FahrzeugDetail
+	frage(t, a, "/karte/fahrzeug?id="+a.p.fahrzeugID(testTag, 0)+"&zoom=12&zeit="+url.QueryEscape(time.Unix(zeit(a.p, 8, 20), 0).Format(time.RFC3339)), &d)
+	if len(d.Wege) != 2 || d.Wege[0].Tempo != nil || !slices.Equal(d.Wege[1].Tempo, []int{3000, 50, 10000, 100}) {
+		t.Fatalf("Fahrt F1: A→B ohne Tempo (Luftlinie), B→C mit: %+v", d.Wege)
+	}
+}
+
+func TestPackeTempo(t *testing.T) {
+	n := &wegNetz{schluessel: []uint64{paarSchluessel(1, 2), paarSchluessel(3, 4)}, vorwaerts: []bool{true, false}}
+	n.tempoGrenzen = []uint32{0}
+	n.tempo = packeTempo(nil, []int{40, 30, 300, 50, 100000, 100})
+	n.tempoGrenzen = append(n.tempoGrenzen, uint32(len(n.tempo)))
+	n.tempo = packeTempo(n.tempo, []int{10, 30, 5}) // unvollständig: ohne Tempo
+	n.tempoGrenzen = append(n.tempoGrenzen, uint32(len(n.tempo)))
+	if l, ok := n.laeufe(1, 2, nil); !ok || len(l) != 3 || l[2] != (gleise.Lauf{Meter: 100000, Kmh: 100}) {
+		t.Fatalf("1→2: %v %v", l, ok)
+	}
+	if l, ok := n.laeufe(2, 1, nil); !ok || l[0].Kmh != 100 || l[2].Kmh != 30 {
+		t.Fatalf("2→1 rückwärts: %v %v", l, ok)
+	}
+	if l, ok := n.laeufe(3, 4, []gleise.Lauf{{Meter: 1, Kmh: 9}}); ok || len(l) != 1 {
+		t.Fatalf("3→4 ohne Tempo: %v %v", l, ok)
+	}
+	if 9 != len(n.tempo) { // 40, 300 und 100000 als uvarint: 1 + 2 + 3 Byte, dazu 3 Byte km/h
+		t.Fatalf("gepackt %d Byte", len(n.tempo))
+	}
+}
+
+// Abschnitte aus dem Fahrplan wie aus ClickHouse: je Paar von Stationen einmal, mit den Bahnsteigen der meisten Fahrten.
+func TestGleisAbschnitte(t *testing.T) {
+	p := testPlan(t)
+	ab := p.GleisAbschnitte([]string{"zug"})
+	var paare []string
+	for _, a := range ab {
+		paare = append(paare, a.Von+"-"+a.Nach)
+	}
+	// Züge: F1 A–B1–C, F2 B2–D, F5 A–C, F7 C–B2 (gleiche Stationen wie B1–C); S-Bahn F3 und Busse zählen nicht
+	if !slices.Equal(paare, []string{"A-B", "A-C", "B-C", "B-D"}) {
+		t.Fatalf("Paare %v", paare)
+	}
+	if bc := ab[2]; bc.VonP != (gleise.Punkt{52.1, 13.0}) || !slices.Equal(bc.Typen, []uint16{2}) {
+		t.Fatalf("B–C ab Bahnsteig B1 (gleich viele Fahrten, kleinerer Index): %+v", bc)
+	}
+	if len(p.GleisAbschnitte([]string{"bus"})) != 1 {
+		t.Fatal("Busse: nur E–D")
+	}
+}
