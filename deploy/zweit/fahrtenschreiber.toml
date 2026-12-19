@@ -19,6 +19,8 @@ adresse = "0.0.0.0:8080"
 adresse = "0.0.0.0:8081"
 # eigene Quellen dieses Stapels (compose.yml bindet den eigenen Rohspeicher unter /daten/eigen ein)
 weitere_rohspeicher = ["/daten/eigen"]
+# Änderungserkennung je Quelle sichern (compose.yml bindet ${ZWEIT_DATEN}/verarbeiter dort ein)
+gedaechtnis_pfad = "/gedaechtnis"
 
 # Umweltdaten (docs/betrieb.md „Umweltdaten“): alle Quellen aus, bis der Betreiber sie einschaltet. Einschalten hier
 # mit [quellen.<name>] aktiv = true je Quelle und umwelt.aktiv = true für Kalender, Tageslicht, Zuordnung und Tabellen.

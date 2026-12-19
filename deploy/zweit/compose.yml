@@ -98,6 +98,9 @@ services:
       - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/daten/roh:/daten/eigen:ro
       - ${QUELLE_DATEN:-/daten/fahrtenschreiber/daten}/woerterbuecher:/daten/woerterbuecher:ro
       - ./fahrtenschreiber.toml:/konfig/fahrtenschreiber.toml:ro
+      # gesicherte Änderungserkennung je Quelle (verarbeiter.gedaechtnis_pfad), damit ein Neustart nichts
+      # Unverändertes noch einmal schreibt; delfi_original_rt rund 260 MiB
+      - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/verarbeiter:/gedaechtnis
     tmpfs:
       - /tmp:size=16m
     ports:

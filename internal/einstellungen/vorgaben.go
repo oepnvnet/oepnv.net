@@ -369,6 +369,9 @@ func Vorgaben() Einstellungen {
 			// in eine Speicherschleife
 			AufwaermenPuffer: 128 << 20,
 			Adresse:          "127.0.0.1:8081",
+			// delfi_original_rt merkt sich rund 12 Millionen Halte (Dezember 2026): eine Sicherung braucht rund 9 s und
+			// 260 MiB auf der Platte, Laden 13 s; ein Neustart spielt höchstens diesen Abstand an Antworten nach
+			GedaechtnisAbstand: Dauer(30 * time.Minute),
 		},
 		Auskunft: Auskunft{
 			Adresse: "127.0.0.1:8082",

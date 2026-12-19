@@ -211,17 +211,29 @@ type zustand struct {
 	grossGesperrt bool // Sperre für einen großen Datensatz gehalten
 	gross         bool // Quelle liefert große Datensätze (Einstellung oder einmal gesehen)
 
+	// Gedächtnis (#99): exakt heißt, der Parser hat seine Erkennung aus der Sicherung, und die Datensätze danach bis
+	// zum gesicherten Stand (bisTag, bisNr) spielt der Verarbeiter ohne Schreiben nach. gemerkt: zuletzt gesichert.
+	exakt   bool
+	bisTag  time.Time
+	bisNr   uint64
+	gemerkt time.Time
+
 	m *quellenMetriken
 }
 
 func (v *Verarbeiter) neuerZustand(q string) *zustand {
 	format := v.e.Quellen[basis(q)].Format
+	m := v.metriken.fuer(q)
+	return &zustand{quelle: q, format: format, parser: v.neuerParser(format), gross: v.e.Quellen[basis(q)].Gross, m: m,
+		buendel: &buendel{ziel: v.ziel, max: v.e.Verarbeiter.Buendelgroesse, zeilen: datenbank.Zeilen{}, m: m, quelle: q, warten: v.e.Verarbeiter.Warten.D(), log: v.log}}
+}
+
+func (v *Verarbeiter) neuerParser(format string) Parser {
 	p := parserFuer(format)
 	if a, ok := p.(umweltParser); ok {
 		a.setzeUmwelt(v.umweltKontext())
 	}
-	m := v.metriken.fuer(q)
-	return &zustand{quelle: q, format: format, parser: p, gross: v.e.Quellen[basis(q)].Gross, m: m, buendel: &buendel{ziel: v.ziel, max: v.e.Verarbeiter.Buendelgroesse, zeilen: datenbank.Zeilen{}, m: m}}
+	return p
 }
 
 // parserFuer liefert einen frischen Parser für ein Format; nil bei leerem Format.
@@ -341,8 +353,8 @@ func (v *Verarbeiter) durchlauf(ctx context.Context, z *zustand) error {
 				v.log.Info("Quelle liefert große Datensätze; sie werden ab jetzt einzeln verarbeitet", "quelle", z.quelle, "groesse", groesse)
 			}
 			nummer := z.leser.Nummer()
-			if nummer <= z.nr {
-				v.ueberspringe(z, d, teile) // ohne Zusammensetzen: nur der letzte je Strom wird gebraucht
+			if nummer <= z.nr || z.vorStand(nummer) {
+				v.ueberspringe(z, d, teile, nummer > z.nr) // ohne Zusammensetzen: nur der letzte je Strom wird gebraucht
 				if gesperrt {
 					<-v.gross
 				}
@@ -428,7 +440,62 @@ func (v *Verarbeiter) ladeStand(ctx context.Context, z *zustand) error {
 	}
 	z.tag, z.nr, z.gesichert, z.geladen = tag.UTC(), nr, nr, true
 	v.aendere(z.quelle, func(s *QuellenStand) { s.Tag, s.Datensatz = z.tag.Format(time.DateOnly), nr })
+	if ok {
+		v.stelleGedaechtnisHer(z)
+	}
 	return nil
+}
+
+// stelleGedaechtnisHer liest die gesicherte Erkennung der Quelle. Liegt sie vor dem Stand, beginnt das Lesen bei ihr,
+// und die Datensätze bis zum Stand gehen nur in die Erkennung. Ohne passende Sicherung wärmt die Quelle wie bisher mit
+// der letzten Antwort je Strom auf.
+func (v *Verarbeiter) stelleGedaechtnisHer(z *zustand) {
+	m, ok := z.parser.(merkend)
+	ordner := v.e.Verarbeiter.GedaechtnisPfad
+	if !ok || ordner == "" {
+		return
+	}
+	stand, standNr := z.tag, z.nr
+	k, geladen, err := ladeGedaechtnis(ordner, z.quelle, z.format, m, func(k gedaechtnisKopf) bool {
+		// nach dem Stand (etwa nach einem Neuaufbau) fehlen die Zeilen dazu im Ziel: dann gilt die Sicherung nicht
+		return k.Tag.Before(stand) || k.Tag.Equal(stand) && k.Nr <= standNr
+	})
+	if err != nil {
+		v.log.Warn("Gesicherte Änderungserkennung nicht lesbar; die Quelle wärmt nur mit der letzten Antwort je Strom auf und schreibt dabei manches Unveränderte noch einmal",
+			"quelle", z.quelle, "datei", gedaechtnisDatei(ordner, z.quelle), "fehler", err)
+		z.parser = v.neuerParser(z.format)
+		return
+	}
+	if !geladen {
+		return
+	}
+	z.exakt, z.gemerkt = true, time.Now()
+	z.tag, z.nr, z.gesichert = k.Tag, k.Nr, k.Nr
+	z.bisTag, z.bisNr = stand, standNr
+	v.log.Info("Änderungserkennung aus der Sicherung hergestellt", "quelle", z.quelle,
+		"gilt_nach", fmt.Sprintf("%s/%d", k.Tag.Format(time.DateOnly), k.Nr), "stand", fmt.Sprintf("%s/%d", stand.Format(time.DateOnly), standNr))
+}
+
+// vorStand meldet, ob ein Datensatz des laufenden Tages schon vor dem Laden geschrieben war (nur nach einer
+// hergestellten Erkennung; sonst gilt allein z.nr).
+func (z *zustand) vorStand(nummer uint64) bool {
+	return z.exakt && (z.tag.Before(z.bisTag) || z.tag.Equal(z.bisTag) && nummer <= z.bisNr)
+}
+
+// merke sichert die Erkennung der Quelle, höchstens alle verarbeiter.gedaechtnis_abstand.
+func (v *Verarbeiter) merke(z *zustand) {
+	m, ok := z.parser.(merkend)
+	ordner := v.e.Verarbeiter.GedaechtnisPfad
+	if !ok || ordner == "" || time.Since(z.gemerkt) < v.e.Verarbeiter.GedaechtnisAbstand.D() {
+		return
+	}
+	z.gemerkt = time.Now()
+	if err := sichereGedaechtnis(ordner, z.quelle, z.format, z.tag, z.nr, m); err != nil {
+		v.log.Warn("Änderungserkennung nicht gesichert; nach einem Neustart schreibt die Quelle manches Unveränderte noch einmal",
+			"quelle", z.quelle, "ordner", ordner, "fehler", err)
+		return
+	}
+	v.log.Debug("Änderungserkennung gesichert", "quelle", z.quelle, "dauer", time.Since(z.gemerkt))
 }
 
 // naechsterTag liefert den ersten Segmenttag nach tag (oder den ersten überhaupt bei Nullzeit).
@@ -469,7 +536,8 @@ func teileGroesse(teile [][]byte) int64 {
 	return n
 }
 
-func (v *Verarbeiter) ueberspringe(z *zustand, d rohspeicher.Datensatz, teile [][]byte) {
+// nachspielen: der Datensatz liegt nach der gesicherten Erkennung und geht in sie ein (nur bei z.exakt).
+func (v *Verarbeiter) ueberspringe(z *zustand, d rohspeicher.Datensatz, teile [][]byte, nachspielen bool) {
 	z.m.uebersprungen.Inc()
 	z.letzte = d.Zeit
 	if d.Art == rohspeicher.ArtBetrieb {
@@ -479,6 +547,16 @@ func (v *Verarbeiter) ueberspringe(z *zustand, d rohspeicher.Datensatz, teile []
 		case "stop":
 			z.laeuft = false
 		}
+	}
+	if z.exakt {
+		// Erkennung aus der Sicherung: jeder Datensatz danach zählt, in seiner Reihenfolge
+		if nachspielen && d.Art == rohspeicher.ArtAntwort && z.parser != nil {
+			if teile != nil {
+				d.Inhalt = rohspeicher.Verbinde(teile)
+			}
+			z.parser.Verarbeite(Kontext{Quelle: basis(z.quelle), Datensatz: d, Zone: v.zone, Verlaeufe: v.e.Quellen[basis(z.quelle)].Verlaeufe}, verwerfen{})
+		}
+		return
 	}
 	// Alle Formate außer GTFS erkennen Änderungen gegenüber der vorigen Antwort je Strom.
 	if d.Art == rohspeicher.ArtAntwort && z.parser != nil && z.format != "gtfs" {
@@ -572,17 +650,21 @@ func (v *Verarbeiter) sichere(ctx context.Context, z *zustand) error {
 	if z.nr == z.gesichert {
 		return nil
 	}
-	if err := v.ziel.SetzeStand(ctx, z.quelle, z.tag, z.nr, z.letzte); err != nil {
+	if err := z.buendel.wiederhole(ctx, "verarbeitung_stand", 1, func() error { return v.ziel.SetzeStand(ctx, z.quelle, z.tag, z.nr, z.letzte) }); err != nil {
 		return err
 	}
 	z.gesichert = z.nr
 	v.aendere(z.quelle, func(s *QuellenStand) {
 		s.Tag, s.Datensatz, s.Fehler = z.tag.Format(time.DateOnly), z.nr, ""
 	})
+	v.merke(z)
 	return nil
 }
 
-// buendel sammelt Zeilen und schreibt sie, sobald max erreicht ist oder sichere aufgerufen wird.
+// buendel sammelt Zeilen und schreibt sie, sobald max erreicht ist oder sichere aufgerufen wird. Scheitert das
+// Schreiben, gehen dieselben Zeilen nach warten noch einmal hinaus, bis es klappt oder der Verarbeiter endet. Ein
+// Neubeginn ab dem gesicherten Stand schriebe sonst die Tabellen, die vor dem Fehler schon geschrieben waren, ein
+// zweites Mal (#98).
 type buendel struct {
 	ctx    context.Context
 	ziel   datenbank.Ziel
@@ -592,6 +674,9 @@ type buendel struct {
 	seit   time.Time
 	fehler error
 	m      *quellenMetriken
+	quelle string
+	warten time.Duration
+	log    *slog.Logger
 }
 
 func (b *buendel) Fuege(tabelle string, werte ...any) error {
@@ -621,7 +706,7 @@ func (b *buendel) leere() error {
 	}
 	sort.Strings(tabellen)
 	for _, t := range tabellen {
-		if err := b.ziel.Schreibe(ctx, t, b.zeilen[t]); err != nil {
+		if err := b.wiederhole(ctx, t, len(b.zeilen[t]), func() error { return b.ziel.Schreibe(ctx, t, b.zeilen[t]) }); err != nil {
 			b.fehler = err
 			return err
 		}
@@ -630,4 +715,27 @@ func (b *buendel) leere() error {
 	}
 	b.anzahl, b.fehler = 0, nil
 	return nil
+}
+
+// wiederhole führt schreibe aus, bis es gelingt, und wartet nach jedem Fehler b.warten. Ein Fehler kommt nur zurück,
+// wenn ctx endet.
+func (b *buendel) wiederhole(ctx context.Context, tabelle string, zeilen int, schreibe func() error) error {
+	for versuch := 1; ; versuch++ {
+		err := schreibe()
+		if err == nil || ctx.Err() != nil {
+			return err
+		}
+		b.m.fehlschlag(fehlerSchreiben)
+		if b.log != nil {
+			b.log.Warn("Schreiben fehlgeschlagen; dieselben Zeilen gehen nach der Wartezeit noch einmal hinaus",
+				"quelle", b.quelle, "tabelle", tabelle, "zeilen", zeilen, "versuch", versuch, "fehler", err)
+		}
+		t := time.NewTimer(b.warten)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return err
+		case <-t.C:
+		}
+	}
 }

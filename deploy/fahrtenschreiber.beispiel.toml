@@ -58,6 +58,8 @@ gross_ab = 104857600                        # ab dieser Größe in Byte verarbei
 profil = false                              # true: /debug/pprof/ auf der Statusadresse (Speicher- und CPU-Profile zur Fehlersuche)
 aufwaermen_puffer = 134217728               # nach einem Neustart gemerkte Antworten je Quelle in Byte, darüber sofort einspielen (1 MiB bis 8 GiB)
 adresse = "0.0.0.0:8081"                    # /health und /metrics; im Container 0.0.0.0, nach außen nur 127.0.0.1
+gedaechtnis_pfad = ""                        # Ordner für die Änderungserkennung je Quelle; ein Neustart schreibt dann nichts Unverändertes noch einmal (leer: aus)
+gedaechtnis_abstand = "30m"                   # so oft je Quelle sichern (1m bis 6h); ein Neustart spielt höchstens so viel nach
 
 [auskunft]                                  # Rekonstruktion von Reisen (Befehle auskunft und reise)
 adresse = "0.0.0.0:8082"                    # Status und API; im Container 0.0.0.0, nach außen nur 127.0.0.1
