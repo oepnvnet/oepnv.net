@@ -5,6 +5,14 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Verarbeiter: Ein Schreibfehler schreibt keine Zeile mehr doppelt. Dieselben Zeilen gehen nach `verarbeiter.warten`
+  noch einmal hinaus, statt dass die Quelle beim gesicherten Stand neu beginnt und schon geschriebene Tabellen
+  wiederholt (#98).
+- Verarbeiter: Ein Neustart schreibt nichts Unverändertes mehr. Die Änderungserkennung jeder Quelle liegt alle
+  `verarbeiter.gedaechtnis_abstand` (Vorgabe 30 min) in `verarbeiter.gedaechtnis_pfad` (Vorgabe leer: aus); beim
+  Start spielt der Verarbeiter die Antworten seit der Sicherung ohne Schreiben nach (#99). Der zweite Stapel sichert
+  nach `/daten/oepnv/zweit/verarbeiter`.
+
 ## 0.14.2 (19.12.2026)
 
 - Echtzeit verspäteter Züge bleibt, wenn der DELFI-Feed kurz eine alte Prognose wiederholt. Ein Halt gilt erst als

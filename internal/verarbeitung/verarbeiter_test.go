@@ -5,13 +5,18 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/MobilityData/gtfs-realtime-bindings/golang/gtfs"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/einstellungen"
@@ -173,35 +178,174 @@ func TestVerarbeiterGTFSUeberspringtBekannteVersion(t *testing.T) {
 	}
 }
 
-// fehlerZiel scheitert beim ersten Schreiben, danach klappt es.
+// fehlerZiel scheitert beim ersten Schreiben in die Tabelle scheitert (auch verarbeitung_stand), danach klappt es.
 type fehlerZiel struct {
 	*datenbank.Speicher
-	versuche int
+	scheitert string
+	versuche  int
 }
 
 func (f *fehlerZiel) Schreibe(c context.Context, tabelle string, zeilen [][]any) error {
-	f.versuche++
-	if f.versuche == 1 {
-		return io.ErrUnexpectedEOF
+	if tabelle == f.scheitert {
+		if f.versuche++; f.versuche == 1 {
+			return io.ErrUnexpectedEOF
+		}
 	}
 	return f.Speicher.Schreibe(c, tabelle, zeilen)
 }
 
-func TestVerarbeiterSchreibfehlerVerliertNichts(t *testing.T) {
-	e := testEinstellungen(t)
-	s := schreiberFuer(t, e, "autobahn", "keiner")
-	t0 := time.Date(2026, 10, 6, 6, 0, 0, 0, time.UTC)
-	s.Schreibe(betrieb(t0, "start"))
-	ziel := &fehlerZiel{Speicher: datenbank.NeuerSpeicher()}
-	v := verarbeiter(t, e, ziel)
-	if err := v.Durchlauf(ctx, "autobahn"); err == nil {
-		t.Fatal("erster Durchlauf soll den Schreibfehler melden")
+func (f *fehlerZiel) SetzeStand(c context.Context, quelle string, tag time.Time, nr uint64, letzte time.Time) error {
+	if f.scheitert == "verarbeitung_stand" {
+		if f.versuche++; f.versuche == 1 {
+			return io.ErrUnexpectedEOF
+		}
 	}
-	if err := v.Durchlauf(ctx, "autobahn"); err != nil {
+	return f.Speicher.SetzeStand(c, quelle, tag, nr, letzte)
+}
+
+// Ein Schreibfehler, nachdem andere Tabellen des Bündels schon geschrieben sind, verliert nichts und schreibt nichts
+// doppelt: Der Verarbeiter läuft weiter, wie er es im Betrieb nach einem Fehler tut, bis ein Durchlauf gelingt (#98).
+func TestVerarbeiterSchreibfehlerSchreibtNichtsDoppelt(t *testing.T) {
+	e := testEinstellungen(t)
+	e.Verarbeiter.Warten = einstellungen.Dauer(time.Millisecond)
+	s := schreiberFuer(t, e, "iris", "iris-xml")
+	t0 := time.Date(2026, 10, 6, 5, 0, 0, 0, time.UTC)
+	s.Schreibe(betrieb(t0, "start"))
+	s.Schreibe(rohspeicher.Datensatz{Zeit: t0.Add(time.Second), Strom: "fchg/8000128", Art: rohspeicher.ArtAntwort, Inhalt: lese(t, "iris_fchg.xml")})
+	s.Schreibe(rohspeicher.Datensatz{Zeit: t0.Add(2 * time.Second), Strom: "plan/8000128/261006/05", Art: rohspeicher.ArtAntwort, Inhalt: lese(t, "iris_plan.xml")})
+	sauber := datenbank.NeuerSpeicher()
+	if err := verarbeiter(t, e, sauber).Durchlauf(ctx, "iris"); err != nil {
 		t.Fatal(err)
 	}
-	if ziel.Anzahl("betriebsereignis") != 1 {
-		t.Fatalf("nach dem Schreibfehler %d Ereignisse, erwartet 1", ziel.Anzahl("betriebsereignis"))
+	// iris_plan steht nach iris_aenderung und iris_meldung im Bündel, verarbeitung_stand ganz am Ende
+	for _, tabelle := range []string{"iris_plan", "verarbeitung_stand"} {
+		t.Run(tabelle, func(t *testing.T) {
+			ziel := &fehlerZiel{Speicher: datenbank.NeuerSpeicher(), scheitert: tabelle}
+			for i := 0; ; i++ {
+				if i == 3 {
+					t.Fatal("kein Durchlauf gelingt")
+				}
+				if verarbeiter(t, e, ziel).Durchlauf(ctx, "iris") == nil {
+					break
+				}
+			}
+			if ziel.versuche < 2 {
+				t.Fatalf("%s wurde %d-mal geschrieben; der Test braucht einen Fehler", tabelle, ziel.versuche)
+			}
+			for tab, zeilen := range sauber.Zeilen {
+				if len(ziel.Zeilen[tab]) != len(zeilen) {
+					t.Errorf("%s: %d Zeilen, ohne Fehler %d", tab, len(ziel.Zeilen[tab]), len(zeilen))
+				}
+			}
+		})
+	}
+}
+
+// gtfsrtFeed baut einen Feed mit den Fahrten; je Fahrt ein Halt mit der Verspätung.
+func gtfsrtFeed(t *testing.T, zeit time.Time, fahrten map[string]int32) []byte {
+	t.Helper()
+	ts := uint64(zeit.Unix())
+	f := &gtfs.FeedMessage{Header: &gtfs.FeedHeader{GtfsRealtimeVersion: proto.String("2.0"), Timestamp: &ts}}
+	for _, id := range slices.Sorted(maps.Keys(fahrten)) {
+		f.Entity = append(f.Entity, &gtfs.FeedEntity{Id: proto.String(id), TripUpdate: &gtfs.TripUpdate{
+			Trip: &gtfs.TripDescriptor{TripId: proto.String(id), StartDate: proto.String(zeit.Format("20060102")), RouteId: proto.String("R")},
+			StopTimeUpdate: []*gtfs.TripUpdate_StopTimeUpdate{
+				{StopSequence: proto.Uint32(1), StopId: proto.String("S1"), Departure: &gtfs.TripUpdate_StopTimeEvent{Delay: proto.Int32(fahrten[id])}},
+			},
+		}})
+	}
+	b, err := proto.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// Neustarts mitten in einer Aufnahme schreiben dieselben Zeilen wie ein Lauf ohne Neustart (#99). Die Fahrt T1 fehlt
+// in der letzten Antwort vor dem Neustart und kommt danach unverändert wieder; nur das gesicherte Gedächtnis weiß,
+// dass sie schon geschrieben ist. Der zweite Neustart beginnt bei einer älteren Sicherung (Stand weiter als sie) und
+// über einen Tageswechsel.
+func TestVerarbeiterNeustartSchreibtNurAenderungen(t *testing.T) {
+	e := testEinstellungen(t)
+	e.Verarbeiter.GedaechtnisPfad = t.TempDir()
+	e.Verarbeiter.GedaechtnisAbstand = einstellungen.Dauer(time.Hour) // nur die erste Sicherung je Verarbeiter
+	s := schreiberFuer(t, e, "vbb_rt", "keiner")
+	t0 := time.Date(2026, 10, 6, 23, 50, 0, 0, time.UTC)
+	antwort := func(i int, fahrten map[string]int32) rohspeicher.Datensatz {
+		z := t0.Add(time.Duration(i) * 5 * time.Minute)
+		return rohspeicher.Datensatz{Zeit: z, Strom: "https://x/rt", Art: rohspeicher.ArtAntwort, Inhalt: gtfsrtFeed(t, t0, fahrten)}
+	}
+	teile := [][]rohspeicher.Datensatz{
+		{antwort(0, map[string]int32{"T1": 60, "T2": 0})},
+		{antwort(1, map[string]int32{"T2": 0})},                                                             // T1 fehlt
+		{antwort(2, map[string]int32{"T1": 60, "T2": 0}), antwort(3, map[string]int32{"T1": 120, "T2": 0})}, // ab 00:00 am 07.10.
+	}
+	ziel := datenbank.NeuerSpeicher()
+	for _, teil := range teile {
+		for _, d := range teil {
+			if _, err := s.Schreibe(d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := verarbeiter(t, e, ziel).Durchlauf(ctx, "vbb_rt"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ohne := testEinstellungen(t)
+	ohne.Rohspeicher = e.Rohspeicher
+	durchgehend := datenbank.NeuerSpeicher()
+	if err := verarbeiter(t, ohne, durchgehend).Durchlauf(ctx, "vbb_rt"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tab := range []string{"echtzeit_aenderung", "echtzeit_fahrt"} {
+		if len(durchgehend.Zeilen[tab]) == 0 || !reflect.DeepEqual(ziel.Zeilen[tab], durchgehend.Zeilen[tab]) {
+			t.Errorf("%s mit Neustarts:\n%v\nohne Neustart:\n%v", tab, ziel.Zeilen[tab], durchgehend.Zeilen[tab])
+		}
+	}
+}
+
+// Jeder Parser mit Gedächtnis kommt aus der Sicherung so zurück, wie er war.
+func TestGedaechtnisJedesFormat(t *testing.T) {
+	ordner := t.TempDir()
+	for _, format := range einstellungen.Formate {
+		p, ok := parserFuer(format).(merkend)
+		if !ok {
+			continue
+		}
+		for i, f := range p.gedaechtnis() {
+			k := fmt.Sprint(format, i)
+			switch v := f.(type) {
+			case *map[string]uint64:
+				*v = map[string]uint64{k: 1 << 63, "": 7}
+			case *map[string]map[string]uint64:
+				*v = map[string]map[string]uint64{"20261006": {k: 3}, "20261007": {}}
+			case *bestand:
+				*v = bestand{k: {"a": 9}}
+			case *map[string]string:
+				*v = map[string]string{k: "20261006"}
+			case *map[string][2]float32:
+				*v = map[string][2]float32{k: {48.4, -9.9}}
+			case *string:
+				*v = k
+			default:
+				t.Fatalf("%s: Feld %T", format, f)
+			}
+		}
+		tag := time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC)
+		if err := sichereGedaechtnis(ordner, "q", format, tag, 42, p); err != nil {
+			t.Fatal(err)
+		}
+		neu := parserFuer(format).(merkend)
+		k, ok, err := ladeGedaechtnis(ordner, "q", format, neu, func(gedaechtnisKopf) bool { return true })
+		if err != nil || !ok || k.Nr != 42 || !k.Tag.Equal(tag) {
+			t.Fatalf("%s: %+v %v %v", format, k, ok, err)
+		}
+		if !reflect.DeepEqual(p.gedaechtnis(), neu.gedaechtnis()) {
+			t.Errorf("%s: %v statt %v", format, neu.gedaechtnis(), p.gedaechtnis())
+		}
+		if _, ok, _ := ladeGedaechtnis(ordner, "q", format+"x", parserFuer(format).(merkend), func(gedaechtnisKopf) bool { return true }); ok {
+			t.Errorf("%s: Sicherung eines anderen Formats gilt", format)
+		}
 	}
 }
 

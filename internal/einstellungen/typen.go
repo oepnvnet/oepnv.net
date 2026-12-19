@@ -627,6 +627,11 @@ type Verarbeiter struct {
 	// rohspeicher.pfad fehlt, liest der Verarbeiter aus der ersten Wurzel dieser Liste, die ihn hat (zweiter Stapel:
 	// Wiedergabe des laufenden Rohspeichers und eigene Quellen nebeneinander).
 	WeitereRohspeicher []string `toml:"weitere_rohspeicher"`
+	// GedaechtnisPfad: Ordner, in den der Verarbeiter je Quelle die Änderungserkennung sichert (leer: aus). Nach einem
+	// Neustart schreibt er dann nichts, was sich nicht geändert hat; ohne Ordner wärmt er nur mit der letzten Antwort
+	// je Strom auf. GedaechtnisAbstand: so oft je Quelle sichern.
+	GedaechtnisPfad    string `toml:"gedaechtnis_pfad"`
+	GedaechtnisAbstand Dauer  `toml:"gedaechtnis_abstand"`
 }
 
 type Rohspeicher struct {

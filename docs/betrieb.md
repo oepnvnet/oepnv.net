@@ -575,8 +575,26 @@ Weiteres auf der VM:
   beim Start selbst an.
 - Der Verarbeiter merkt sich je Quelle Tag und Datensatznummer in
   `verarbeitung_stand`. Nach einem Neustart setzt er dort fort.
-- Nach einem Neustart wärmt er die Änderungserkennung mit der letzten Antwort
-  jedes Stroms auf. Die gemerkten Antworten sind durch
+- Scheitert ein Schreiben (etwa ClickHouse ohne Speicher), schickt er dieselben
+  Zeilen nach `verarbeiter.warten` noch einmal, bis es klappt; jeder Versuch
+  steht als Warnung im Log und in
+  `fahrtenschreiber_verarbeitet_fehler_gesamt{art="schreiben"}`. Bis 0.14 begann
+  die Quelle dann neu beim gesicherten Stand und schrieb, was vor dem Fehler
+  schon geschrieben war, ein zweites Mal (#98).
+- Die Parser schreiben nur, was sich geändert hat. Ihr Wissen darüber sichert
+  der Verarbeiter je Quelle alle `verarbeiter.gedaechtnis_abstand` (Vorgabe 30
+  min) in `verarbeiter.gedaechtnis_pfad` (Vorgabe leer: aus; zweiter Stapel
+  `/gedaechtnis`, auf der VM `/daten/oepnv/zweit/verarbeiter`). Nach einem
+  Neustart liest er die Sicherung und spielt die Antworten von ihr bis zum
+  gesicherten Stand ohne Schreiben nach; danach schreibt er genau, was er ohne
+  Neustart geschrieben hätte. Größte Sicherung ist `delfi_original_rt` mit rund
+  12 Millionen Halten: 260 MiB, 9 s zum Sichern, 13 s zum Laden. Eine Sicherung,
+  die hinter dem Stand liegt (nach `neuaufbau`), gilt nicht.
+- Ohne Ordner oder ohne passende Sicherung wärmt er die Änderungserkennung mit
+  der letzten Antwort jedes Stroms aus dem Tag des Stands auf. Was darin fehlt
+  (Fahrten, die gerade nicht im Feed standen, Stationen, die einmal am Tag
+  kommen), schreibt er dann noch einmal, in Tabellen mit Endstand mit neuer
+  Abrufzeit (#99). Die gemerkten Antworten sind durch
   `verarbeiter.aufwaermen_puffer` begrenzt (Vorgabe 128 MiB); darüber spielt er
   sie sofort ein.
 - Speicher: `FS_VERARBEITER_SPEICHER` (Vorgabe 3g) und `FS_VERARBEITER_GOMEMLIMIT`

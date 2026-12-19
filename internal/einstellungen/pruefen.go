@@ -228,6 +228,10 @@ func (e Einstellungen) Pruefe() error {
 		p.melde("verarbeiter.zeitzone = %q ist keine bekannte Zeitzone. IANA-Namen verwenden, etwa Europe/Berlin.", v.Zeitzone)
 	}
 	p.adresse("verarbeiter.adresse", v.Adresse)
+	if v.GedaechtnisPfad != "" && !strings.HasPrefix(v.GedaechtnisPfad, "/") {
+		p.melde("verarbeiter.gedaechtnis_pfad = %q ist kein absoluter Pfad. Ein beschreibbares Verzeichnis wie \"/gedaechtnis\" eintragen oder leer lassen (aus).", v.GedaechtnisPfad)
+	}
+	p.dauer("verarbeiter.gedaechtnis_abstand", v.GedaechtnisAbstand, time.Minute, 6*time.Hour)
 
 	ed := e.Editor
 	p.dauer("editor.schreibtakt", ed.Schreibtakt, time.Minute, 24*time.Hour)
