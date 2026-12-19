@@ -1973,23 +1973,34 @@ zweiten Stapels muss dafür im Netz des laufenden Stapels erreichbar sein).
 ### Vergleich
 
 `vergleich.sh <Tag>` vergleicht einen UTC-Tag in drei Teilen und gibt je Teil „gleich / verschieden“ aus, darunter
-jede Abweichung; Einzelheiten liegen in `/opt/oepnv-zweit/vergleich/<Tag>/`.
+jede Abweichung. Alles steht in `/opt/oepnv-zweit/vergleich/<Tag>/zusammenfassung.tsv` (Teil, was, Quelle, live,
+zweit, Ergebnis, Hinweis); ein Lauf über einzelne Teile oder Tabellen ersetzt dort nur deren Zeilen. Einzelheiten je
+Tabelle (`t-<tabelle>.*`) und Anfrage (`a-<nr>.json`) liegen daneben.
 
 - Tabellen: Zeilen und Prüfsumme je Tabelle und Quelle über die Spalten, die beide Seiten haben, ohne Einfügezeiten.
-  Änderungsprotokolle zählen die Zeilen aus den Abrufen des Tages, Tabellen mit Endstand den Stand je Schlüssel am
-  Tagesende (`argMax` nach `abgerufen`, unabhängig vom Zusammenführen), die Fakten den Tag nach `FINAL`, GTFS jede
-  Version, die der zweite Stapel kennt. Nicht verglichen: `verarbeitung_stand`, `nutzung`, `reise_*`,
-  `gtfs_fahrtinhalt` (über den Inhalts-Hash in `gtfs_fahrt` erfasst).
+  Änderungsprotokolle zählen die Zeilen aus den Abrufen des Tages, die großen (`echtzeit_aenderung`, `iris_aenderung`,
+  `gbfs_fahrzeug`, `gbfs_station_status`) je Stunde; der Hinweis nennt doppelte Zeilen je Seite und, für abweichende
+  Stunden, die Zeilen, die nur eine Seite hat. Tabellen mit Endstand vergleichen den Stand je Schlüssel am Tagesende
+  (`argMax` nach der Versionsspalte, unabhängig vom Zusammenführen), in Scheiben nach dem Hash des Schlüssels; eine
+  neu gestempelte Zeile mit gleichen Werten zählt nicht als Abweichung. Ebenso `ankunft` (16 Scheiben) und die
+  GTFS-Tabellen (je Version, die der zweite Stapel kennt; `gtfs_fahrt` und `gtfs_verlaufpunkt` in 16 Scheiben).
+  Die Fakten (`ankunft*`) gelten erst als fertig, wenn `ankunft_lauf` den Tag auf beiden Seiten abgeschlossen hat
+  (etwa zwei Tage danach); vorher steht „vorläufig“ im Hinweis. Nicht verglichen: `verarbeitung_stand`, `nutzung`,
+  `reise_*`, `gtfs_fahrtinhalt` (über den Inhalts-Hash in `gtfs_fahrt` erfasst).
 - Anfragen: die Antworten beider Auskünfte auf die Anfragen in `vergleich-anfragen.txt`, auf den Tag festgelegt;
   JSON sortiert und ohne Laufzeitfelder (`millisekunden`, `alter_s` und ähnliche), Listen ohne feste Reihenfolge
-  (GeoJSON-Objekte, `wacklig`, #27) sortiert, Text wie CSV Zeile für Zeile.
+  (GeoJSON-Objekte, `wacklig`, #27, `anlagen`, das ältere Stände bei gleich beschriebenen Aufzügen in wechselnder Reihenfolge liefern) sortiert, Text wie CSV Zeile für Zeile.
 - GTFS-Versionen: Der zweite Stapel vergibt für denselben Abruf eine andere Version, wenn er ein schon nachts neu
   abgelegtes ZIP liest (#39). Der Vergleich ordnet Versionen über Quelle, Strom und Abrufzeit zu und übersetzt
   `version` und `fahrplan` des zweiten Stapels in die Werte des laufenden.
 - Roh: Antworten der selbst abgerufenen Quellen in beiden Rohspeichern; gleich heißt höchstens 2 % Unterschied.
 
-Lesende Abfragen an die laufende ClickHouse mit `readonly`, `max_threads` 2 und 2 GB Speicher, nacheinander.
-`VERGLEICH_TABELLEN="ankunft iris_plan"` beschränkt den Teil Tabellen. `VERGLEICH_STOERUNG=1` verändert jede dritte Anfrage an den zweiten Stapel und muss „verschieden“ melden. Ein Tag zählt
+Lesende Abfragen an die laufende ClickHouse mit `readonly`, `max_threads` 2 und 2 GB Speicher, eine nach der anderen,
+große Tabellen in Scheiben. Scheitert eine Abfrage am Speicher (Code 241) oder an der Verbindung, kommt sie nach einer
+Pause noch einmal (`VERGLEICH_VERSUCHE`, Vorgabe 5; `VERGLEICH_PAUSE`, Vorgabe 30 s, wächst je Versuch); jeder Versuch
+liest die Abfrage neu aus ihrer Datei. `VERGLEICH_TABELLEN="ankunft iris_plan"` beschränkt den Teil Tabellen,
+`VERGLEICH_ZEILEN=0` lässt die Suche nach Zeilen einer Seite weg. `VERGLEICH_STOERUNG=1` verändert jede dritte
+Anfrage an den zweiten Stapel und muss „verschieden“ melden. Ein Tag zählt
 für den Vergleich nur, wenn der Stand des zweiten Stapels an ihm gleich blieb (`ausrollen.log`) und beide Verarbeiter
 ihn ganz verarbeitet haben.
 

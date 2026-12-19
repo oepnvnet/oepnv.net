@@ -202,7 +202,10 @@ func (d *Dienst) AnlagenIm(ctx context.Context, f Musterfrage) (*Anlagen, error)
 		if x.Typ != y.Typ {
 			return x.Typ < y.Typ
 		}
-		return x.Beschreibung < y.Beschreibung
+		if x.Beschreibung != y.Beschreibung {
+			return x.Beschreibung < y.Beschreibung
+		}
+		return x.ID < y.ID // zwei gleich beschriebene Aufzüge (Berlin Hbf) tauschten sonst die Plätze
 	})
 	antwort.Gefunden = len(stamm) > 0
 	antwort.Hinweis = fmt.Sprintf("Gerechnet aus den Statuswechseln bis %s Uhr.", ende.In(mustZone(d.e.Zeitzone)).Format("02.01. 15:04"))
