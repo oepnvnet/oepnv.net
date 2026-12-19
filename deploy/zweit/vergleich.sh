@@ -172,7 +172,7 @@ vergleiche_scheiben() {
     <(awk -F'\t' '{ print $1 "|" $2 "\t" $3 "\t" $4 "\t" $5 }' "$stamm.live" | LC_ALL=C sort) \
     <(awk -F'\t' '{ print $1 "|" $2 "\t" $3 "\t" $4 "\t" $5 }' "$stamm.zweit" | LC_ALL=C sort) > "$stamm.paare"
   awk -F'\t' -v t="$name" -v h="$hinweis" -v nur="${stamm}.nur" 'BEGIN { OFS = "\t"
-      while ((getline z < nur) > 0) { split(z, f, "\t"); nl[f[1]] += f[2]; nz[f[1]] += f[3]; na[f[1]] += f[4]; gesucht[f[1]] = 1 } }
+      while ((getline zeile < nur) > 0) { split(zeile, f, "\t"); nl[f[1]] += f[2]; nz[f[1]] += f[3]; na[f[1]] += f[4]; gesucht[f[1]] = 1 } }
     { split($1, k, "|"); q = k[1]; if (!(q in l)) { l[q] = 0; z[q] = 0; dl[q] = 0; dz[q] = 0; anders[q] = 0 }
       l[q] += ($2 == "-") ? 0 : $2; z[q] += ($5 == "-") ? 0 : $5; dl[q] += ($4 == "-") ? 0 : $4; dz[q] += ($7 == "-") ? 0 : $7
       if ($2 != $5 || $3 != $6) anders[q]++ }
@@ -201,10 +201,12 @@ einzeln() {
 # Endständen Schlüssel und Hash) beider Seiten holen und zählen, was nur links, nur rechts oder bei gleichem Schlüssel
 # anders ist. Ergebnis je Quelle in <stamm>.nur (quelle, nur live, nur zweit, anders).
 nur_eine_seite() {
-  local stamm=$1 q=$2 ausdruck=$3 n=$4 quelle scheibe bed d
+  local stamm=$1 q=$2 ausdruck=$3 n=$4 zeile quelle scheibe bed d
   : > "$stamm.nur"
   [ "$VERGLEICH_ZEILEN" = 1 ] || return 0
-  while IFS=$'\t' read -r quelle scheibe; do
+  while IFS= read -r zeile; do
+    # nicht mit IFS=Tab lesen: ein leerer Quellenname am Anfang ginge verloren
+    quelle=${zeile%%$'\t'*}; scheibe=${zeile#*$'\t'}
     if [ "$n" = 1 ]; then bed=1; else bed="$ausdruck = $scheibe"; fi
     d="$stamm.z-$scheibe-${quelle//[^A-Za-z0-9_]/_}"
     beide "$d" "$(printf '%s' "${q//__SCHEIBE__/$bed}" | sed "s/__QUELLE__/'$quelle'/")" || return 1
@@ -443,7 +445,7 @@ if awk -F'\t' '$6 != "gleich" { f = 1 } END { exit !f }' "$zusammenfassung"; the
   awk -F'\t' 'BEGIN{OFS="  "} $6 != "gleich" { print $1, $2, $3, $4, $5, $7 }' "$zusammenfassung"
   abweichung=1
 fi
-if awk -F'\t' '$7 ~ /doppelt|vorläufig/ { f = 1 } END { exit !f }' "$zusammenfassung"; then
+if awk -F'\t' '$7 ~ /doppelt|vorläufig/ && $6 == "gleich" { f = 1 } END { exit !f }' "$zusammenfassung"; then
   echo
   echo "Hinweise (doppelte Zeilen, vorläufige Fakten):"
   awk -F'\t' 'BEGIN{OFS="  "} $7 ~ /doppelt|vorläufig/ && $6 == "gleich" { print $1, $2, $3, $7 }' "$zusammenfassung"

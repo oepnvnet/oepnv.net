@@ -1902,7 +1902,7 @@ zuerst Dienste dieses Stapels). Alle Dienste laufen mit nur lesbarem Wurzeldatei
 
 | Dienst | CPU | Speicher | `GOMEMLIMIT` | Gemessen |
 |---|---|---|---|---|
-| clickhouse | 2 | 2 GiB (`max_server_memory_usage` 1,5 GiB, kleine Caches, 4 Hintergrundplätze) | | 0,5 bis 0,9 GiB; beim Aufholen bis 1,6 Kerne |
+| clickhouse | 2 | 5 GiB (`max_server_memory_usage` 4 GiB, je Abfrage 1,5 GB, kleine Caches, 4 Hintergrundplätze) | | 0,5 bis 0,9 GiB; beim Aufholen bis 1,6 Kerne |
 | sammler | 0,5 | 1,5 GiB | 1200 MiB | rund 20 MiB, beim täglichen Abruf der NeTEx-Datei kurz 1,1 GiB |
 | verarbeiter | 2 | 3 GiB | 2400 MiB | rund 1 GiB und unter 5 % CPU; beim Aufholen (4 GiB, 3 bis 4 Kerne) 3 bis 3,5 GiB |
 | auskunft | 2 | 4 GiB | 3200 MiB | 3,1 bis 3,4 GiB mit vier Tagen im Speicher; Fahrplan in 30 s geladen |
@@ -1910,6 +1910,28 @@ zuerst Dienste dieses Stapels). Alle Dienste laufen mit nur lesbarem Wurzeldatei
 Die Werte stehen als Vorgaben in `compose.yml` und lassen sich über die Umgebung ändern
 (`ZWEIT_<DIENST>_CPUS`, `_SPEICHER`, `_GOMEMLIMIT`). Gebaut wird in einem eigenen BuildKit (`oepnv-zweit-bau`) mit
 2 Kernen und 3 GiB, der nach dem Bauen ruht.
+
+**Speicher von ClickHouse (#97).** ClickHouse prüft jede Zuteilung auch gegen „current RSS“: alle 100 ms der
+gemessene Speicher, dazwischen plus jede Zuteilung. Mit `memory_worker_use_cgroup` aus misst es jemallocs
+`stats.resident`, das freigegebene, noch nicht zurückgegebene Seiten mitzählt; eine neue Zuteilung aus diesen Seiten
+zählt dann doppelt. Am 18.12.2026 wies ClickHouse so 449 Einfügen ab, bei 0,47 GiB in Gebrauch und „current RSS“ 1,5
+bis 1,7 GiB. Ab wann ClickHouse freie Seiten zurückgibt, ist ein Anteil von `max_server_memory_usage`; eine höhere
+Grenze allein ließ den Zähler deshalb mitwachsen. `deploy/zweit/clickhouse/server.xml` misst darum über die cgroup
+(ClickHouse 25.8 liest dort anon, sock und Kernel aus `memory.stat`, ohne Dateicache) und gibt freie Seiten ab 5 % der
+Grenze zurück; `abfragen.xml` begrenzt jede Abfrage auf 1,5 GB und lässt Gruppieren und Sortieren ab 1 GB auf die
+Platte ausweichen. Der laufende Stapel umgeht dasselbe mit `max_server_memory_usage_to_ram_ratio` 2
+(`deploy/clickhouse/speicher.xml`): seine Grenze liegt beim Doppelten des Speichers der VM, es gilt nur die cgroup.
+
+Probe in einer Sandbox (ClickHouse 25.8.33 mit diesen Dateien, sechs Schreiber und drei große Leser, je 10 Minuten),
+abgewiesene Abfragen, davon nur wegen „current RSS“:
+
+| Einstellung | abgewiesen | nur wegen RSS |
+|---|---|---|
+| wie am 18.12. (2 GiB, Grenze 1,5 GiB) | 37 | 37 |
+| cgroup und Rückgabe ab 5 %, sonst gleich | 14 | 1 |
+| jetzt (5 GiB, Grenze 4 GiB, je Abfrage 1,5 GB) | 0 | 0 |
+
+Die letzte Zeile lief mit 3,4 GiB Grenze, weil die Sandbox nur 3,9 GB Speicher hat (ClickHouse nimmt höchstens 90 % davon).
 
 ### Einrichten, ausrollen, zurück
 

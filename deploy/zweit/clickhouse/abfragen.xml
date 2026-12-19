@@ -1,0 +1,13 @@
+<!-- Grenzen je Abfrage im zweiten Stapel (Profil default, nach profil.xml). Die größte Abfrage des 18.12.2026 brauchte
+     0,72 GiB (Verdichten der Fakten), die tägliche GTFS-Abfrage des laufenden Stapels 1,02 GiB. Eine einzelne Abfrage
+     darf 1,5 GB belegen; Gruppieren und Sortieren weichen ab 1 GB auf die Platte aus, statt abzubrechen. So bleibt neben
+     einer großen Abfrage Platz für das laufende Einfügen des Verarbeiters. -->
+<clickhouse>
+    <profiles>
+        <default>
+            <max_memory_usage>1500000000</max_memory_usage>
+            <max_bytes_before_external_group_by>1000000000</max_bytes_before_external_group_by>
+            <max_bytes_before_external_sort>1000000000</max_bytes_before_external_sort>
+        </default>
+    </profiles>
+</clickhouse>

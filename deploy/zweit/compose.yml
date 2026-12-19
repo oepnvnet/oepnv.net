@@ -37,6 +37,7 @@ services:
       - ./clickhouse/benutzer.xml:/etc/clickhouse-server/users.d/zweit.xml:ro
       - ../clickhouse/protokolle.xml:/etc/clickhouse-server/config.d/protokolle.xml:ro
       - ../clickhouse/profil.xml:/etc/clickhouse-server/users.d/profil.xml:ro
+      - ./clickhouse/abfragen.xml:/etc/clickhouse-server/users.d/zweit-abfragen.xml:ro
     read_only: true
     tmpfs:
       - /tmp:size=256m,mode=1777
@@ -54,7 +55,7 @@ services:
       timeout: 5s
       retries: 30
     cpus: ${ZWEIT_CLICKHOUSE_CPUS:-2}
-    mem_limit: ${ZWEIT_CLICKHOUSE_SPEICHER:-2g}
+    mem_limit: ${ZWEIT_CLICKHOUSE_SPEICHER:-5g} # 4 GiB für ClickHouse (server.xml), der Rest für Dateicache
     cpu_shares: 256
     oom_score_adj: 500
     networks: [zweit]
