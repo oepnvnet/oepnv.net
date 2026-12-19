@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.5 (19.12.2026)
+
 - Zweiter Stapel: ClickHouse bricht kein Einfügen mehr ab, weil `system.metric_log` breite Teile zusammenführen will
   (#97). Ein solcher Merge zählte rund 3,7 GiB Schreibpuffer für 1.435 Spalten, scheiterte an der Grenze und begann
   sofort neu; das war die Ursache der Abweisungen seit dem 18.12. `deploy/zweit/clickhouse/systemprotokolle.xml` hält
