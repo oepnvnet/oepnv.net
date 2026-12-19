@@ -1204,9 +1204,13 @@ pünktlich, ab 11:01 Halte 0 bis 22 mit +19 bis +26 Minuten), die S-Bahn Berlin 
 Runde unter derselben Fahrt) und spät nachgeschickte Abrufe nach dem Ende einer Fahrt. `Zeitleiste.Lage` liest die
 Abrufe einer Fahrt der Reihe nach. Meldet ein Abruf einen Halt vor dem zuletzt passierten mehr als 5 Minuten nach
 dessen Zeit, gehören er und alle späteren Abrufe dieser Fahrt zu einem anderen Lauf und zählen nicht. Als passiert
-gilt ein Halt, wenn seine gemeldete Zeit beim Abruf mindestens 5 Minuten zurücklag; die S-Bahn Berlin meldet
-Prognosen, die bis zu vier Minuten zurückliegen, während der Zug noch fährt (Grenzen `vorbeiNach`, `fremdAb` in
-`zeitleiste.go`). Das gilt für Fakten, Tafel, Karte und Reise, auch für Tage aus den Tagesdateien.
+gilt ein Halt, wenn seine gemeldete Zeit beim Abruf mindestens 5 Minuten zurücklag und der nächste Abruf der Fahrt
+ihn bestätigt: Er nennt den Halt nicht oder mit einer Zeit, die höchstens 5 Minuten abweicht. Die S-Bahn Berlin
+meldet Prognosen, die bis zu vier Minuten zurückliegen, während der Zug noch fährt (Grenzen `vorbeiNach`, `fremdAb`
+in `zeitleiste.go`). Der DELFI-Feed wechselt bei manchen Fahrten zwischen einem frischen und einem veralteten Stand
+(18.12.2026, RE1 26857 in Köln Hbf: ab 07:29, drei Minuten später wieder die alte Prognose 07:16, dann 07:30); ohne
+die Bestätigung galt der Halt mit der alten Zeit als passiert und die echte Verspätung danach als anderer Lauf (#100).
+Das gilt für Fakten, Tafel, Karte und Reise, auch für Tage aus den Tagesdateien.
 
 Gemessen auf der Aufnahme (alle Fahrten mit Echtzeit, Ankunft höchstens 5 Minuten nach Soll): SWU Ulm am 14.12.
 37,2 → 78,7 %, am 13.12. 34,7 → 88,0 %; ganz Deutschland 91,1 → 91,8 % bzw. 95,6 → 96,1 %; S-Bahn Berlin 89,0 →
@@ -1214,6 +1218,13 @@ Gemessen auf der Aufnahme (alle Fahrten mit Echtzeit, Ankunft höchstens 5 Minut
 unklar (S8 am 14.12., 22:47: der Feed nannte erst Halt 15 pünktlich, dann Halt 14 elf Minuten später). Tafel und
 Kartenlage brauchen gleich lang wie vorher. Fakten schon geschriebener Tage ändern sich erst mit `fakten-neu` (siehe
 „Erkunden“); auf dem zweiten Stapel entsteht die Geschichte beim Neuaufbau ohnehin neu.
+
+Die Bestätigung (Dezember 2026) gemessen auf der Aufnahme vom 14. und 15.12., jeder Halt mit eigener Echtzeit,
+höchstens 5 Minuten nach Soll, vorher → nachher (ohne Regel): SWU Ulm 73,4 → 72,1 % (28,7 %) und 77,3 → 75,3 %
+(30,3 %), S-Bahn Berlin 87,8 → 87,1 % (79,4 %) und 87,0 → 86,7 % (79,1 %), ganz Deutschland 89,3 → 89,2 % (88,3 %). Am
+14.12. verwirft die Regel bei 1.131 Fahrten weniger und bei 308 früher als vorher. In den angesehenen Stichproben der
+ersten Gruppe wechselte der Feed zwischen zwei Ständen wie beim RE1; was die Regel jetzt durchlässt, sind vor allem
+SWU-Fahrten, deren alter Lauf nur einen Abruf nach dem letzten passierten Halt hatte.
 
 **IRIS als letzte Quelle (seit 09.10.2026).** Die Quelle `auskunft.iris_echtzeit` (Vorgabe `iris`) steht
 zuletzt in `echtzeit_vorrang` und füllt Fahrten ohne GTFS-RT, vor allem den Fernverkehr der DB: Ist-Zeiten und
@@ -1742,7 +1753,7 @@ Dimensionen der Frage; alle Dimensionen stehen dort als aufklappbare Ebenen. Des
 | Bundesland | aus der Koordinate der Station und den Landesgrenzen des BKG (VG2500, `editor.grenzen_url`) |
 | Kreis, Gemeinde | aus der Koordinate und den Gemeindegrenzen des BKG (VG250, `editor.gemeinden_url`, rund 40 MB), Kreisnamen aus VG1000 (`editor.kreise_url`); Spalten `landkreis`, `gemeinde`, `ags` (achtstelliger Gemeindeschlüssel). Abruf bei jedem Start der Auskunft im Hintergrund, bis zu `editor.grenzen_versuche` Mal; Log „Gemeinden geladen“ |
 | Tagesart, Feiertag, Ferien | je Halt aus dem Land des Gemeindeschlüssels und der OpenHolidays API (`editor.feiertage_url`, `editor.ferien_url`, je Jahr ein Abruf, im Speicher der Auskunft); Stufen Werktag Schulzeit, Werktag Schulferien, Samstag, Sonntag, Feiertag, ohne Kalender (Ausland). Feiertage nur für Teile eines Landes (etwa Augsburger Friedensfest) zählen nicht. Fehlt der Kalender, bleibt die Spalte leer und der Log meldet „Feiertage und Ferien nicht geladen“ |
-| Wetterwarnung | je Halt die ernsteste DWD-Warnung für die Gemeinde zur Soll-Zeit (Warnzelle „8“ + Gemeindeschlüssel) aus `dwd_warnung` (`editor.wetter_quellen`, `wetter_dringlichkeit`, `wetter_vorlauf`); Spalten `wetter` (CAP-Schwere Minor bis Extreme, „keine“, leer = nicht erfasst) und `wetter_ereignis`. Ein Update oder Cancel beendet die Warnung, auf die es sich bezieht |
+| Wetterwarnung | je Halt die ernsteste DWD-Warnung für die Gemeinde zur Soll-Zeit (Warnzelle „8“ + Gemeindeschlüssel) aus `dwd_warnung` (`editor.wetter_quellen`, `wetter_dringlichkeit`, `wetter_vorlauf`); Spalten `wetter` (CAP-Schwere Minor bis Extreme, „keine“, leer = nicht erfasst) und `wetter_ereignis`. Ein Update oder Cancel beendet die Warnung, auf die es sich bezieht. Bei gleicher Schwere gilt die Warnung, die früher begann, dann das Ereignis im Alphabet |
 
 - Klassen: `editor.verspaetungsklassen` (Obergrenzen in Minuten, Vorgabe 2, 5, 10, 15, 30, 60) und
   `editor.vorlaufklassen` (Vorgabe 5, 15, 30, 60, 120). Die Obergrenze gehört zur Klasse, wie bei der Toleranz.

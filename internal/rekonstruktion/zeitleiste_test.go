@@ -1,6 +1,10 @@
 package rekonstruktion
 
 import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -92,5 +96,113 @@ func TestLageOhneFremdenLauf(t *testing.T) {
 	z.Lage(p, 0, basis, Ist, &l)
 	if l.An[2] == zeit(p, 8, 41) {
 		t.Fatal("Gegenprobe: ohne die Regel müsste der fremde Lauf C verschieben")
+	}
+}
+
+// Echtzeit zweier Züge vom 18.12.2026 aus echtzeit_aenderung (delfi_original_rt): Abrufzeit, stop_sequence, Ankunft,
+// Abfahrt (UTC, „-“ ohne Angabe), Halt-Status. Der Feed wechselt zwischen einem frischen und einem veralteten Stand.
+// Beide Züge waren nur verspätet; die Regel gegen einen anderen Lauf darf nichts verwerfen (#100).
+func TestLageVerspaeteterZugBleibt(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Berlin")
+	tag := DatumAus(time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC))
+	basis := tag.Basis(zone)
+	utc := func(s string) int64 {
+		if s == "-" {
+			return 0
+		}
+		if len(s) == 5 {
+			s += ":00"
+		}
+		u, err := time.Parse("15:04:05", s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return time.Date(2026, 12, 18, u.Hour(), u.Minute(), u.Second(), 0, time.UTC).Unix()
+	}
+	for _, f := range []struct {
+		name           string
+		sollAn, sollAb []string // je stop_sequence ab 0
+		zeilen         string
+		pruefe         func(l *Lage) string
+	}{
+		{name: "RE1 26857 (Fahrt 3522506391)",
+			sollAn: []string{"05:41", "05:45", "05:50", "05:59", "06:01", "06:07", "06:10", "06:16", "06:28", "06:46", "06:51", "06:58"},
+			sollAb: []string{"05:41", "05:45", "05:50", "05:59", "06:02", "06:07", "06:10", "06:17", "06:28", "06:46", "06:56", "06:58"},
+			zeilen: `05:14:03 0 - 05:41 0 | 05:40:03 0 - - 2 | 05:45:03 0 - 05:41 0 | 05:50:03 0 - 05:44 0 | 05:50:03 10 - 06:56 0
+				05:53:03 0 - 05:45 0 | 05:53:03 10 - 06:57 0 | 05:55:03 0 - 05:41 0 | 05:55:03 1 05:49 05:50 0 | 05:55:03 10 - 06:58 0
+				06:00:03 2 05:54 - 0 | 06:00:03 10 - 06:57 0 | 06:03:03 3 06:02 - 0 | 06:03:03 10 - 06:56 0 | 06:05:03 3 06:01 - 0
+				06:08:03 3 06:02 - 0 | 06:10:03 10 - 06:57 0 | 06:15:03 4 06:06 06:06 0 | 06:20:03 5 - 06:14 0 | 06:20:03 10 - 07:00 0
+				06:25:03 5 - 06:18 0 | 06:25:03 10 - 07:04 0 | 06:30:03 5 - 06:20 0 | 06:30:03 6 06:25 - 0 | 06:30:03 10 - 07:08 0
+				06:35:03 6 06:26 - 0 | 06:35:03 7 06:33 - 0 | 06:35:03 10 - 07:10 0 | 06:40:03 7 06:33 06:33 0 | 06:40:03 8 06:45 - 0
+				06:50:03 8 06:50 - 0 | 06:50:03 10 - 07:15 0 | 07:00:03 8 06:51 - 0 | 07:00:03 10 - 07:16 0 | 07:05:03 9 07:08 - 0
+				07:05:03 10 - 07:15 0 | 07:10:03 9 07:11 - 0 | 07:10:03 10 - 07:18 0 | 07:15:03 9 07:16 - 0 | 07:15:03 10 - 07:23 0
+				07:20:04 10 - 07:16 0 | 07:23:03 9 07:22 - 0 | 07:23:03 10 - 07:29 0 | 07:25:04 10 - 07:16 0 | 07:28:03 9 07:23 - 0
+				07:28:03 10 - 07:30 0 | 07:30:03 9 07:24 - 0 | 07:30:03 10 - 07:31 0 | 07:33:04 10 - 07:16 0 | 07:38:03 10 07:31 07:33 0
+				07:40:03 10 07:34 07:36 0 | 07:45:04 10 - 07:16 0 | 07:55:03 10 07:34 07:36 0 | 07:55:03 11 07:40 - 0 | 07:57:04 10 - 07:16 0`,
+			// Ankunft in Köln Hbf, wie der laufende Stapel sie ohne die Regel hat
+			pruefe: func(l *Lage) string {
+				if l.An[10] != utc("07:34") {
+					return "Köln Hbf an " + time.Unix(l.An[10], 0).UTC().Format("15:04") + ", erwartet 07:34"
+				}
+				return ""
+			}},
+		{name: "S12 32226 (Fahrt 3522449954)",
+			sollAn: []string{"06:29", "06:33", "06:35", "06:37", "06:40", "06:44", "06:48", "06:50", "06:53", "06:56", "07:00", "07:02", "07:04", "07:07", "07:10", "07:18", "07:20", "07:23", "07:26", "07:28"},
+			sollAb: []string{"06:29", "06:33", "06:35", "06:37", "06:41", "06:44", "06:48", "06:51", "06:53", "06:56", "07:00", "07:02", "07:04", "07:07", "07:10", "07:18", "07:20", "07:23", "07:26", "07:28"},
+			zeilen: `04:34:02 0 - 06:29 0 | 05:40:03 0 - - 2 | 05:45:03 0 - 06:29 0 | 05:55:03 0 - - 2 | 06:00:03 0 - 06:29 0
+				06:05:03 7 06:52 - 0 | 06:15:03 2 - 06:36 0 | 06:15:03 3 06:37 06:38 0 | 06:15:03 4 06:40 - 0 | 06:50:03 0 - 06:34 0
+				06:50:03 1 - 06:37 0 | 06:50:03 2 - 06:40 0 | 06:50:03 3 06:41 06:42 0 | 06:50:03 4 - 06:45 0 | 07:00:03 0 - 06:45 0
+				07:00:03 1 - 06:48 0 | 07:00:03 2 - 06:51 0 | 07:00:03 3 06:52 - 0 | 07:00:03 4 - - 2 | 07:05:03 8 - - 2
+				07:20:04 4 - 06:55 0 | 07:20:04 6 - 07:03 0 | 07:20:04 7 - 07:07 0 | 07:20:04 9 07:11 07:12 0 | 07:20:04 10 - 07:15 0
+				07:20:04 11 - 07:18 0 | 07:20:04 12 07:19 07:20 0 | 07:20:04 13 07:22 - 0 | 07:20:04 14 - 07:26 0 | 07:20:04 15 - 07:31 0
+				07:20:04 16 - 07:34 0 | 07:20:04 19 07:41 - 0 | 07:23:03 4 - - 2 | 07:23:03 7 06:52 - 0 | 07:25:04 4 - 06:55 0
+				07:25:04 7 - 07:07 0 | 07:28:03 4 - - 2 | 07:28:03 7 06:52 - 0 | 07:33:04 4 - 06:55 0 | 07:33:04 7 - 07:07 0
+				07:33:04 13 - 07:23 0 | 07:33:04 14 - 07:27 0 | 07:33:04 15 - 07:32 0 | 07:33:04 16 - 07:35 0 | 07:38:03 4 - - 2
+				07:38:03 7 06:52 - 0 | 07:45:04 4 - 06:55 0 | 07:45:04 7 - 07:07 0 | 07:55:03 4 - - 2 | 07:55:03 7 06:52 - 0
+				07:57:04 4 - 06:55 0 | 07:57:04 7 - 07:07 0`,
+			// ab 07:00 hielt die Regel alles für einen anderen Lauf und blieb bei der Verspätung von 06:50
+			pruefe: func(l *Lage) string {
+				if l.Ab[16] != utc("07:35") {
+					return "Halt 16 ab " + time.Unix(l.Ab[16], 0).UTC().Format("15:04") + ", erwartet 07:35"
+				}
+				return ""
+			}},
+	} {
+		t.Run(f.name, func(t *testing.T) {
+			p := &Fahrplan{Quelle: "delfi_gtfs", Version: "test", Zone: zone}
+			halte := make([]int32, len(f.sollAn))
+			seq := make([]uint32, len(f.sollAn))
+			an, ab := make([]int32, len(f.sollAn)), make([]int32, len(f.sollAn))
+			for i := range f.sollAn {
+				p.Halte = append(p.Halte, Halt{ID: fmt.Sprint(i), Station: -1})
+				halte[i], seq[i] = int32(i), uint32(i)
+				an[i], ab[i] = int32(utc(f.sollAn[i])-basis), int32(utc(f.sollAb[i])-basis)
+			}
+			p.Linien = []Linie{{ID: "L", Name: f.name, Typ: 2}}
+			p.Kalender = []Kalender{{ID: "immer", Tage: 0x7f, Von: tag - 1, Bis: tag + 1}}
+			p.FuegeFahrt(Fahrt{ID: "F", Linie: 0, Kalender: 0}, halte, seq, an, ab)
+			p.Indexe([]uint64{1})
+			z := NeueZeitleiste(tag)
+			for _, zeile := range strings.FieldsFunc(f.zeilen, func(r rune) bool { return r == '|' || r == '\n' }) {
+				w := strings.Fields(zeile)
+				if len(w) == 0 {
+					continue
+				}
+				s, _ := strconv.ParseUint(w[1], 10, 32)
+				st, _ := strconv.ParseUint(w[4], 10, 8)
+				z.Fuege(p, "rt", 0, []uint32{uint32(s)}, []uint32{uint32(utc(w[0]))}, []int64{utc(w[2])}, []int64{utc(w[3])}, []uint8{uint8(st)}, []uint8{0})
+			}
+			var mit, ohne Lage
+			z.Lage(p, 0, basis, Ist, &mit)
+			fremdeLaeufeErlaubt = true
+			z.Lage(p, 0, basis, Ist, &ohne)
+			fremdeLaeufeErlaubt = false
+			if !slices.Equal(mit.An, ohne.An) || !slices.Equal(mit.Ab, ohne.Ab) {
+				t.Fatalf("Regel verwirft Echtzeit:\nmit  %v\nohne %v", mit.An, ohne.An)
+			}
+			if m := f.pruefe(&mit); m != "" {
+				t.Fatal(m)
+			}
+		})
 	}
 }

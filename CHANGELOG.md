@@ -5,6 +5,13 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Echtzeit verspäteter Züge bleibt, wenn der DELFI-Feed kurz eine alte Prognose wiederholt. Ein Halt gilt erst als
+  passiert, wenn der nächste Abruf der Fahrt ihn bestätigt; vorher hielt die Regel gegen einen anderen Lauf (0.5.4)
+  etwa den RE1 26857 am 18.12. für einen anderen Lauf und zeigte Köln Hbf mit +36 statt +43 Minuten (#100).
+  `auskunft.reise_zeiten_stand` 4 → 5; geschriebene Fakten ändern sich mit `fakten-neu`.
+- Zwei Wetterwarnungen gleicher Schwere: `wetter_ereignis` nennt die, die früher begann, dann die im Alphabet erste,
+  statt der, die ClickHouse zuerst liefert (#101).
+
 ## 0.14.1 (19.12.2026)
 
 - Zweiter Stapel: Die Auskunft liest ihre Streckendateien aus dem eigenen Ordner `/daten/oepnv/zweit/gleise/` statt aus
