@@ -45,3 +45,24 @@ func TestWetterlage(t *testing.T) {
 		t.Fatal("ohne Wetterlage leer")
 	}
 }
+
+// Zwei Warnungen gleicher Schwere: die Wahl hängt nicht von der Reihenfolge der Zeilen ab (#101).
+func TestWetterlageGleicheSchwere(t *testing.T) {
+	u := func(h int) *time.Time { x := time.Date(2026, 12, 18, h, 0, 0, 0, time.UTC); return &x }
+	nebel := Warnung{Kennung: "nebel", Gesendet: *u(2), Art: "Alert", Ereignis: "NEBEL", Schwere: "Minor", Beginn: u(3), Ende: u(10), Warnzellen: []uint64{808111000}}
+	frost := Warnung{Kennung: "frost", Gesendet: *u(1), Art: "Alert", Ereignis: "FROST", Schwere: "Minor", Beginn: u(3), Ende: u(10), Warnzellen: []uint64{808111000}}
+	glaette := Warnung{Kennung: "glaette", Gesendet: *u(1), Art: "Alert", Ereignis: "GLÄTTE", Schwere: "Minor", Beginn: u(2), Ende: u(10), Warnzellen: []uint64{808111000}}
+	for _, f := range []struct {
+		ws       []Warnung
+		ereignis string
+	}{
+		{[]Warnung{nebel, frost}, "FROST"}, // gleicher Beginn: Ereignis im Alphabet
+		{[]Warnung{frost, nebel}, "FROST"},
+		{[]Warnung{nebel, frost, glaette}, "GLÄTTE"}, // früherer Beginn
+		{[]Warnung{glaette, frost, nebel}, "GLÄTTE"},
+	} {
+		if s, e := NeueWetterlage(f.ws).Bei("08111000", u(4).Unix()); s != "Minor" || e != f.ereignis {
+			t.Fatalf("%v: %q %q, erwartet Minor %q", f.ws, s, e, f.ereignis)
+		}
+	}
+}

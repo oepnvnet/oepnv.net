@@ -85,8 +85,21 @@ func NeueWetterlage(ws []Warnung) *Wetterlage {
 	return l
 }
 
+// vor meldet, ob a bei einer Gemeinde vor b steht: höhere Schwere, bei gleicher Schwere der frühere Beginn, dann
+// das Ereignis im Alphabet. So hängt die Wahl nicht von der Reihenfolge ab, in der ClickHouse die Zeilen liefert.
+func (a *wetterAbschnitt) vor(b *wetterAbschnitt) bool {
+	if a.stufe != b.stufe {
+		return a.stufe > b.stufe
+	}
+	if a.von != b.von {
+		return a.von < b.von
+	}
+	return a.ereignis < b.ereignis
+}
+
 // Bei liefert für eine Gemeinde (achtstelliger Schlüssel) zum Zeitpunkt t die ernsteste Warnung: Schwere und
-// Ereignis, „keine“ ohne Warnung. Ohne Gemeindeschlüssel oder ohne Wetterlage bleibt beides leer.
+// Ereignis, „keine“ ohne Warnung. Bei gleicher Schwere gilt die Warnung, die früher begann, dann das Ereignis im
+// Alphabet. Ohne Gemeindeschlüssel oder ohne Wetterlage bleibt beides leer.
 func (l *Wetterlage) Bei(ags string, t int64) (schwere, ereignis string) {
 	if l == nil || len(ags) != 8 {
 		return "", ""
@@ -97,7 +110,7 @@ func (l *Wetterlage) Bei(ags string, t int64) (schwere, ereignis string) {
 	}
 	var best *wetterAbschnitt
 	for i, a := range l.zellen[gemeindeZelle+n] {
-		if t >= a.von && t < a.bis && (best == nil || a.stufe > best.stufe) {
+		if t >= a.von && t < a.bis && (best == nil || a.vor(best)) {
 			best = &l.zellen[gemeindeZelle+n][i]
 		}
 	}
