@@ -1911,28 +1911,36 @@ Die Werte stehen als Vorgaben in `compose.yml` und lassen sich über die Umgebun
 (`ZWEIT_<DIENST>_CPUS`, `_SPEICHER`, `_GOMEMLIMIT`). Gebaut wird in einem eigenen BuildKit (`oepnv-zweit-bau`) mit
 2 Kernen und 3 GiB, der nach dem Bauen ruht.
 
-**Speicher von ClickHouse (#97).** ClickHouse prüft jede Zuteilung auch gegen „current RSS“: alle 100 ms der
-gemessene Speicher, dazwischen plus jede Zuteilung. Mit `memory_worker_use_cgroup` aus misst es jemallocs
-`stats.resident`, das freigegebene, noch nicht zurückgegebene Seiten mitzählt; eine neue Zuteilung aus diesen Seiten
-zählt dann doppelt. Am 18.12.2026 wies ClickHouse so 449 Einfügen ab, bei 0,47 GiB in Gebrauch und „current RSS“ 1,5
-bis 1,7 GiB. Ab wann ClickHouse freie Seiten zurückgibt, ist ein Anteil von `max_server_memory_usage`; eine höhere
-Grenze allein ließ den Zähler deshalb mitwachsen. `deploy/zweit/clickhouse/server.xml` misst darum über die cgroup
-(ClickHouse 25.8 liest dort anon, sock und Kernel aus `memory.stat`, ohne Dateicache) und gibt freie Seiten ab 5 % der
-Grenze zurück; `abfragen.xml` begrenzt jede Abfrage auf 1,5 GB und lässt Gruppieren und Sortieren ab 1 GB auf die
-Platte ausweichen. Der laufende Stapel umgeht dasselbe mit `max_server_memory_usage_to_ram_ratio` 2
-(`deploy/clickhouse/speicher.xml`): seine Grenze liegt beim Doppelten des Speichers der VM, es gilt nur die cgroup.
+**Speicher von ClickHouse (#97).** `system.metric_log` hat je Kennzahl eine Spalte (1.435 in 25.8). Sobald ein
+zusammengeführter Teil größer als `min_bytes_for_wide_part` (10 MiB) wird, schreibt ClickHouse ihn breit, mit einem
+eigenen Schreibpuffer je Spalte und Teilstrom: rund 3,7 GiB, fast nie beschrieben, aber gezählt. Im zweiten Stapel war
+das am 18.12.2026 um 09:16 UTC so weit (vorher brauchte ein solcher Merge rund 60 MiB). Der Merge scheiterte an jeder
+Grenze darunter, begann sofort neu, und jeder Versuch nahm einem laufenden Einfügen den Speicher: erst über „current
+RSS“ (jemallocs `stats.resident` zählt die unbeschriebenen Puffer mit; 449 Abweisungen am 18.12.), mit 4 GiB Grenze und
+Messung über die cgroup über die gezählte Summe („would use 4,00 GiB … OvercommitTracker decision: Query was selected
+to stop“, 19.12.). Der Prozess belegte dabei 1 bis 1,6 GiB. Der laufende Stapel hat dieselben Merges (gezählt bis
+6,5 GiB in einem Container von 3 GiB), aber keine wirksame Grenze: `max_server_memory_usage_to_ram_ratio` 2 in
+`deploy/clickhouse/speicher.xml`.
 
-Probe in einer Sandbox (ClickHouse 25.8.33 mit diesen Dateien, sechs Schreiber und drei große Leser, je 10 Minuten),
-abgewiesene Abfragen, davon nur wegen „current RSS“:
+`deploy/zweit/clickhouse/systemprotokolle.xml` hält `metric_log` darum immer in kompakten Teilen
+(`min_bytes_for_wide_part` 1 GiB; eine Woche sind rund 25 MB): Sie schreiben alle Spalten mit gleichem Codec durch einen
+Puffer. Die Datei gilt nach einem Neustart; ohne Neustart wirkt dasselbe sofort mit
+`ALTER TABLE system.metric_log MODIFY SETTING min_bytes_for_wide_part = 1073741824`. Daneben misst `server.xml` den
+Speicher über die cgroup (25.8 liest anon, sock und Kernel aus `memory.stat`, ohne Dateicache) und gibt freie Seiten ab
+5 % der Grenze zurück; `abfragen.xml` begrenzt jede Abfrage auf 1,5 GB und lässt Gruppieren und Sortieren ab 1 GB auf
+die Platte ausweichen.
 
-| Einstellung | abgewiesen | nur wegen RSS |
-|---|---|---|
-| wie am 18.12. (2 GiB, Grenze 1,5 GiB) | 37 | 37 |
-| cgroup und Rückgabe ab 5 %, sonst gleich | 14 | 1 |
-| jetzt (5 GiB, Grenze 4 GiB, je Abfrage 1,5 GB) | 0 | 0 |
+Probe in einer Sandbox (ClickHouse 25.8.33 mit diesen Dateien, Container 5 GiB, 2 Kerne, je 30 Minuten wie beim
+Neuaufbau: acht Schreiber mit 1.000 bis 21.000 Zeilen je Einfügen in zwölf Tabellen, Merges einer Tabelle mit 8 Mio.
+Zeilen). Damit `metric_log` schon nach Minuten breit zusammenführt, lag die Schwelle in der ersten Zeile bei 256 KiB:
 
-Die letzte Zeile lief mit 3,4 GiB Grenze, weil die Sandbox nur 3,9 GB Speicher hat (ClickHouse nimmt höchstens 90 % davon).
+| metric_log | abgewiesene Einfügen | Speicherfehler gesamt | gezählt höchstens | Merges höchstens |
+|---|---|---|---|---|
+| breit (wie im zweiten Stapel) | 4 | 179 | 3,4 GiB | 3,0 GiB |
+| kompakt (systemprotokolle.xml) | 0 | 0 | 0,7 GiB | 0,2 GiB |
 
+Mit breitem `metric_log` gelang dessen Merge nie (am Ende 34 Teile), jemallocs `stats.resident` stieg auf 4,7 GiB bei 0,9 GiB
+im Prozess, wie im zweiten Stapel. Die Sandbox hat 3,9 GB Speicher; ClickHouse nahm deshalb 3,4 statt 4 GiB als Grenze.
 ### Einrichten, ausrollen, zurück
 
 Einmal einrichten:
