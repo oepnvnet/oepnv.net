@@ -119,8 +119,10 @@ services:
       clickhouse: { condition: service_healthy }
     volumes:
       - ./fahrtenschreiber.toml:/konfig/fahrtenschreiber.toml:ro
-      # Streckendateien der Dienste gleise und strassen des laufenden Stapels (dieser Stapel rechnet sie nicht selbst)
-      - ${QUELLE_DATEN:-/daten/fahrtenschreiber/daten}/gleise:/gleise:ro
+      # eigene Streckendateien (strecken.json.gz, strassen/strassen.json.gz): von Hand gerechnet und hingelegt, siehe
+      # docs/betrieb.md, Zweiter Stapel. Nie die des laufenden Stapels: dessen Dienste gleise und strassen schreiben ein
+      # anderes Format.
+      - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/gleise:/gleise:ro
       - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/tage:/tage
       - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/oberflaeche:/oberflaeche:ro
     tmpfs:

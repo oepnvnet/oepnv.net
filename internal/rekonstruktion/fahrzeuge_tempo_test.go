@@ -1,7 +1,11 @@
 package rekonstruktion
 
 import (
+	"context"
 	"fmt"
+	"io"
+	"log/slog"
+	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -125,5 +129,43 @@ func TestFahrzeugEigenerRueckweg(t *testing.T) {
 		if f.Linie == "RB7" && !slices.Equal(k.Wege[f.Beine[0].Weg].Tempo, []int{100, 30, 13000, 80}) {
 			t.Fatalf("RB7: Tempo des eigenen Rückwegs erwartet, %v", k.Wege[f.Beine[0].Weg].Tempo)
 		}
+	}
+}
+
+// Liegen die Streckendateien nicht vor (leerer Ordner des zweiten Stapels), läuft die Karte mit Luftlinien weiter: Kacheln
+// und eine Fahrt antworten, ohne Tempo; der Download der Streckendatei meldet, dass sie fehlt.
+func TestFahrzeugOhneStreckendateien(t *testing.T) {
+	p := testPlan(t)
+	e := testEinstellungen()
+	ordner := t.TempDir()
+	e.KarteStreckenDatei, e.KarteStrassenDatei = filepath.Join(ordner, "strecken.json.gz"), filepath.Join(ordner, "strassen", "strassen.json.gz")
+	a, err := NeueAuskunft(e, &testQuelle{p: p}, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 8, 20), 0) }
+	if err := a.Aktualisiere(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var k fzKachelAus
+	x, y := kachelXY(10, 52.15, 13.0)
+	frage(t, a, fmt.Sprintf("/karte/fahrzeuge/10/%d/%d", x, y), &k)
+	if len(k.Fahrzeuge) == 0 {
+		t.Fatal("ohne Streckendateien keine Fahrzeuge in der Kachel")
+	}
+	for _, w := range k.Wege {
+		if w.Art != wegLuftlinie || w.Tempo != nil {
+			t.Fatalf("ohne Streckendateien Luftlinie ohne Tempo erwartet: %+v", w)
+		}
+	}
+	var d FahrzeugDetail
+	frage(t, a, "/karte/fahrzeug?id="+a.p.fahrzeugID(testTag, 0)+"&zoom=12", &d)
+	if len(d.Wege) != 2 {
+		t.Fatalf("Fahrt ohne Streckendateien: %+v", d.Wege)
+	}
+	w := httptest.NewRecorder()
+	a.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/karte/strecken-odbl.json.gz", nil))
+	if w.Code != 503 {
+		t.Fatalf("Download ohne Datei: 503 erwartet, %d", w.Code)
 	}
 }
