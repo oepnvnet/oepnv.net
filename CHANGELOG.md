@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.3 (19.12.2026)
+
 - Verarbeiter: Ein Schreibfehler schreibt keine Zeile mehr doppelt. Dieselben Zeilen gehen nach `verarbeiter.warten`
   noch einmal hinaus, statt dass die Quelle beim gesicherten Stand neu beginnt und schon geschriebene Tabellen
   wiederholt (#98).
