@@ -36,6 +36,7 @@ services:
       - ./clickhouse/server.xml:/etc/clickhouse-server/config.d/zweit.xml:ro
       - ./clickhouse/benutzer.xml:/etc/clickhouse-server/users.d/zweit.xml:ro
       - ../clickhouse/protokolle.xml:/etc/clickhouse-server/config.d/protokolle.xml:ro
+      - ./clickhouse/systemprotokolle.xml:/etc/clickhouse-server/config.d/zweit-systemprotokolle.xml:ro
       - ../clickhouse/profil.xml:/etc/clickhouse-server/users.d/profil.xml:ro
       - ./clickhouse/abfragen.xml:/etc/clickhouse-server/users.d/zweit-abfragen.xml:ro
     read_only: true

@@ -1,0 +1,17 @@
+<!-- Systemprotokolle der ClickHouse des zweiten Stapels, zusätzlich zu ../clickhouse/protokolle.xml.
+
+     metric_log hat je Kennzahl eine Spalte, in 25.8 sind es 1.435. Wird ein zusammengeführter Teil größer als
+     min_bytes_for_wide_part (Vorgabe 10 MiB, nach einigen Stunden), schreibt ClickHouse ihn breit: je Spalte und
+     Teilstrom ein eigener Schreibpuffer von 1 MiB plus Platz für die komprimierte Fassung. Das sind rund 3,7 GiB, fast
+     nie beschrieben, aber gezählt. Am 19.12.2026 erreichte die Zählung damit bei jedem Versuch die Grenze von 4 GiB,
+     der Merge scheiterte (system.errors: 5.200 Mal) und ClickHouse brach jedes Mal ein laufendes Einfügen ab, während
+     der Prozess 1 bis 1,6 GiB belegte (#97). Kompakte Teile schreiben alle Spalten mit gleichem Codec durch einen
+     Puffer. metric_log bleibt deshalb immer kompakt (eine Woche sind rund 25 MB).
+
+     Die Einstellung gilt nach einem Neustart. Ohne Neustart: ALTER TABLE system.metric_log MODIFY SETTING
+     min_bytes_for_wide_part = 1073741824 (docs/betrieb.md, „Speicher von ClickHouse“). -->
+<clickhouse>
+    <metric_log>
+        <settings>min_bytes_for_wide_part = 1073741824</settings>
+    </metric_log>
+</clickhouse>
