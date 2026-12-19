@@ -1805,8 +1805,8 @@ Rohdaten. Dateien: `deploy/zweit/`.
 | Compose-Projekt | `oepnv-zweit`, Container `oepnv-zweit-<dienst>-1`, Netz `oepnv-zweit` |
 | Code | `/opt/oepnv-zweit/repo` (Checkout, von `ausrollen.sh` auf den gewünschten Stand gebracht) |
 | Zugangsdaten | `/opt/oepnv-zweit/.env` (Rechte 600): `CLICKHOUSE_PASSWORT`, `CLICKHOUSE_EDITOR_PASSWORT`; Vorlage `env.vorlage` |
-| Daten | `/daten/oepnv/zweit/`: `clickhouse/`, `daten/` (Rohspeicher des eigenen Sammlers), `tage/`, `oberflaeche/` |
-| Gelesen, nur lesend | `/daten/fahrtenschreiber/daten/roh`, `woerterbuecher/`, `gleise/` des laufenden Stapels |
+| Daten | `/daten/oepnv/zweit/`: `clickhouse/`, `daten/` (Rohspeicher des eigenen Sammlers), `tage/`, `oberflaeche/`, `gleise/` (Streckendateien, siehe unten) |
+| Gelesen, nur lesend | `/daten/fahrtenschreiber/daten/roh` und `woerterbuecher/` des laufenden Stapels |
 | Image | `oepnv-zweit:<Commit>`, in Betrieb `oepnv-zweit:aktuell`, der Stand davor `oepnv-zweit:vorher` |
 | ClickHouse | gleiche Hauptversion wie der laufende Stapel, über den Digest festgelegt; Prometheus-Endpunkt eingebaut |
 | Meldungen | keine: `benachrichtigung.ziele` leer, keine SMTP-Zugangsdaten, kein Wächter |
@@ -1836,7 +1836,29 @@ Alle anderen Quellen spielt der Stapel ab: Schlüssel und Kontingente (DB API Ma
 (VBB: 7 Abrufe je Minute), kleine oder private Anbieter (MOTIS-Spiegel, gtfs.de, Verbünde, connect-info.net),
 inoffizielle Schnittstellen (IRIS) und Anbieter ohne Bedingungen (Autobahn, NINA, GBFS-Betreiber). Die Auskunft fragt
 weder Photon noch NINA (beide Adressen zeigen auf eine tote Adresse im Container) und sperrt keine Länder (Listen von
-ipdeny.com); `gleise` und `strassen` laufen nicht, die Auskunft liest deren Streckendateien vom laufenden Stapel.
+ipdeny.com). `gleise` und `strassen` laufen nicht.
+
+### Streckendateien
+
+Die Auskunft des zweiten Stapels liest ihre Streckendateien aus `/daten/oepnv/zweit/gleise/` (im Container `/gleise`,
+nur lesend): `strecken.json.gz` (Gleise) und `strassen/strassen.json.gz` (Straßen). Die des laufenden Stapels liest sie
+nicht mehr: Dessen Dienste `gleise` und `strassen` schreiben ein älteres Format ohne Tempo und Richtungen, und der
+laufende Stapel darf keine Dateien des neuen Formats bekommen. `ausrollen.sh` legt die Ordner mit Eigentümer 65532 an.
+
+Die Dateien entstehen von Hand auf einem anderen Rechner (siehe „Abseits des Servers“ unter Gleise und Strecken) aus der
+Fahrplandatei des zweiten Stapels (`/daten/oepnv/zweit/tage/fahrplan-delfi_original_gtfs.fsplan`) und den Linien ohne
+Gleis aus der Streckendatei des laufenden Stapels, und werden hingelegt:
+
+```sh
+scp strecken.json.gz oepnv:/tmp/ && scp strassen.json.gz oepnv:/tmp/
+ssh oepnv 'sudo install -m 644 -o 65532 -g 65532 /tmp/strecken.json.gz /daten/oepnv/zweit/gleise/ &&
+  sudo install -m 644 -o 65532 -g 65532 /tmp/strassen.json.gz /daten/oepnv/zweit/gleise/strassen/'
+```
+
+Die Auskunft liest die Verläufe der Fahrzeugkarte einmal je Fahrplan (Issue #92): Nach neuen Dateien den Dienst neu
+starten (`docker restart oepnv-zweit-auskunft-1`). Fehlen die Dateien oder sind sie aus einem älteren Format, läuft die
+Karte weiter: ohne Datei auf Luftlinien, mit einer Datei ohne `tempo` mit gleichmäßiger Bewegung. Kommt ein neuer
+Fahrplan, haben neue Paare von Halten keinen Verlauf, bis die Dateien neu gerechnet sind.
 
 Ungetestet bleiben dadurch im neuen Sammler: IRIS-Planer, GBFS-Verzeichnis, GTFS-RT mit nächtlichem
 Antwort-Abgleich, Zugänge mit Schlüssel, ZIP-Ablage (`inhalt-ablegen`), Kontingente und 429-Pausen.

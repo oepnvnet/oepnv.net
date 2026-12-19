@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Zweiter Stapel: Die Auskunft liest ihre Streckendateien aus dem eigenen Ordner `/daten/oepnv/zweit/gleise/` statt aus
+  dem des laufenden Stapels (dessen Dienste schreiben das alte Format). `ausrollen.sh` legt den Ordner an.
+
 ## 0.14.0 (18.12.2026)
 
 - Fahrzeugkarte: Busse fahren auf getrennten Fahrbahnen auf ihrer eigenen und halten Einbahnstraßen ein. Der Dienst
