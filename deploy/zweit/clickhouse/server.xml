@@ -3,10 +3,22 @@
      Die Vorgaben von ClickHouse (je 5 GiB für mehrere Caches, 16 Hintergrundplätze) passen zu einem eigenen Server,
      nicht zu einem Stapel, der neben einem anderen läuft. -->
 <clickhouse>
-    <!-- feste Obergrenze unter der cgroup: eine zu große Abfrage bricht mit Fehler ab, statt den Container zu beenden.
-         memory_worker_use_cgroup aus wie beim laufenden Stapel (speicher.xml): der Zähler nahm dort den Dateicache mit. -->
-    <max_server_memory_usage>1610612736</max_server_memory_usage>
-    <memory_worker_use_cgroup>false</memory_worker_use_cgroup>
+    <!-- Obergrenze unter der cgroup (ZWEIT_CLICKHOUSE_SPEICHER 5 GiB): eine zu große Abfrage bricht mit Fehler ab, statt
+         den Container zu beenden. 4 GiB reichen für Grundlast (0,6 GiB), die tägliche GTFS-Abfrage (1 GiB), das Verdichten
+         der Fakten (0,7 GiB) und eine Abfrage des Editors (0,5 GiB) zugleich; je Abfrage gilt abfragen.xml.
+
+         ClickHouse prüft jede Zuteilung auch gegen „current RSS“: alle 100 ms der gemessene Speicher, dazwischen plus
+         jede Zuteilung. Mit memory_worker_use_cgroup aus misst es jemallocs stats.resident, das freigegebene, noch nicht
+         zurückgegebene Seiten mitzählt; eine neue Zuteilung aus diesen Seiten zählt dann doppelt. Am 18.12.2026 wies
+         ClickHouse so 449 Einfügen ab, bei 0,47 GiB in Gebrauch und „current RSS“ 1,6 GiB (#97). Die Schwellen, ab denen
+         ClickHouse diese Seiten zurückgibt, sind Anteile der Obergrenze: eine höhere Grenze allein ließ den Zähler mit
+         wachsen. Darum:
+         - memory_worker_use_cgroup: misst anon + sock + Kernel ohne Dateicache (ab 25.8 so in memory.stat gelesen;
+           frühere Fassungen nahmen den Dateicache mit, darum ist es beim laufenden Stapel aus),
+         - memory_worker_purge_dirty_pages_threshold_ratio 0,05: freie Seiten ab 200 MiB zurückgeben statt ab 800 MiB. -->
+    <max_server_memory_usage>4294967296</max_server_memory_usage>
+    <memory_worker_use_cgroup>true</memory_worker_use_cgroup>
+    <memory_worker_purge_dirty_pages_threshold_ratio>0.05</memory_worker_purge_dirty_pages_threshold_ratio>
 
     <mark_cache_size>268435456</mark_cache_size>
     <index_mark_cache_size>67108864</index_mark_cache_size>

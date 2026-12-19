@@ -1902,7 +1902,7 @@ zuerst Dienste dieses Stapels). Alle Dienste laufen mit nur lesbarem Wurzeldatei
 
 | Dienst | CPU | Speicher | `GOMEMLIMIT` | Gemessen |
 |---|---|---|---|---|
-| clickhouse | 2 | 2 GiB (`max_server_memory_usage` 1,5 GiB, kleine Caches, 4 Hintergrundplätze) | | 0,5 bis 0,9 GiB; beim Aufholen bis 1,6 Kerne |
+| clickhouse | 2 | 5 GiB (`max_server_memory_usage` 4 GiB, je Abfrage 1,5 GB, kleine Caches, 4 Hintergrundplätze) | | 0,5 bis 0,9 GiB; beim Aufholen bis 1,6 Kerne |
 | sammler | 0,5 | 1,5 GiB | 1200 MiB | rund 20 MiB, beim täglichen Abruf der NeTEx-Datei kurz 1,1 GiB |
 | verarbeiter | 2 | 3 GiB | 2400 MiB | rund 1 GiB und unter 5 % CPU; beim Aufholen (4 GiB, 3 bis 4 Kerne) 3 bis 3,5 GiB |
 | auskunft | 2 | 4 GiB | 3200 MiB | 3,1 bis 3,4 GiB mit vier Tagen im Speicher; Fahrplan in 30 s geladen |
@@ -1910,6 +1910,28 @@ zuerst Dienste dieses Stapels). Alle Dienste laufen mit nur lesbarem Wurzeldatei
 Die Werte stehen als Vorgaben in `compose.yml` und lassen sich über die Umgebung ändern
 (`ZWEIT_<DIENST>_CPUS`, `_SPEICHER`, `_GOMEMLIMIT`). Gebaut wird in einem eigenen BuildKit (`oepnv-zweit-bau`) mit
 2 Kernen und 3 GiB, der nach dem Bauen ruht.
+
+**Speicher von ClickHouse (#97).** ClickHouse prüft jede Zuteilung auch gegen „current RSS“: alle 100 ms der
+gemessene Speicher, dazwischen plus jede Zuteilung. Mit `memory_worker_use_cgroup` aus misst es jemallocs
+`stats.resident`, das freigegebene, noch nicht zurückgegebene Seiten mitzählt; eine neue Zuteilung aus diesen Seiten
+zählt dann doppelt. Am 18.12.2026 wies ClickHouse so 449 Einfügen ab, bei 0,47 GiB in Gebrauch und „current RSS“ 1,5
+bis 1,7 GiB. Ab wann ClickHouse freie Seiten zurückgibt, ist ein Anteil von `max_server_memory_usage`; eine höhere
+Grenze allein ließ den Zähler deshalb mitwachsen. `deploy/zweit/clickhouse/server.xml` misst darum über die cgroup
+(ClickHouse 25.8 liest dort anon, sock und Kernel aus `memory.stat`, ohne Dateicache) und gibt freie Seiten ab 5 % der
+Grenze zurück; `abfragen.xml` begrenzt jede Abfrage auf 1,5 GB und lässt Gruppieren und Sortieren ab 1 GB auf die
+Platte ausweichen. Der laufende Stapel umgeht dasselbe mit `max_server_memory_usage_to_ram_ratio` 2
+(`deploy/clickhouse/speicher.xml`): seine Grenze liegt beim Doppelten des Speichers der VM, es gilt nur die cgroup.
+
+Probe in einer Sandbox (ClickHouse 25.8.33 mit diesen Dateien, sechs Schreiber und drei große Leser, je 10 Minuten),
+abgewiesene Abfragen, davon nur wegen „current RSS“:
+
+| Einstellung | abgewiesen | nur wegen RSS |
+|---|---|---|
+| wie am 18.12. (2 GiB, Grenze 1,5 GiB) | 37 | 37 |
+| cgroup und Rückgabe ab 5 %, sonst gleich | 14 | 1 |
+| jetzt (5 GiB, Grenze 4 GiB, je Abfrage 1,5 GB) | 0 | 0 |
+
+Die letzte Zeile lief mit 3,4 GiB Grenze, weil die Sandbox nur 3,9 GB Speicher hat (ClickHouse nimmt höchstens 90 % davon).
 
 ### Einrichten, ausrollen, zurück
 
@@ -1973,23 +1995,34 @@ zweiten Stapels muss dafür im Netz des laufenden Stapels erreichbar sein).
 ### Vergleich
 
 `vergleich.sh <Tag>` vergleicht einen UTC-Tag in drei Teilen und gibt je Teil „gleich / verschieden“ aus, darunter
-jede Abweichung; Einzelheiten liegen in `/opt/oepnv-zweit/vergleich/<Tag>/`.
+jede Abweichung. Alles steht in `/opt/oepnv-zweit/vergleich/<Tag>/zusammenfassung.tsv` (Teil, was, Quelle, live,
+zweit, Ergebnis, Hinweis); ein Lauf über einzelne Teile oder Tabellen ersetzt dort nur deren Zeilen. Einzelheiten je
+Tabelle (`t-<tabelle>.*`) und Anfrage (`a-<nr>.json`) liegen daneben.
 
 - Tabellen: Zeilen und Prüfsumme je Tabelle und Quelle über die Spalten, die beide Seiten haben, ohne Einfügezeiten.
-  Änderungsprotokolle zählen die Zeilen aus den Abrufen des Tages, Tabellen mit Endstand den Stand je Schlüssel am
-  Tagesende (`argMax` nach `abgerufen`, unabhängig vom Zusammenführen), die Fakten den Tag nach `FINAL`, GTFS jede
-  Version, die der zweite Stapel kennt. Nicht verglichen: `verarbeitung_stand`, `nutzung`, `reise_*`,
-  `gtfs_fahrtinhalt` (über den Inhalts-Hash in `gtfs_fahrt` erfasst).
+  Änderungsprotokolle zählen die Zeilen aus den Abrufen des Tages, die großen (`echtzeit_aenderung`, `iris_aenderung`,
+  `gbfs_fahrzeug`, `gbfs_station_status`) je Stunde; der Hinweis nennt doppelte Zeilen je Seite und, für abweichende
+  Stunden, die Zeilen, die nur eine Seite hat. Tabellen mit Endstand vergleichen den Stand je Schlüssel am Tagesende
+  (`argMax` nach der Versionsspalte, unabhängig vom Zusammenführen), in Scheiben nach dem Hash des Schlüssels; eine
+  neu gestempelte Zeile mit gleichen Werten zählt nicht als Abweichung. Ebenso `ankunft` (16 Scheiben) und die
+  GTFS-Tabellen (je Version, die der zweite Stapel kennt; `gtfs_fahrt` und `gtfs_verlaufpunkt` in 16 Scheiben).
+  Die Fakten (`ankunft*`) gelten erst als fertig, wenn `ankunft_lauf` den Tag auf beiden Seiten abgeschlossen hat
+  (etwa zwei Tage danach); vorher steht „vorläufig“ im Hinweis. Nicht verglichen: `verarbeitung_stand`, `nutzung`,
+  `reise_*`, `gtfs_fahrtinhalt` (über den Inhalts-Hash in `gtfs_fahrt` erfasst).
 - Anfragen: die Antworten beider Auskünfte auf die Anfragen in `vergleich-anfragen.txt`, auf den Tag festgelegt;
   JSON sortiert und ohne Laufzeitfelder (`millisekunden`, `alter_s` und ähnliche), Listen ohne feste Reihenfolge
-  (GeoJSON-Objekte, `wacklig`, #27) sortiert, Text wie CSV Zeile für Zeile.
+  (GeoJSON-Objekte, `wacklig`, #27, `anlagen`, das ältere Stände bei gleich beschriebenen Aufzügen in wechselnder Reihenfolge liefern) sortiert, Text wie CSV Zeile für Zeile.
 - GTFS-Versionen: Der zweite Stapel vergibt für denselben Abruf eine andere Version, wenn er ein schon nachts neu
   abgelegtes ZIP liest (#39). Der Vergleich ordnet Versionen über Quelle, Strom und Abrufzeit zu und übersetzt
   `version` und `fahrplan` des zweiten Stapels in die Werte des laufenden.
 - Roh: Antworten der selbst abgerufenen Quellen in beiden Rohspeichern; gleich heißt höchstens 2 % Unterschied.
 
-Lesende Abfragen an die laufende ClickHouse mit `readonly`, `max_threads` 2 und 2 GB Speicher, nacheinander.
-`VERGLEICH_TABELLEN="ankunft iris_plan"` beschränkt den Teil Tabellen. `VERGLEICH_STOERUNG=1` verändert jede dritte Anfrage an den zweiten Stapel und muss „verschieden“ melden. Ein Tag zählt
+Lesende Abfragen an die laufende ClickHouse mit `readonly`, `max_threads` 2 und 2 GB Speicher, eine nach der anderen,
+große Tabellen in Scheiben. Scheitert eine Abfrage am Speicher (Code 241) oder an der Verbindung, kommt sie nach einer
+Pause noch einmal (`VERGLEICH_VERSUCHE`, Vorgabe 5; `VERGLEICH_PAUSE`, Vorgabe 30 s, wächst je Versuch); jeder Versuch
+liest die Abfrage neu aus ihrer Datei. `VERGLEICH_TABELLEN="ankunft iris_plan"` beschränkt den Teil Tabellen,
+`VERGLEICH_ZEILEN=0` lässt die Suche nach Zeilen einer Seite weg. `VERGLEICH_STOERUNG=1` verändert jede dritte
+Anfrage an den zweiten Stapel und muss „verschieden“ melden. Ein Tag zählt
 für den Vergleich nur, wenn der Stand des zweiten Stapels an ihm gleich blieb (`ausrollen.log`) und beide Verarbeiter
 ihn ganz verarbeitet haben.
 

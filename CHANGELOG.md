@@ -5,6 +5,14 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Zweiter Stapel: ClickHouse weist kein Einfügen mehr ab, weil freigegebener Speicher doppelt zählte (#97). Sie misst
+  ihren Speicher über die cgroup, gibt freie Seiten ab 5 % der Grenze zurück und hat 4 GiB in einem Container von
+  5 GiB (`ZWEIT_CLICKHOUSE_SPEICHER`), je Abfrage 1,5 GB.
+- `deploy/zweit/vergleich.sh` vergleicht große Tabellen je Stunde oder in Scheiben, wiederholt Abfragen nach einem
+  Speicherfehler, nennt doppelte Zeilen und Zeilen nur einer Seite und markiert Fakten als vorläufig, bis beide Seiten
+  den Tag abgeschlossen haben. Ein Teillauf ersetzt in `zusammenfassung.tsv` nur seine Zeilen (#103).
+- `/muster/anlagen` ordnet gleich beschriebene Aufzüge nach ihrer Nummer statt zufällig.
+
 ## 0.14.3 (19.12.2026)
 
 - Verarbeiter: Ein Schreibfehler schreibt keine Zeile mehr doppelt. Dieselben Zeilen gehen nach `verarbeiter.warten`
