@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.4 (19.12.2026)
+
 - Zweiter Stapel: ClickHouse weist kein Einfügen mehr ab, weil freigegebener Speicher doppelt zählte (#97). Sie misst
   ihren Speicher über die cgroup, gibt freie Seiten ab 5 % der Grenze zurück und hat 4 GiB in einem Container von
   5 GiB (`ZWEIT_CLICKHOUSE_SPEICHER`), je Abfrage 1,5 GB.
