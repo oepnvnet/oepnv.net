@@ -2,7 +2,7 @@
 # Einstellungen über die Umgebung; die Vorgaben passen zur VM von oepnv.net.
 
 : "${ZWEIT_WURZEL:=/opt/oepnv-zweit}"            # Checkout (repo/), .env und Stand des Stapels
-: "${ZWEIT_DATEN:=/daten/oepnv/zweit}"            # eigene Daten: clickhouse/, daten/, tage/, oberflaeche/
+: "${ZWEIT_DATEN:=/daten/oepnv/zweit}"            # eigene Daten: clickhouse/, daten/, tage/, oberflaeche/, gleise/
 : "${QUELLE_DATEN:=/daten/fahrtenschreiber/daten}" # Rohdaten des laufenden Stapels, nur gelesen
 : "${ZWEIT_QUELLE:=https://github.com/oepnvnet/server.git}"
 : "${ZWEIT_BAUER:=oepnv-zweit-bau}"               # eigener BuildKit mit CPU- und Speichergrenze
@@ -30,7 +30,7 @@ ordner_anlegen() {
   install -d -m 755 "$ZWEIT_DATEN"
   install -d -m 750 -o 101 -g 101 "$ZWEIT_DATEN/clickhouse"
   install -d -m 755 -o 65532 -g 65532 "$ZWEIT_DATEN/daten" "$ZWEIT_DATEN/daten/roh" "$ZWEIT_DATEN/daten/zustand" \
-    "$ZWEIT_DATEN/daten/arbeit" "$ZWEIT_DATEN/tage"
+    "$ZWEIT_DATEN/daten/arbeit" "$ZWEIT_DATEN/tage" "$ZWEIT_DATEN/gleise" "$ZWEIT_DATEN/gleise/strassen"
   install -d -m 755 "$ZWEIT_DATEN/oberflaeche"
 }
 
