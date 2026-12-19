@@ -44,28 +44,71 @@ const (
 	fremdAb    = 5 * 60
 )
 
+// vorbeiHalt ist ein Halt, an dem die Fahrt laut einem Abruf schon war, mit der gemeldeten Zeit.
+type vorbeiHalt struct {
+	pos  int
+	zeit int64
+}
+
+// vorbei hält fest, wie weit eine Fahrt laut den Abrufen schon ist: pos und zeit sind der höchste bestätigte Halt,
+// offen die Halte, die erst der letzte Abruf als passiert meldet.
+type vorbei struct {
+	vorbeiHalt
+	offen []vorbeiHalt
+}
+
 // fremderLauf prüft einen Abruf einer Fahrt (Änderungen mit gleicher Abrufzeit): true, wenn er einen Halt vor dem
-// letzten schon passierten später als dessen Zeit meldet. Sonst rückt er vorbeiPos und vorbeiZeit auf die Halte vor,
-// die laut ihm zum Abruf schon passiert waren. a ist der Beginn der Fahrt in den Positionen, n ihre Zahl der Halte.
-func (z *Zeitleiste) fremderLauf(p *Fahrplan, abruf []aenderung, a int32, n int, basis int64, vorbeiPos *int, vorbeiZeit *int64) bool {
-	pos, zeitpunkt := *vorbeiPos, *vorbeiZeit
-	for _, x := range abruf {
+// höchsten bestätigten passierten Halt später als dessen Zeit meldet. a ist der Beginn der Fahrt in den Positionen, n
+// ihre Zahl der Halte.
+//
+// Passiert ist ein Halt erst, wenn der nächste Abruf der Fahrt ihn bestätigt: Er nennt den Halt nicht oder mit einer
+// Zeit, die höchstens fremdAb von der vorigen abweicht. Der DELFI-Feed wechselt
+// zwischen einem frischen und einem veralteten Stand (18.12.2026, RE1 26857: Köln Hbf ab 07:29, drei Minuten später
+// wieder die alte Prognose 07:16, dann 07:30); ein einzelner Abruf mit einer alten Zeit machte den Halt sonst zu einem
+// passierten und die echte Verspätung danach zu einem anderen Lauf. Ebenso meldet er Abfahrten, die noch gar nicht
+// stattfanden, als vergangen (S12 32226: um 06:50 Abfahrt 06:34, um 07:00 dann 06:45).
+func (z *Zeitleiste) fremderLauf(p *Fahrplan, abruf []aenderung, a int32, n int, basis int64, v *vorbei) bool {
+	zeitAm := func(x aenderung) (int, int64, bool) {
 		k := int(x.pos())
 		if k >= n {
-			continue
+			return k, 0, false
 		}
 		zeit, ok := x.zeitAm(basis, p.An[a+int32(k)], p.Ab[a+int32(k)])
+		return k, zeit, ok
+	}
+	// bestätigen, was der vorige Abruf als passiert meldete und dieser nicht anders meldet
+	for _, o := range v.offen {
+		if o.pos < v.pos { // derselbe Halt erneut: die jüngste Zeit gilt
+			continue
+		}
+		bestaetigt := true
+		for _, x := range abruf {
+			if k, zeit, ok := zeitAm(x); k == o.pos && (!ok || zeit > o.zeit+fremdAb || zeit < o.zeit-fremdAb) {
+				bestaetigt = false
+				break
+			}
+		}
+		if bestaetigt {
+			v.vorbeiHalt = o
+		}
+	}
+	v.offen = v.offen[:0]
+	for _, x := range abruf {
+		k, zeit, ok := zeitAm(x)
 		if !ok {
 			continue
 		}
-		if k < *vorbeiPos && zeit > *vorbeiZeit+fremdAb {
+		if k < v.pos && zeit > v.zeit+fremdAb {
 			return true
 		}
-		if k >= pos && zeit+vorbeiNach <= int64(z.zeit(x.t)) { // derselbe Halt erneut: die jüngste Zeit gilt
-			pos, zeitpunkt = k, zeit
+		if zeit+vorbeiNach <= int64(z.zeit(x.t)) {
+			if m := len(v.offen); m > 0 && v.offen[m-1].pos == k {
+				v.offen[m-1].zeit = zeit // derselbe Halt erneut: die jüngste Zeit gilt
+			} else {
+				v.offen = append(v.offen, vorbeiHalt{k, zeit})
+			}
 		}
 	}
-	*vorbeiPos, *vorbeiZeit = pos, zeitpunkt
 	return false
 }
 
@@ -395,6 +438,7 @@ type Lage struct {
 
 	an, ab []int16
 	st     []uint8
+	vorbei vorbei
 }
 
 func vergroessere[T any](s []T, n int) []T {
@@ -411,8 +455,9 @@ var fremdeLaeufeErlaubt bool
 // Zeitpunkt). Halte ohne eigene Angabe übernehmen die Verspätung des vorigen Halts, vor der ersten
 // Angabe gilt das Soll. Eine Zeitleiste nil liefert das Soll.
 //
-// Angaben eines anderen Laufs fallen weg: War die Fahrt laut einem Abruf schon an einem Halt vorbei, kann ein späterer
-// Abruf keinen früheren Halt nach dieser Zeit melden. Ein solcher Abruf und alle danach gehören zu einem anderen Lauf.
+// Angaben eines anderen Laufs fallen weg: War die Fahrt laut einem Abruf schon an einem Halt vorbei und meldet der
+// nächste Abruf diesen Halt nicht anders, kann ein späterer Abruf keinen früheren Halt nach dieser Zeit melden. Ein
+// solcher Abruf und alle danach gehören zu einem anderen Lauf.
 // Der DELFI-Feed meldet für SWU Ulm nach dem Ende einer Fahrt die Zeiten des nächsten Laufs unter derselben trip_id
 // (Linie 4 am 15.12.2026, Fahrt 10:04: bis 10:32 Halte 12 bis 14 pünktlich, ab 11:01 Halte 0 bis 22 mit +19 bis
 // +26 Minuten); ohne diese Regel erschien fast jede Fahrt um einen Takt verspätet.
@@ -429,8 +474,8 @@ func (z *Zeitleiste) Lage(p *Fahrplan, f int32, basis int64, bis uint32, l *Lage
 		z.mu.RLock()
 		grenze := z.bisSchritt(bis)
 		alle := z.aenderungen(f)
-		vorbeiPos, vorbeiZeit := -1, int64(0) // höchster Halt, an dem die Fahrt laut einem Abruf schon war
-		abrufEnde := 0                        // Ende des laufenden Abrufs (Änderungen mit gleicher Abrufzeit) in alle
+		l.vorbei = vorbei{vorbeiHalt: vorbeiHalt{pos: -1}, offen: l.vorbei.offen[:0]}
+		abrufEnde := 0 // Ende des laufenden Abrufs (Änderungen mit gleicher Abrufzeit) in alle
 		for i, x := range alle {
 			if x.t > grenze {
 				break
@@ -440,7 +485,7 @@ func (z *Zeitleiste) Lage(p *Fahrplan, f int32, basis int64, bis uint32, l *Lage
 				for abrufEnde < len(alle) && alle[abrufEnde].t == x.t {
 					abrufEnde++
 				}
-				if z.fremderLauf(p, alle[i:abrufEnde], a, n, basis, &vorbeiPos, &vorbeiZeit) {
+				if z.fremderLauf(p, alle[i:abrufEnde], a, n, basis, &l.vorbei) {
 					break // dieser Abruf und alle späteren gehören zu einem anderen Lauf
 				}
 			}
